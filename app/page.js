@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState, useRef } from 'react'
 import { motion, useScroll, useTransform, useInView, AnimatePresence } from 'framer-motion'
 import {
@@ -206,9 +207,11 @@ function Navbar({ dark, setDark }) {
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
             <Button variant="ghost" className="hidden md:inline-flex text-slate-700 hover:text-blue-600 hover:bg-blue-50">Login</Button>
-            <Button className="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white shadow-glow rounded-xl">
-              Get Started <ArrowRight className="ml-1.5 h-4 w-4" />
-            </Button>
+            <Link href="/get-started">
+              <Button className="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white shadow-glow rounded-xl">
+                Get Started <ArrowRight className="ml-1.5 h-4 w-4" />
+              </Button>
+            </Link>
             <button className="lg:hidden h-10 w-10 grid place-items-center rounded-lg bg-white shadow-soft" onClick={() => setOpen((o) => !o)} aria-label="Menu">
               {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -272,12 +275,16 @@ function Hero() {
               Connect directly with verified footwear manufacturers, discover thousands of wholesale products, and place bulk orders with confidence.
             </motion.p>
             <motion.div variants={fadeUp} custom={3} className="mt-8 flex flex-col sm:flex-row gap-3 justify-center lg:justify-start">
-              <Button size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-6 rounded-xl shadow-glow text-base">
-                Explore Products <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-              <Button size="lg" variant="outline" className="h-12 px-6 rounded-xl border-slate-300 hover:border-blue-600 hover:text-blue-600 text-base">
-                <Factory className="mr-2 h-4 w-4" /> Become a Manufacturer
-              </Button>
+              <Link href="/get-started">
+                <Button size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-6 rounded-xl shadow-glow text-base w-full">
+                  Explore Products <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+              </Link>
+              <Link href="/get-started">
+                <Button size="lg" variant="outline" className="h-12 px-6 rounded-xl border-slate-300 hover:border-blue-600 hover:text-blue-600 text-base w-full">
+                  <Factory className="mr-2 h-4 w-4" /> Become a Manufacturer
+                </Button>
+              </Link>
             </motion.div>
 
             <motion.div variants={fadeUp} custom={4} className="mt-10 flex items-center gap-6 justify-center lg:justify-start">
@@ -970,9 +977,11 @@ function FinalCTA() {
               Join India's fastest-growing B2B footwear marketplace.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <Button size="lg" className="bg-white hover:bg-blue-50 text-blue-700 h-13 px-8 rounded-xl text-base font-semibold">
-                Register Now <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
+              <Link href="/get-started">
+                <Button size="lg" className="bg-white hover:bg-blue-50 text-blue-700 h-13 px-8 rounded-xl text-base font-semibold w-full">
+                  Register Now <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+              </Link>
               <Button size="lg" variant="outline" className="h-13 px-8 rounded-xl text-base border-white/40 text-white hover:bg-white/10 hover:text-white">
                 <PhoneCall className="mr-2 h-4 w-4" /> Book Demo
               </Button>
