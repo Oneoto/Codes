@@ -82,7 +82,7 @@ const RETAILER_BENEFITS = [
 const TESTIMONIALS = [
   {
     name: 'Rakesh Agarwal', role: 'Manufacturer, Agarwal Footwear', location: 'Agra, UP',
-    text: 'Since joining ShoeBazaar we have onboarded 400+ retailers across 12 states. Our monthly order volume grew 3.2x in six months.',
+    text: 'Since joining Procur we have onboarded 400+ retailers across 12 states. Our monthly order volume grew 3.2x in six months.',
     avatar: 'https://i.pravatar.cc/120?img=12', rating: 5,
   },
   {
@@ -184,12 +184,11 @@ function Navbar({ dark, setDark }) {
       <div className="container">
         <div className={`mx-auto flex items-center justify-between rounded-2xl px-4 md:px-6 transition-all duration-300 ${scrolled ? 'glass shadow-soft py-2.5' : 'bg-transparent py-3'}`}>
           <a href="#home" className="flex items-center gap-2 group">
-            <div className="relative h-9 w-9 rounded-xl bg-gradient-to-br from-blue-600 to-blue-500 grid place-items-center shadow-glow">
-              <Footprints className="h-5 w-5 text-white" strokeWidth={2.5} />
-              <span className="absolute -bottom-1 -right-1 h-3 w-3 rounded-full bg-green-500 ring-2 ring-white" />
+            <div className="relative h-10 w-10 rounded-xl bg-white grid place-items-center shadow-soft border border-slate-100 overflow-hidden">
+              <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
             </div>
             <div className="leading-tight">
-              <div className="font-bold text-slate-900 text-lg">Shoe<span className="text-blue-600">Bazaar</span></div>
+              <div className="font-bold text-slate-900 text-xl tracking-tight">Procur</div>
               <div className="text-[10px] uppercase tracking-widest text-slate-500 -mt-0.5">B2B Marketplace</div>
             </div>
           </a>
@@ -694,7 +693,7 @@ function DashboardPreview() {
               <div className="h-2.5 w-2.5 rounded-full bg-red-400" />
               <div className="h-2.5 w-2.5 rounded-full bg-amber-400" />
               <div className="h-2.5 w-2.5 rounded-full bg-green-400" />
-              <div className="ml-3 text-xs text-slate-500 font-mono">app.shoebazaar.in/dashboard</div>
+              <div className="ml-3 text-xs text-slate-500 font-mono">app.procur.in/dashboard</div>
             </div>
             <Badge className="bg-green-100 text-green-700 hover:bg-green-100 rounded-full text-[10px]">● Live</Badge>
           </div>
@@ -843,7 +842,7 @@ function Testimonials() {
         <div className="text-center max-w-2xl mx-auto mb-14">
           <Badge className="bg-amber-50 text-amber-700 hover:bg-amber-50 rounded-full mb-4">Testimonials</Badge>
           <h2 className="text-3xl md:text-5xl font-bold tracking-tight text-slate-900">Loved by manufacturers &amp; retailers</h2>
-          <p className="mt-4 text-slate-600">Real stories from businesses growing with ShoeBazaar.</p>
+          <p className="mt-4 text-slate-600">Real stories from businesses growing with Procur.</p>
         </div>
         <div className="grid md:grid-cols-3 gap-5">
           {TESTIMONIALS.map((t, i) => (
@@ -935,7 +934,7 @@ function FAQ() {
         <div className="text-center mb-12">
           <Badge className="bg-purple-50 text-purple-700 hover:bg-purple-50 rounded-full mb-4">FAQ</Badge>
           <h2 className="text-3xl md:text-5xl font-bold tracking-tight text-slate-900">Frequently asked questions</h2>
-          <p className="mt-4 text-slate-600">Everything you need to know about ShoeBazaar.</p>
+          <p className="mt-4 text-slate-600">Everything you need to know about Procur.</p>
         </div>
         <Accordion type="single" collapsible className="space-y-3">
           {FAQS.map((f, i) => (
@@ -1004,16 +1003,16 @@ function Footer() {
         <div className="grid lg:grid-cols-12 gap-10">
           <div className="lg:col-span-4">
             <a href="#home" className="flex items-center gap-2">
-              <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 grid place-items-center">
-                <Footprints className="h-5 w-5 text-white" strokeWidth={2.5} />
+              <div className="h-10 w-10 rounded-xl bg-white grid place-items-center border border-slate-800 overflow-hidden">
+                <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
               </div>
-              <div className="font-bold text-white text-lg">Shoe<span className="text-blue-400">Bazaar</span></div>
+              <div className="font-bold text-white text-xl tracking-tight">Procur</div>
             </a>
             <p className="mt-4 text-sm text-slate-400 max-w-sm leading-relaxed">
               India's smart B2B marketplace connecting footwear manufacturers with retailers, wholesalers and distributors.
             </p>
             <div className="mt-6 space-y-2 text-sm">
-              <div className="flex items-center gap-2 text-slate-400"><Mail className="h-4 w-4" /> hello@shoebazaar.in</div>
+              <div className="flex items-center gap-2 text-slate-400"><Mail className="h-4 w-4" /> hello@procur.in</div>
               <div className="flex items-center gap-2 text-slate-400"><PhoneCall className="h-4 w-4" /> +91 800 123 4567</div>
               <div className="flex items-center gap-2 text-slate-400"><MapPin className="h-4 w-4" /> Bengaluru · Agra · Mumbai</div>
             </div>
@@ -1041,7 +1040,7 @@ function Footer() {
         </div>
 
         <div className="mt-14 pt-6 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="text-xs text-slate-500">© 2025 ShoeBazaar Technologies Pvt. Ltd. All rights reserved.</div>
+          <div className="text-xs text-slate-500">© 2025 Procur Technologies Pvt. Ltd. All rights reserved.</div>
           <div className="flex items-center gap-4 text-xs text-slate-500">
             <span className="flex items-center gap-1"><ShieldCheck className="h-3 w-3 text-green-500" /> ISO 27001 Certified</span>
             <span className="flex items-center gap-1"><Globe className="h-3 w-3 text-blue-400" /> Made in India</span>

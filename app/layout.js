@@ -4,10 +4,10 @@ import './globals.css'
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' })
 
 export const metadata = {
-  title: 'ShoeBazaar — India\'s Smart B2B Marketplace for Footwear',
+  title: 'Procur — India\'s Smart B2B Marketplace for Footwear',
   description: 'Connect directly with verified footwear manufacturers, discover thousands of wholesale products, and place bulk orders with confidence.',
   openGraph: {
-    title: 'ShoeBazaar — India\'s Smart B2B Marketplace for Footwear',
+    title: 'Procur — India\'s Smart B2B Marketplace for Footwear',
     description: 'Connecting Footwear Manufacturers with Retailers.',
     type: 'website',
   },
