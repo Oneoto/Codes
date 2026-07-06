@@ -51,22 +51,32 @@ export async function POST(request, { params }) {
     }
 
     if (path === 'onboarding/verify-gst') {
-      const gst = (body.gst || '').toUpperCase().trim()
-      const valid = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{1}[Z]{1}[A-Z0-9]{1}$/.test(gst) || gst.length === 15
-      if (!valid) return json({ ok: false, error: 'Invalid GST number format' }, 400)
-      // MOCKED: In production this would call the GSTN API.
-      const stateCode = gst.slice(0, 2)
-      const stateMap = { '07': 'Delhi', '09': 'Uttar Pradesh', '27': 'Maharashtra', '29': 'Karnataka', '33': 'Tamil Nadu', '08': 'Rajasthan', '19': 'West Bengal', '24': 'Gujarat' }
-      return json({
-        ok: true,
-        gst,
-        businessName: 'Verified Enterprises Pvt. Ltd.',
-        address: 'Plot 42, Industrial Area, Phase-2',
-        state: stateMap[stateCode] || 'Uttar Pradesh',
-        city: 'Agra',
-        pincode: '282001',
-        verifiedAt: new Date().toISOString(),
-      })
+      const { verifyGstin } = await import('@/lib/kyc/gst-service.js')
+      const result = await verifyGstin(body.gst, { source: 'onboarding_step2', requestedBy: body.userId || request.headers.get('x-request-id') || 'anonymous' })
+      const status = result.status || (result.ok ? 200 : 400)
+      if (result.ok) {
+        return json({
+          ok: true,
+          cached: !!result.cached,
+          provider: result.provider,
+          verifiedAt: result.verifiedAt,
+          gstin: result.data.gstin,
+          legalName: result.data.legalName,
+          tradeName: result.data.tradeName,
+          registrationStatus: result.data.registrationStatus,
+          taxpayerType: result.data.taxpayerType,
+          constitutionOfBusiness: result.data.constitutionOfBusiness,
+          dateOfRegistration: result.data.dateOfRegistration,
+          address: result.data.address,
+          state: result.data.state,
+          city: result.data.city,
+          pincode: result.data.pincode,
+          natureOfBusiness: result.data.natureOfBusiness,
+          // Back-compat aliases so older UI code keeps working:
+          businessName: result.data.legalName || result.data.tradeName,
+        }, status)
+      }
+      return json({ ok: false, code: result.code, error: result.message, retryable: result.retryable, retryAfterMs: result.retryAfterMs }, status)
     }
 
     if (path === 'onboarding/send-otp') {

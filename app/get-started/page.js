@@ -373,25 +373,55 @@ function Step2Info({ role, data, setData, next, prev }) {
   // autosave
   useEffect(() => { setData(values) /* eslint-disable-next-line */ }, [JSON.stringify(values)])
 
-  const [gstStatus, setGstStatus] = useState('idle') // idle | verifying | verified | error
+  const [gstStatus, setGstStatus] = useState('idle') // idle | verifying | verified | invalid | not_found | source_down | error
+  const [gstDetails, setGstDetails] = useState(null) // { legalName, tradeName, registrationStatus, address, state, city, pincode, taxpayerType, dateOfRegistration, provider, cached, verifiedAt }
+  const [gstError, setGstError] = useState('')
   const [otpStatus, setOtpStatus] = useState('idle') // idle | sending | sent | verifying | verified
   const [otpCode, setOtpCode] = useState('')
   const [otpError, setOtpError] = useState('')
 
+  // Reset verification if user edits the GSTIN after verifying
+  useEffect(() => {
+    if (gstStatus !== 'idle' && gstDetails && values.gst !== gstDetails.gstin) {
+      setGstStatus('idle'); setGstDetails(null); setGstError('')
+    }
+    // eslint-disable-next-line
+  }, [values.gst])
+
   async function verifyGst() {
-    const gst = (values.gst || '').toUpperCase()
+    const gst = (values.gst || '').toUpperCase().trim()
     if (gst.length !== 15) return
-    setGstStatus('verifying')
+    setGstStatus('verifying'); setGstError('')
     try {
-      const r = await fetch('/api/onboarding/verify-gst', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gst }) })
+      const r = await fetch('/api/onboarding/verify-gst', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gst }),
+      })
       const j = await r.json()
-      if (!j.ok) throw new Error(j.error || 'Failed')
-      setValue('businessName', j.businessName, { shouldValidate: true })
-      setValue('address', j.address, { shouldValidate: true })
-      setValue('state', j.state, { shouldValidate: true })
-      setValue('city', j.city, { shouldValidate: true })
-      setGstStatus('verified')
-    } catch (e) { setGstStatus('error') }
+      if (j.ok) {
+        // Auto-populate form
+        if (j.legalName) setValue('businessName', j.legalName, { shouldValidate: true })
+        if (j.address) setValue('address', j.address, { shouldValidate: true })
+        if (j.state) setValue('state', j.state, { shouldValidate: true })
+        if (j.city) setValue('city', j.city, { shouldValidate: true })
+        setGstDetails({
+          gstin: j.gstin, legalName: j.legalName, tradeName: j.tradeName,
+          registrationStatus: j.registrationStatus, address: j.address,
+          state: j.state, city: j.city, pincode: j.pincode,
+          taxpayerType: j.taxpayerType, constitutionOfBusiness: j.constitutionOfBusiness,
+          dateOfRegistration: j.dateOfRegistration, natureOfBusiness: j.natureOfBusiness,
+          provider: j.provider, cached: j.cached, verifiedAt: j.verifiedAt,
+        })
+        setGstStatus('verified')
+      } else if (j.code === 'INVALID_FORMAT' || r.status === 400) {
+        setGstStatus('invalid'); setGstError(j.error || 'Invalid GSTIN format or checksum.')
+      } else if (j.code === 'NOT_FOUND' || r.status === 404) {
+        setGstStatus('not_found'); setGstError(j.error || 'GSTIN not found in the GST network.')
+      } else if (j.code === 'SOURCE_DOWN' || r.status === 503) {
+        setGstStatus('source_down'); setGstError(j.error || 'GST source is temporarily unavailable.')
+      } else {
+        setGstStatus('error'); setGstError(j.error || 'Unable to verify GST. Please try again.')
+      }
+    } catch (e) { setGstStatus('error'); setGstError('Network error. Please try again.') }
   }
 
   async function sendOtp() {
@@ -410,7 +440,10 @@ function Step2Info({ role, data, setData, next, prev }) {
     else { setOtpStatus('sent'); setOtpError(j.error || 'Invalid OTP') }
   }
 
-  function onSubmit(v) { next({ ...v, mobileVerified: otpStatus === 'verified', gstVerified: gstStatus === 'verified' }) }
+  function onSubmit(v) {
+    if (gstStatus !== 'verified') return
+    next({ ...v, mobileVerified: otpStatus === 'verified', gstVerified: true, gstDetails })
+  }
 
   return (
     <motion.form key="step2" onSubmit={handleSubmit(onSubmit)} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.4 }}>
@@ -439,25 +472,102 @@ function Step2Info({ role, data, setData, next, prev }) {
               <Button type="button" onClick={verifyGst} disabled={(values.gst || '').length !== 15 || gstStatus === 'verifying'} className="h-12 rounded-xl bg-blue-600 hover:bg-blue-700 md:mt-0">
                 {gstStatus === 'verifying' ? <><Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Verifying</>
                   : gstStatus === 'verified' ? <><CheckCircle2 className="h-4 w-4 mr-1.5" /> Verified</>
+                  : gstStatus === 'source_down' ? <>Retry <ArrowRight className="h-4 w-4 ml-1.5" /></>
                   : <>Verify GST <ArrowRight className="h-4 w-4 ml-1.5" /></>}
               </Button>
             </div>
-            <AnimatePresence>
-              {gstStatus === 'verified' && (
-                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-                  className="mt-3 rounded-xl bg-green-50 border border-green-200 p-3 flex items-center gap-2">
-                  <div className="h-8 w-8 rounded-full bg-green-500 grid place-items-center">
-                    <Check className="h-4 w-4 text-white" strokeWidth={3} />
+            <AnimatePresence mode="wait">
+              {gstStatus === 'verified' && gstDetails && (
+                <motion.div key="verified" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="mt-4 rounded-2xl bg-gradient-to-br from-green-50 via-white to-emerald-50 border border-green-200 overflow-hidden">
+                  <div className="flex items-center gap-3 px-4 py-3 border-b border-green-100 bg-white/60">
+                    <motion.div initial={{ scale: 0, rotate: -180 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+                      className="h-10 w-10 rounded-full bg-gradient-to-br from-green-500 to-emerald-600 grid place-items-center shadow-lg shadow-green-600/30">
+                      <Check className="h-5 w-5 text-white" strokeWidth={3} />
+                    </motion.div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-green-900">Verified GST</span>
+                        <Badge className="bg-green-600 hover:bg-green-600 text-white rounded-full text-[10px]">
+                          <CheckCircle2 className="h-3 w-3 mr-1" /> {gstDetails.registrationStatus || 'Active'}
+                        </Badge>
+                        {gstDetails.cached && <Badge variant="outline" className="text-[10px] border-green-300 text-green-700">Cached</Badge>}
+                      </div>
+                      <div className="text-[11px] text-green-700 font-mono truncate">{gstDetails.gstin}</div>
+                    </div>
                   </div>
-                  <div className="text-sm">
-                    <div className="font-semibold text-green-900">GST verified successfully</div>
-                    <div className="text-xs text-green-700">Business name and address auto-populated below.</div>
+                  <div className="grid sm:grid-cols-2 gap-x-6 gap-y-3 p-4 text-sm">
+                    {[
+                      ['Legal Name', gstDetails.legalName],
+                      ['Trade Name', gstDetails.tradeName],
+                      ['Registration Status', gstDetails.registrationStatus],
+                      ['Taxpayer Type', gstDetails.taxpayerType],
+                      ['Constitution', gstDetails.constitutionOfBusiness],
+                      ['Registered On', gstDetails.dateOfRegistration],
+                    ].filter(([, v]) => !!v).map(([k, v]) => (
+                      <div key={k}>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{k}</div>
+                        <div className="text-slate-900 font-medium truncate">{v}</div>
+                      </div>
+                    ))}
+                    {gstDetails.address && (
+                      <div className="sm:col-span-2">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Business Address</div>
+                        <div className="text-slate-900 font-medium">{gstDetails.address}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {[gstDetails.city, gstDetails.state, gstDetails.pincode].filter(Boolean).join(' \u00b7 ')}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-2 bg-white/60 border-t border-green-100 text-[10px] text-slate-500">
+                    <span className="flex items-center gap-1"><ShieldCheck className="h-3 w-3 text-green-600" /> Verified via {gstDetails.provider || 'GST provider'}</span>
+                    {gstDetails.verifiedAt && <span>{new Date(gstDetails.verifiedAt).toLocaleString('en-IN')}</span>}
                   </div>
                 </motion.div>
               )}
+
+              {gstStatus === 'invalid' && (
+                <motion.div key="invalid" initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}
+                  className="mt-3 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 text-red-600 mt-0.5 shrink-0" />
+                  <div className="flex-1">
+                    <div className="text-sm font-semibold text-red-900">Invalid GSTIN</div>
+                    <div className="text-xs text-red-700">{gstError} Please check the 15-digit number and try again.</div>
+                  </div>
+                </motion.div>
+              )}
+
+              {gstStatus === 'not_found' && (
+                <motion.div key="not_found" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+                  <div className="flex-1">
+                    <div className="text-sm font-semibold text-amber-900">GSTIN not found</div>
+                    <div className="text-xs text-amber-700">{gstError} Please make sure the GST number is registered on the GST portal.</div>
+                  </div>
+                </motion.div>
+              )}
+
+              {gstStatus === 'source_down' && (
+                <motion.div key="source_down" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="mt-3 rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-start gap-2">
+                  <Loader2 className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
+                  <div className="flex-1">
+                    <div className="text-sm font-semibold text-blue-900">GST network temporarily unavailable</div>
+                    <div className="text-xs text-blue-700">{gstError} Click <span className="font-semibold">Retry</span> in a moment — your data is safe and autosaved.</div>
+                  </div>
+                </motion.div>
+              )}
+
               {gstStatus === 'error' && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-3 text-sm text-red-600 flex items-center gap-1">
-                  <AlertCircle className="h-4 w-4" /> Unable to verify GST. Please check the number.
+                <motion.div key="error" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                  className="mt-3 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 text-red-600 mt-0.5 shrink-0" />
+                  <div className="flex-1">
+                    <div className="text-sm font-semibold text-red-900">Verification failed</div>
+                    <div className="text-xs text-red-700">{gstError}</div>
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -588,8 +698,8 @@ function Step2Info({ role, data, setData, next, prev }) {
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <Loader2 className="h-3 w-3 text-green-500" /> Autosaved
           </div>
-          <Button type="submit" disabled={!isValid} size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-8 rounded-xl shadow-lg shadow-blue-600/20 disabled:opacity-40">
-            Continue <ArrowRight className="h-4 w-4 ml-1.5" />
+          <Button type="submit" disabled={!isValid || gstStatus !== 'verified'} size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-8 rounded-xl shadow-lg shadow-blue-600/20 disabled:opacity-40">
+            {gstStatus !== 'verified' ? <>Verify GST to Continue</> : <>Continue <ArrowRight className="h-4 w-4 ml-1.5" /></>}
           </Button>
         </div>
       </div>
