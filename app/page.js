@@ -191,11 +191,11 @@ function Navbar({ dark, setDark }) {
 
           <div className="flex items-center gap-2">
             <Button variant="ghost" className="hidden md:inline-flex text-slate-700 hover:text-blue-600 hover:bg-blue-50">Login</Button>
-            <Link href="/get-started">
-              <Button className="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white shadow-glow rounded-xl">
+            <Button asChild className="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white shadow-glow rounded-xl">
+              <Link href="/get-started">
                 Get Started <ArrowRight className="ml-1.5 h-4 w-4" />
-              </Button>
-            </Link>
+              </Link>
+            </Button>
             <button className="lg:hidden h-10 w-10 grid place-items-center rounded-lg bg-white shadow-soft" onClick={() => setOpen((o) => !o)} aria-label="Menu">
               {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -217,7 +217,9 @@ function Navbar({ dark, setDark }) {
               ))}
               <div className="grid grid-cols-2 gap-2 pt-2 mt-2 border-t border-slate-200">
                 <Button variant="outline" className="rounded-xl">Login</Button>
-                <Button className="bg-blue-600 hover:bg-blue-700 rounded-xl">Get Started</Button>
+                <Button asChild className="bg-blue-600 hover:bg-blue-700 rounded-xl">
+                  <Link href="/get-started" onClick={() => setOpen(false)}>Get Started</Link>
+                </Button>
               </div>
             </motion.div>
           )}
@@ -259,16 +261,16 @@ function Hero() {
               Connect directly with verified footwear manufacturers, discover thousands of wholesale products, and place bulk orders with confidence.
             </motion.p>
             <motion.div variants={fadeUp} custom={3} className="mt-8 flex flex-col sm:flex-row gap-3 justify-center lg:justify-start">
-              <Link href="/get-started">
-                <Button size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-6 rounded-xl shadow-glow text-base w-full">
+              <Button asChild size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-6 rounded-xl shadow-glow text-base">
+                <Link href="/get-started">
                   Explore Products <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-              </Link>
-              <Link href="/get-started">
-                <Button size="lg" variant="outline" className="h-12 px-6 rounded-xl border-slate-300 hover:border-blue-600 hover:text-blue-600 text-base w-full">
+                </Link>
+              </Button>
+              <Button asChild size="lg" variant="outline" className="h-12 px-6 rounded-xl border-slate-300 hover:border-blue-600 hover:text-blue-600 text-base">
+                <Link href="/get-started">
                   <Factory className="mr-2 h-4 w-4" /> Become a Manufacturer
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </motion.div>
 
             <motion.div variants={fadeUp} custom={4} className="mt-10 flex items-center gap-6 justify-center lg:justify-start">
@@ -907,11 +909,11 @@ function FinalCTA() {
               Join India's fastest-growing B2B footwear marketplace.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <Link href="/get-started">
-                <Button size="lg" className="bg-white hover:bg-blue-50 text-blue-700 h-13 px-8 rounded-xl text-base font-semibold w-full">
+              <Button asChild size="lg" className="bg-white hover:bg-blue-50 text-blue-700 h-13 px-8 rounded-xl text-base font-semibold">
+                <Link href="/get-started">
                   Register Now <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
               <Button size="lg" variant="outline" className="h-13 px-8 rounded-xl text-base border-white/40 text-white hover:bg-white/10 hover:text-white">
                 <PhoneCall className="mr-2 h-4 w-4" /> Book Demo
               </Button>
