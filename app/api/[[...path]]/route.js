@@ -20,6 +20,12 @@ export async function GET(request, { params }) {
   const p = await params
   const path = (p?.path || []).join('/')
   try {
+    if (path === 'auth/me') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return NextResponse.json({ ok: false, authenticated: false }, { status: 401 })
+      return NextResponse.json({ ok: true, authenticated: true, user: { id: s.userId, email: s.email, role: s.role, name: s.name } })
+    }
     if (path === '' || path === undefined) {
       return json({ ok: true, service: 'procur-b2b', status: 'live' })
     }
@@ -41,6 +47,70 @@ export async function POST(request, { params }) {
   try {
     const body = await request.json().catch(() => ({}))
 
+    /* -------------------- AUTH -------------------- */
+    if (path === 'auth/register') {
+      const { createUser } = await import('@/lib/auth/users')
+      const { issueSession } = await import('@/lib/auth/session')
+      const { email, password, name, role, mobile } = body
+      if (!email || !password || !name) return json({ ok: false, error: 'Email, password and name are required.' }, 400)
+      if (String(password).length < 8) return json({ ok: false, error: 'Password must be at least 8 characters.' }, 400)
+      const r = await createUser({ email, password, name, role: role || 'retailer', mobile })
+      if (!r.ok) return json({ ok: false, code: r.code, error: r.code === 'EMAIL_EXISTS' ? 'An account with this email already exists.' : 'Unable to create account.' }, 400)
+      const res = json({ ok: true, user: r.user })
+      return issueSession(res, r.user, { remember: true })
+    }
+
+    if (path === 'auth/login') {
+      const { verifyCredentials, isLockedOut, recordLoginAttempt } = await import('@/lib/auth/users')
+      const { issueSession } = await import('@/lib/auth/session')
+      const { email, password, remember } = body
+      if (!email || !password) return json({ ok: false, error: 'Email and password are required.' }, 400)
+      const key = `email:${String(email).toLowerCase()}`
+      if (await isLockedOut(key)) return json({ ok: false, code: 'LOCKED', error: 'Too many failed attempts. Try again in 15 minutes.' }, 429)
+      const user = await verifyCredentials(email, password)
+      if (!user) {
+        const r = await recordLoginAttempt(key, false)
+        return json({ ok: false, error: r.locked ? 'Too many failed attempts. Try again in 15 minutes.' : 'Invalid email or password.' }, r.locked ? 429 : 401)
+      }
+      await recordLoginAttempt(key, true)
+      const res = json({ ok: true, user })
+      return issueSession(res, user, { remember: !!remember })
+    }
+
+    if (path === 'auth/logout') {
+      const { clearSession } = await import('@/lib/auth/session')
+      return clearSession(json({ ok: true }))
+    }
+
+    if (path === 'auth/otp-login') {
+      // step 1: send OTP for login
+      const { requestOtp } = await import('@/lib/otp/otp-service')
+      const r = await requestOtp(body.mobile, { requestedBy: 'login' })
+      return json(r.ok ? { ok: true, phone: r.phone, message: r.message } : { ok: false, code: r.code, error: r.message }, r.status || (r.ok ? 200 : 400))
+    }
+
+    if (path === 'auth/otp-verify') {
+      // step 2: verify OTP + issue session (auto-create user if new)
+      const { checkOtp } = await import('@/lib/otp/otp-service')
+      const { findUserByMobile, createUser } = await import('@/lib/auth/users')
+      const { issueSession } = await import('@/lib/auth/session')
+      const r = await checkOtp(body.mobile, body.otp, { requestedBy: 'login' })
+      if (!r.ok) return json({ ok: false, code: r.code, error: r.message }, r.status || 400)
+      let user = await findUserByMobile(r.phone)
+      if (!user) {
+        const c = await createUser({ mobile: r.phone, role: body.role || 'retailer', provider: 'mobile', name: `User ${r.phone.slice(-4)}` })
+        if (!c.ok) return json({ ok: false, error: 'Unable to create account.' }, 400)
+        user = c.user
+      } else {
+        // sanitize
+        const { password_hash, _id, ...rest } = user
+        user = rest
+      }
+      const res = json({ ok: true, user })
+      return issueSession(res, user, { remember: true })
+    }
+
+    /* -------------------- ONBOARDING (existing) -------------------- */
     if (path === 'onboarding') {
       const db = await getDb()
       const id = body.id || randomUUID()

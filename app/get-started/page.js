@@ -213,9 +213,7 @@ function Header() {
             <Link href="/" className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-blue-600 rounded-lg hover:bg-blue-50 transition">
               <Home className="h-4 w-4" /> Back to Home
             </Link>
-            <Button variant="outline" size="sm" className="rounded-xl h-9">
-              <LogIn className="h-4 w-4 mr-1.5" /> Login
-            </Button>
+            <Button asChild variant="outline" size="sm" className="rounded-xl h-9"><Link href="/login"><LogIn className="h-4 w-4 mr-1.5" /> Login</Link></Button>
           </div>
         </div>
       </div>

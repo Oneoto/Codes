@@ -188,7 +188,7 @@ function Navbar({ dark, setDark }) {
           </nav>
 
           <div className="flex items-center gap-2">
-            <Button variant="ghost" className="hidden md:inline-flex text-slate-700 hover:text-blue-600 hover:bg-blue-50">Login</Button>
+            <Button asChild variant="ghost" className="hidden md:inline-flex text-slate-700 hover:text-blue-600 hover:bg-blue-50"><Link href="/login">Login</Link></Button>
             <Button asChild className="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white shadow-glow rounded-xl">
               <Link href="/get-started">
                 Get Started <ArrowRight className="ml-1.5 h-4 w-4" />
@@ -214,7 +214,7 @@ function Navbar({ dark, setDark }) {
                 </a>
               ))}
               <div className="grid grid-cols-2 gap-2 pt-2 mt-2 border-t border-slate-200">
-                <Button variant="outline" className="rounded-xl">Login</Button>
+                <Button asChild variant="outline" className="rounded-xl"><Link href="/login" onClick={() => setOpen(false)}>Login</Link></Button>
                 <Button asChild className="bg-blue-600 hover:bg-blue-700 rounded-xl">
                   <Link href="/get-started" onClick={() => setOpen(false)}>Get Started</Link>
                 </Button>
