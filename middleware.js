@@ -34,7 +34,7 @@ export async function middleware(request) {
 
   const isAuthPage = pathname === '/login' || pathname === '/register'
   const isSeller = pathname.startsWith('/seller')
-  const isBuyer = pathname.startsWith('/buyer')
+  const isBuyer = pathname.startsWith('/buyer') || pathname.startsWith('/retailer')
   const isAdmin = pathname.startsWith('/admin')
   const needsAuth = isSeller || isBuyer || isAdmin
 
@@ -70,5 +70,5 @@ export async function middleware(request) {
 }
 
 export const config = {
-  matcher: ['/login', '/register', '/seller/:path*', '/buyer/:path*', '/admin/:path*'],
+  matcher: ['/login', '/register', '/seller/:path*', '/buyer/:path*', '/retailer/:path*', '/admin/:path*'],
 }
