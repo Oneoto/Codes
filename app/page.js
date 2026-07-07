@@ -437,25 +437,16 @@ function StatCard({ stat, i }) {
   )
 }
 function Trusted() {
-  const brands = ['NIKE', 'ADIDAS', 'BATA', 'PUMA', 'CAMPUS', 'LIBERTY', 'RELAXO', 'PARAGON']
   return (
     <section className="py-16 border-y border-slate-100 bg-slate-50/50">
       <div className="container">
         <div className="text-center mb-10">
           <p className="text-xs uppercase tracking-[0.2em] text-slate-500 font-semibold">Trusted by 50,000+ businesses across India</p>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-16">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
           {STATS.map((s, i) => <StatCard key={s.label} stat={s} i={i} />)}
         </div>
-        <div className="relative overflow-hidden">
-          <div className="flex gap-12 animate-[scroll_28s_linear_infinite]" style={{ animation: 'scroll 28s linear infinite' }}>
-            {[...brands, ...brands].map((b, i) => (
-              <div key={i} className="text-2xl font-bold text-slate-300 tracking-widest whitespace-nowrap">{b}</div>
-            ))}
-          </div>
-        </div>
       </div>
-      <style jsx>{`@keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }`}</style>
     </section>
   )
 }
