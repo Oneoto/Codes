@@ -949,7 +949,6 @@ function Footer() {
                 <img src="/procur-logo.png" alt="Procur" className="h-11 w-11 object-contain" />
               </div>
             </a>
-            </a>
             <p className="mt-4 text-sm text-slate-400 max-w-sm leading-relaxed">
               India's smart B2B marketplace connecting footwear manufacturers with retailers, wholesalers and distributors.
             </p>
