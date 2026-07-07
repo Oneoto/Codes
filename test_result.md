@@ -281,11 +281,38 @@ agent_communication:
       ✅ Smoke tests: auth/login, auth/me, onboarding/verify-gst
       
       All core functionality works. Only quantity validation needs fixing.
+  - agent: "testing"
+    message: |
+      ✅ RFQ QUANTITY VALIDATION FIX VERIFIED - RETEST COMPLETE
+      
+      Ran focused retest of the 3 critical scenarios: ALL PASSED (3/3, 100%)
+      
+      **TEST RESULTS:**
+      1. ✅ POST /api/rfqs WITHOUT quantity field
+         - Correctly rejected with 400 VALIDATION
+         - Error: "Quantity is required and must be at least 1."
+      
+      2. ✅ POST /api/rfqs with quantity: 0
+         - Correctly rejected with 400 VALIDATION
+         - Error: "Quantity is required and must be at least 1."
+      
+      3. ✅ POST /api/rfqs with valid quantity: 100
+         - Successfully created with 201 status
+         - Generated rfqNumber: RFQ-260707-0009 (correct format)
+         - Quantity correctly stored as 100
+      
+      **CONCLUSION:**
+      The fix in /app/lib/rfq/rfq-service.js successfully resolved both critical
+      validation bugs. The API now properly validates quantity input and rejects
+      invalid data with appropriate error messages. No regressions detected in
+      the happy path.
+      
+      All RFQ backend APIs are now working correctly. Ready for production.
 
 backend:
   - task: "RFQ APIs (POST/GET/GET/:id/GET count)"
     implemented: true
-    working: false
+    working: true
     file: "/app/app/api/[[...path]]/route.js"
     stuck_count: 0
     priority: "high"
@@ -353,3 +380,48 @@ backend:
           TO:   `const q = input.quantity !== undefined ? Number(input.quantity) : undefined`
           
           Then validation at line 65 will properly catch missing/zero quantities.
+
+      - working: "NA"
+        agent: "main"
+        comment: |
+          Fixed quantity validation as suggested by testing agent.
+          In /app/lib/rfq/rfq-service.js:
+            normalizeRfq() now preserves undefined/null/'' as undefined
+            (no more Math.max auto-fix).
+            validate() now rejects: undefined, NaN, or quantity < 1
+            with message "Quantity is required and must be at least 1."
+
+          Verified via curl:
+            - Missing quantity      -> 400 VALIDATION ✅
+            - quantity: 0           -> 400 VALIDATION ✅
+            - Valid quantity: 50    -> 201 (rfqNumber generated) ✅
+
+          Ready for full retest. Please re-run only the two previously failing
+          cases plus a valid-body case to confirm no regressions.
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ QUANTITY VALIDATION FIX VERIFIED - ALL 3 TESTS PASSED (100%)
+          
+          Retested the specific quantity validation scenarios:
+          
+          1. ✅ POST /api/rfqs WITHOUT quantity field
+             - Correctly rejected with 400 VALIDATION
+             - Error message: "Quantity is required and must be at least 1."
+          
+          2. ✅ POST /api/rfqs with quantity: 0
+             - Correctly rejected with 400 VALIDATION
+             - Error message: "Quantity is required and must be at least 1."
+          
+          3. ✅ POST /api/rfqs with valid quantity: 100
+             - Successfully created with 201 status
+             - Generated rfqNumber: RFQ-260707-0009 (correct format: RFQ-\d{6}-\d{4})
+             - Quantity correctly stored as 100
+          
+          **FIX CONFIRMED:**
+          The changes in /app/lib/rfq/rfq-service.js successfully fixed both
+          critical validation bugs. The API now properly rejects missing and
+          zero quantities with appropriate 400 VALIDATION errors, while valid
+          quantities create RFQs successfully with no regressions.
+          
+          All RFQ backend functionality is now working correctly.
