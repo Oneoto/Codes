@@ -910,13 +910,17 @@ function FinalCTA() {
               Join India's fastest-growing B2B footwear marketplace.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <Button asChild size="lg" className="bg-white hover:bg-blue-50 text-blue-700 h-13 px-8 rounded-xl text-base font-semibold">
+              <Button asChild size="lg" className="group bg-white hover:bg-white text-blue-700 h-12 px-8 rounded-xl text-base font-semibold shadow-lg shadow-blue-950/20 transition-transform hover:scale-[1.02]">
                 <Link href="/get-started">
-                  Register Now <ArrowRight className="ml-2 h-4 w-4" />
+                  Register Now <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                 </Link>
               </Button>
-              <Button size="lg" variant="outline" className="h-13 px-8 rounded-xl text-base border-white/40 text-white hover:bg-white/10 hover:text-white">
-                <PhoneCall className="mr-2 h-4 w-4" /> Book Demo
+              <Button
+                size="lg"
+                variant="ghost"
+                className="group h-12 px-8 rounded-xl text-base font-semibold bg-white/10 hover:bg-white/20 text-white hover:text-white border border-white/40 hover:border-white/70 backdrop-blur-sm transition-all"
+              >
+                <PhoneCall className="mr-2 h-4 w-4 transition-transform group-hover:-rotate-12" /> Book a Demo
               </Button>
             </div>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-6 text-blue-100 text-sm">
