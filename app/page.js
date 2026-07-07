@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import CategorySection from '@/components/category-section'
+import LaunchEditionSection from '@/components/launch-edition-section'
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid
 } from 'recharts'
@@ -1004,7 +1005,7 @@ function App() {
     <main className="min-h-screen bg-white text-slate-900 overflow-x-hidden">
       <Navbar dark={dark} setDark={setDark} />
       <Hero />
-      <Trusted />
+      <LaunchEditionSection />
       <WhyChoose />
       <Workflow />
       <CategorySection />
