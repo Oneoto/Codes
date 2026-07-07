@@ -205,8 +205,8 @@ function Header() {
       <div className="container">
         <div className={cn('mx-auto flex items-center justify-between rounded-2xl px-4 md:px-6 transition-all', scrolled ? 'bg-white/80 backdrop-blur-xl border border-slate-200 shadow-sm py-2.5' : 'py-3')}>
           <Link href="/" className="flex items-center gap-2">
-            <div className="h-10 w-10 rounded-xl bg-white border border-slate-100 grid place-items-center shadow-sm overflow-hidden">
-              <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
+            <div className="h-14 w-14 rounded-2xl bg-white border border-slate-100 grid place-items-center shadow-sm overflow-hidden">
+              <img src="/procur-logo.png" alt="Procur" className="h-11 w-11 object-contain" />
             </div>
           </Link>
           <div className="flex items-center gap-1 md:gap-2">

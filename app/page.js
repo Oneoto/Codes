@@ -173,8 +173,8 @@ function Navbar({ dark, setDark }) {
       <div className="container">
         <div className={`mx-auto flex items-center justify-between rounded-2xl px-4 md:px-6 transition-all duration-300 ${scrolled ? 'glass shadow-soft py-2.5' : 'bg-transparent py-3'}`}>
           <a href="#home" className="flex items-center gap-2 group">
-            <div className="relative h-10 w-10 rounded-xl bg-white grid place-items-center shadow-soft border border-slate-100 overflow-hidden">
-              <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
+            <div className="relative h-14 w-14 rounded-2xl bg-white grid place-items-center shadow-soft border border-slate-100 overflow-hidden transition-transform group-hover:scale-105">
+              <img src="/procur-logo.png" alt="Procur" className="h-11 w-11 object-contain" />
             </div>
           </a>
 
@@ -945,8 +945,8 @@ function Footer() {
         <div className="grid lg:grid-cols-12 gap-10">
           <div className="lg:col-span-4">
             <a href="#home" className="flex items-center gap-2">
-              <div className="h-10 w-10 rounded-xl bg-white grid place-items-center border border-slate-800 overflow-hidden">
-                <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
+              <div className="h-14 w-14 rounded-2xl bg-white grid place-items-center border border-slate-800 overflow-hidden">
+                <img src="/procur-logo.png" alt="Procur" className="h-11 w-11 object-contain" />
               </div>
             </a>
             </a>
