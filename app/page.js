@@ -176,10 +176,6 @@ function Navbar({ dark, setDark }) {
             <div className="relative h-10 w-10 rounded-xl bg-white grid place-items-center shadow-soft border border-slate-100 overflow-hidden">
               <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
             </div>
-            <div className="leading-tight">
-              <div className="font-bold text-slate-900 text-xl tracking-tight">Procur</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-500 -mt-0.5">B2B Marketplace</div>
-            </div>
           </a>
 
           <nav className="hidden lg:flex items-center gap-1">
@@ -952,7 +948,7 @@ function Footer() {
               <div className="h-10 w-10 rounded-xl bg-white grid place-items-center border border-slate-800 overflow-hidden">
                 <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
               </div>
-              <div className="font-bold text-white text-xl tracking-tight">Procur</div>
+            </a>
             </a>
             <p className="mt-4 text-sm text-slate-400 max-w-sm leading-relaxed">
               India's smart B2B marketplace connecting footwear manufacturers with retailers, wholesalers and distributors.

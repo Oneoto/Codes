@@ -208,10 +208,6 @@ function Header() {
             <div className="h-10 w-10 rounded-xl bg-white border border-slate-100 grid place-items-center shadow-sm overflow-hidden">
               <img src="/procur-logo.png" alt="Procur" className="h-7 w-7 object-contain" />
             </div>
-            <div className="leading-tight">
-              <div className="font-bold text-slate-900 text-xl tracking-tight">Procur</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-500 -mt-0.5">B2B Marketplace</div>
-            </div>
           </Link>
           <div className="flex items-center gap-1 md:gap-2">
             <Link href="/" className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-blue-600 rounded-lg hover:bg-blue-50 transition">
