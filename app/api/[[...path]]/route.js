@@ -35,6 +35,38 @@ export async function GET(request, { params }) {
       const doc = await db.collection('onboarding').findOne({ id })
       return json({ ok: true, doc })
     }
+
+    /* -------------------- RFQs -------------------- */
+    if (path === 'rfqs') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      if (s.role !== 'retailer' && s.role !== 'admin') return json({ ok: false, error: 'Forbidden.' }, 403)
+      const { listRfqsForRetailer, countRfqsForRetailer } = await import('@/lib/rfq/rfq-service')
+      const rfqs = await listRfqsForRetailer(s.userId)
+      const pending = await countRfqsForRetailer(s.userId, { status: 'submitted' })
+      return json({ ok: true, rfqs, counts: { total: rfqs.length, pending } })
+    }
+    if (path === 'rfqs/count') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const { countRfqsForRetailer } = await import('@/lib/rfq/rfq-service')
+      const total = await countRfqsForRetailer(s.userId)
+      const pending = await countRfqsForRetailer(s.userId, { status: 'submitted' })
+      return json({ ok: true, total, pending })
+    }
+    if (path.startsWith('rfqs/')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const id = path.split('/')[1]
+      const { getRfq } = await import('@/lib/rfq/rfq-service')
+      const rfq = await getRfq(id, s.userId)
+      if (!rfq) return json({ ok: false, error: 'RFQ not found.' }, 404)
+      return json({ ok: true, rfq })
+    }
+
     return json({ ok: true, path })
   } catch (e) {
     return json({ ok: false, error: e.message }, 500)
@@ -169,6 +201,18 @@ export async function POST(request, { params }) {
           : { ok: false, code: result.code, error: result.message },
         result.status || (result.ok ? 200 : 400)
       )
+    }
+
+    /* -------------------- RFQs -------------------- */
+    if (path === 'rfqs') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in to submit an RFQ.' }, 401)
+      if (s.role !== 'retailer' && s.role !== 'admin') return json({ ok: false, error: 'Only retailers can submit RFQs.' }, 403)
+      const { createRfq } = await import('@/lib/rfq/rfq-service')
+      const result = await createRfq(body, s)
+      if (!result.ok) return json(result, 400)
+      return json(result, 201)
     }
 
     return json({ ok: true, received: body })

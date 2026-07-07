@@ -170,12 +170,12 @@ frontend:
 
 metadata:
   created_by: "main_agent"
-  version: "1.0"
-  test_sequence: 2
+  version: "1.2"
+  test_sequence: 3
 
 test_plan:
   current_focus:
-    - "Onboarding API (GET/POST /api/onboarding, /verify-gst, /send-otp, /verify-otp)"
+    - "RFQ APIs (POST/GET/GET/:id/GET count)"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -198,7 +198,7 @@ agent_communication:
   - agent: "testing"
     message: |
       ✅ Backend testing completed successfully. All 9 tests passed.
-      
+
       Tested endpoints:
       - GET /api (health check)
       - POST /api/onboarding (create & upsert)
@@ -206,8 +206,71 @@ agent_communication:
       - POST /api/onboarding/verify-gst (valid & invalid)
       - POST /api/onboarding/send-otp
       - POST /api/onboarding/verify-otp (valid & invalid)
-      
+
       All endpoints are working correctly with proper error handling.
       MongoDB persistence verified. Mocked GST/OTP flows working as expected.
-      
+
       No critical issues found. Backend is ready for production.
+  - agent: "main"
+    message: |
+      NEW FEATURE (Sprint 2.3) - RFQ SUBMISSION BACKEND. Please test the RFQ endpoints:
+
+      Test User: retailer@test.com / Test@1234 (role: retailer). Login via
+      POST /api/auth/login and reuse the httpOnly cookies (procur_at, procur_rt)
+      for subsequent RFQ calls.
+
+      1. POST /api/rfqs (authenticated, retailer)
+         Body (all fields required except targetPrice/notes/variant):
+         {
+           "product": { "id":"SKU-01000", "name":"Sports Runner Pro", "slug":"sports-runner-pro",
+                        "image":"/products/sports.jpg", "category":"Sports Shoes", "categorySlug":"sports-shoes" },
+           "manufacturer": { "id":"agarwal", "name":"Agarwal Footwear", "location":"Agra, UP", "verified":true },
+           "quantity": 100,
+           "targetPrice": 240,          // optional
+           "requiredBy": "2026-08-15",  // required, ISO date
+           "notes": "60/40 colour ratio.", // optional
+           "variant": { "color":"White", "size":"UK 8" }  // optional
+         }
+         Expected 201 with { ok:true, rfq:{ id, rfqNumber:"RFQ-YYMMDD-####", status:"submitted", ... } }
+
+      2. POST /api/rfqs WITHOUT session cookie -> expect 401 { ok:false, error:"Please log in..." }
+      3. POST /api/rfqs missing product/manufacturer/quantity -> expect 400 { code:"VALIDATION" }
+      4. GET /api/rfqs -> returns { ok:true, rfqs:[...], counts:{ total, pending } } (auth required)
+      5. GET /api/rfqs/count -> returns { ok:true, total, pending }
+      6. GET /api/rfqs/{id} -> returns the specific RFQ owned by the logged-in retailer
+      7. GET /api/rfqs/<invalid-id> -> 404 { error:"RFQ not found." }
+
+      RFQ numbers must follow RFQ-YYMMDD-#### and increment daily. MongoDB collections:
+        - rfqs         (main documents)
+        - rfq_counter  (monotonic per-day sequence)
+
+      Existing onboarding + auth endpoints must continue to work — please quickly re-verify
+      /api/auth/login and /api/onboarding/verify-gst as smoke tests.
+
+backend:
+  - task: "RFQ APIs (POST/GET/GET/:id/GET count)"
+    implemented: true
+    working: "NA"
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          Implemented complete RFQ backend:
+            POST /api/rfqs           -> creates RFQ (session required, retailer role)
+                                        Body: product, manufacturer, quantity, targetPrice?,
+                                        requiredBy, notes?, variant?
+                                        Returns 201 with { ok, rfq: { id, rfqNumber, status, ... } }
+            GET  /api/rfqs           -> lists retailer's own RFQs with counts { total, pending }
+            GET  /api/rfqs/count     -> returns { total, pending } (used by sidebar badge)
+            GET  /api/rfqs/{id}      -> single RFQ (retailer-scoped, 404 if not found/owned)
+
+          Service file: /app/lib/rfq/rfq-service.js
+          MongoDB collections: rfqs, rfq_counter
+          RFQ numbers: RFQ-YYMMDD-#### (monotonically increment per UTC day)
+
+          Manual curl smoke tests already passed: login → POST /api/rfqs (201) →
+          GET /api/rfqs → GET /api/rfqs/count → 401/400/404 edge cases all correct.

@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronLeft, LogOut, BadgeCheck } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { RETAILER_NAV } from '@/lib/dashboard/nav'
+import { useRfqCounts } from '@/hooks/use-rfq-counts'
 import { cn } from '@/lib/utils'
 
 function NavItem({ item, collapsed, active }) {
@@ -41,12 +42,17 @@ function NavItem({ item, collapsed, active }) {
 
 export default function Sidebar({ collapsed, onToggle, business, verified = true }) {
   const pathname = usePathname()
+  const rfqCounts = useRfqCounts()
+  const nav = RETAILER_NAV.map((n) => {
+    if (n.key === 'rfqs') return { ...n, badge: rfqCounts.pending || undefined }
+    return n
+  })
   const groups = [
-    { key: 'main',    label: 'Marketplace', items: RETAILER_NAV.filter((n) => n.group === 'main') },
-    { key: 'engage',  label: 'Engage',      items: RETAILER_NAV.filter((n) => n.group === 'engage') },
-    { key: 'finance', label: 'Finance',     items: RETAILER_NAV.filter((n) => n.group === 'finance') },
+    { key: 'main',    label: 'Marketplace', items: nav.filter((n) => n.group === 'main') },
+    { key: 'engage',  label: 'Engage',      items: nav.filter((n) => n.group === 'engage') },
+    { key: 'finance', label: 'Finance',     items: nav.filter((n) => n.group === 'finance') },
   ]
-  const footer = RETAILER_NAV.filter((n) => n.group === 'footer')
+  const footer = nav.filter((n) => n.group === 'footer')
 
   return (
     <motion.aside
