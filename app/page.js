@@ -190,9 +190,6 @@ function Navbar({ dark, setDark }) {
           </nav>
 
           <div className="flex items-center gap-2">
-            <button onClick={() => setDark((d) => !d)} className="hidden md:grid h-9 w-9 place-items-center rounded-lg hover:bg-slate-100 text-slate-600" aria-label="Toggle theme">
-              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
             <Button variant="ghost" className="hidden md:inline-flex text-slate-700 hover:text-blue-600 hover:bg-blue-50">Login</Button>
             <Link href="/get-started">
               <Button className="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white shadow-glow rounded-xl">
