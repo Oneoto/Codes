@@ -80,15 +80,25 @@ export async function POST(request, { params }) {
     }
 
     if (path === 'onboarding/send-otp') {
-      // MOCKED: In production this would call an SMS gateway.
-      return json({ ok: true, sent: true, message: 'OTP sent to your mobile number' })
+      const { requestOtp } = await import('@/lib/otp/otp-service')
+      const result = await requestOtp(body.mobile, { requestedBy: body.userId || 'anonymous' })
+      return json(
+        result.ok
+          ? { ok: true, sent: true, message: result.message, phone: result.phone }
+          : { ok: false, code: result.code, error: result.message },
+        result.status || (result.ok ? 200 : 400)
+      )
     }
 
     if (path === 'onboarding/verify-otp') {
-      const { otp } = body
-      // MOCKED: Accept any 6-digit code.
-      if (!otp || String(otp).length !== 6) return json({ ok: false, error: 'Enter a 6-digit OTP' }, 400)
-      return json({ ok: true, verified: true })
+      const { checkOtp } = await import('@/lib/otp/otp-service')
+      const result = await checkOtp(body.mobile, body.otp, { requestedBy: body.userId || 'anonymous' })
+      return json(
+        result.ok
+          ? { ok: true, verified: true, phone: result.phone, verifiedAt: result.verifiedAt }
+          : { ok: false, code: result.code, error: result.message },
+        result.status || (result.ok ? 200 : 400)
+      )
     }
 
     return json({ ok: true, received: body })
