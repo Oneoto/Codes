@@ -246,15 +246,50 @@ agent_communication:
 
       Existing onboarding + auth endpoints must continue to work — please quickly re-verify
       /api/auth/login and /api/onboarding/verify-gst as smoke tests.
+  - agent: "testing"
+    message: |
+      ❌ RFQ BACKEND TESTING COMPLETE - 2 CRITICAL VALIDATION BUGS FOUND
+      
+      Ran 16 comprehensive tests: 14 passed, 2 failed (87.5% success rate)
+      
+      **CRITICAL ISSUES (MUST FIX):**
+      
+      1. Missing quantity validation bypassed
+         - POST /api/rfqs without quantity field returns 201 (should be 400)
+         - Backend silently converts missing quantity to 1
+         
+      2. Zero quantity validation bypassed
+         - POST /api/rfqs with quantity: 0 returns 201 (should be 400)
+         - Backend silently converts 0 to 1
+      
+      **ROOT CAUSE:**
+      File: /app/lib/rfq/rfq-service.js, line 44
+      Code: `const q = Math.max(1, Number(input.quantity) || 0)`
+      
+      This auto-fixes invalid data instead of rejecting it, violating the API contract
+      and creating data integrity issues (user submits 0, system stores 1).
+      
+      **WORKING CORRECTLY:**
+      ✅ Authentication & authorization (login, session, role checks)
+      ✅ RFQ creation with valid data (201 with rfqNumber)
+      ✅ RFQ listing with counts (total, pending)
+      ✅ RFQ retrieval by ID
+      ✅ RFQ number sequencing (monotonic increment per day)
+      ✅ 401 for unauthenticated requests
+      ✅ 404 for non-existent RFQs
+      ✅ Validation for missing product, manufacturer, requiredBy
+      ✅ Smoke tests: auth/login, auth/me, onboarding/verify-gst
+      
+      All core functionality works. Only quantity validation needs fixing.
 
 backend:
   - task: "RFQ APIs (POST/GET/GET/:id/GET count)"
     implemented: true
-    working: "NA"
+    working: false
     file: "/app/app/api/[[...path]]/route.js"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
@@ -274,3 +309,47 @@ backend:
 
           Manual curl smoke tests already passed: login → POST /api/rfqs (201) →
           GET /api/rfqs → GET /api/rfqs/count → 401/400/404 edge cases all correct.
+      - working: false
+        agent: "testing"
+        comment: |
+          ❌ CRITICAL VALIDATION BUGS FOUND (14/16 tests passed, 2 critical failures)
+          
+          **FAILED TESTS:**
+          1. ❌ Create RFQ - Missing Quantity: Expected 400 VALIDATION, got 201 (success)
+             - Backend accepts RFQs without quantity field
+             - Root cause: /app/lib/rfq/rfq-service.js line 44
+               `const q = Math.max(1, Number(input.quantity) || 0)`
+             - This silently converts missing quantity to 1 instead of rejecting
+          
+          2. ❌ Create RFQ - Zero Quantity: Expected 400 VALIDATION, got 201 (success)
+             - Backend accepts quantity: 0 and converts it to 1
+             - Same root cause: Math.max(1, ...) auto-fixes invalid data
+             - Violates API contract and creates data integrity issues
+          
+          **PASSED TESTS (14/16):**
+          ✅ Health check (GET /api)
+          ✅ Login (POST /api/auth/login) with retailer@test.com
+          ✅ Get current user (GET /api/auth/me)
+          ✅ Create RFQ with valid payload (201, rfqNumber: RFQ-260707-0003)
+          ✅ Create RFQ unauthenticated (401 as expected)
+          ✅ Create RFQ empty body (400 VALIDATION as expected)
+          ✅ Create RFQ missing requiredBy (400 VALIDATION as expected)
+          ✅ List RFQs authenticated (200 with rfqs array and counts)
+          ✅ List RFQs unauthenticated (401 as expected)
+          ✅ Get RFQ count (200 with total and pending)
+          ✅ Get RFQ by ID (200 with correct RFQ)
+          ✅ Get RFQ not found (404 as expected)
+          ✅ RFQ number sequencing (increments correctly: 0006 → 0007)
+          ✅ GST verification smoke test (no 500 errors)
+          
+          **ISSUE ANALYSIS:**
+          The normalizeRfq() function in /app/lib/rfq/rfq-service.js is auto-fixing
+          invalid input instead of letting validation catch it. This breaks the API
+          contract where clients expect 400 errors for invalid data.
+          
+          **REQUIRED FIX:**
+          In /app/lib/rfq/rfq-service.js line 44, change:
+          FROM: `const q = Math.max(1, Number(input.quantity) || 0)`
+          TO:   `const q = input.quantity !== undefined ? Number(input.quantity) : undefined`
+          
+          Then validation at line 65 will properly catch missing/zero quantities.
