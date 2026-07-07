@@ -396,9 +396,11 @@ export default function LoginPage() {
   const next = params.get('next')
 
   function onSuccess(user) {
-    const dest = next || (user.role === 'manufacturer' ? '/seller/dashboard' : user.role === 'admin' ? '/admin/dashboard' : '/buyer/explore')
-    router.push(dest)
-    router.refresh()
+    const dest = next || (user.role === 'manufacturer' ? '/seller/dashboard' : user.role === 'admin' ? '/admin/dashboard' : '/retailer/dashboard')
+    // Full-page navigation guarantees the freshly-set httpOnly cookies are sent
+    // with the next request. router.push() can race the Set-Cookie header on
+    // some browsers, resulting in the middleware bouncing back to /login.
+    window.location.replace(dest)
   }
 
   const oauthDisabled = true // enable once AUTH_GOOGLE_ID / AUTH_MICROSOFT_ID env vars are set
