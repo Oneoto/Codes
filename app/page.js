@@ -15,6 +15,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import CategorySection from '@/components/category-section'
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid
 } from 'recharts'
@@ -45,19 +46,6 @@ const FEATURES = [
   { icon: Truck, title: 'Fast Delivery', desc: 'Integrated logistics partners across every PIN code in India.' },
   { icon: Search, title: 'Smart Search', desc: 'Advanced product discovery with powerful category filters.' },
   { icon: Sparkles, title: 'Business Growth', desc: 'Insights, promotions & leads that help both sides grow faster.' },
-]
-
-const CATEGORIES = [
-  { name: 'Sports Shoes', icon: Zap, color: 'from-blue-500 to-cyan-500', count: '48,200' },
-  { name: 'Casual Shoes', icon: Footprints, color: 'from-indigo-500 to-purple-500', count: '62,900' },
-  { name: 'Formal Shoes', icon: Briefcase, color: 'from-slate-700 to-slate-900', count: '31,400' },
-  { name: 'School Shoes', icon: GraduationCap, color: 'from-amber-500 to-orange-500', count: '18,700' },
-  { name: "Women's Footwear", icon: Sparkles, color: 'from-pink-500 to-rose-500', count: '84,300' },
-  { name: 'Kids Footwear', icon: Baby, color: 'from-teal-500 to-emerald-500', count: '22,600' },
-  { name: 'Sandals', icon: Sun, color: 'from-yellow-500 to-amber-500', count: '39,100' },
-  { name: 'Slippers', icon: Waves, color: 'from-sky-500 to-blue-500', count: '27,800' },
-  { name: 'Boots', icon: Flame, color: 'from-red-500 to-orange-600', count: '14,500' },
-  { name: 'Safety Shoes', icon: HardHat, color: 'from-yellow-600 to-yellow-800', count: '9,200' },
 ]
 
 const MANUFACTURER_BENEFITS = [
@@ -559,51 +547,6 @@ function Workflow() {
 }
 
 /* ------------------------------ CATEGORIES ------------------------------ */
-function Categories() {
-  return (
-    <section id="categories" className="py-24">
-      <div className="container">
-        <div className="flex flex-col md:flex-row md:items-end md:justify-between mb-12 gap-4">
-          <div>
-            <Badge className="bg-blue-50 text-blue-700 hover:bg-blue-50 rounded-full mb-4">Categories</Badge>
-            <h2 className="text-3xl md:text-5xl font-bold tracking-tight text-slate-900">Explore top footwear categories</h2>
-            <p className="mt-3 text-slate-600 max-w-xl">Thousands of SKUs across every major footwear vertical — updated daily by verified manufacturers.</p>
-          </div>
-          <Button variant="outline" className="rounded-xl border-slate-300 hover:border-blue-600 hover:text-blue-600 w-fit">
-            View All Categories <ArrowRight className="ml-2 h-4 w-4" />
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {CATEGORIES.map((c, i) => (
-            <motion.a
-              key={c.name}
-              href="#"
-              initial="hidden" whileInView="show" viewport={{ once: true, margin: '-40px' }} variants={fadeUp} custom={i * 0.5}
-              className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white hover:shadow-glow hover:-translate-y-1 transition-all duration-300"
-            >
-              <div className={`aspect-[4/3] bg-gradient-to-br ${c.color} relative`}>
-                <div className="absolute inset-0 opacity-25 bg-[radial-gradient(circle_at_30%_20%,white,transparent_60%)]" />
-                <c.icon className="absolute right-3 top-3 h-6 w-6 text-white/70" />
-                <div className="absolute -bottom-6 -right-4 h-28 w-28 rounded-full bg-white/10 blur-xl" />
-                <div className="absolute bottom-3 left-4 right-4">
-                  <div className="text-white/80 text-[10px] uppercase tracking-widest font-semibold">{c.count} products</div>
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="font-semibold text-slate-900 text-sm">{c.name}</div>
-                  <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-1 transition-all" />
-                </div>
-              </div>
-            </motion.a>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 /* ------------------------------ BENEFITS ROW ------------------------------ */
 function BenefitRow({ id, reverse, image, badge, title, subtitle, items, cta, icon: Icon }) {
   return (
@@ -1075,7 +1018,7 @@ function App() {
       <Trusted />
       <WhyChoose />
       <Workflow />
-      <Categories />
+      <CategorySection />
       <BenefitRow
         id="manufacturers"
         image="https://images.unsplash.com/photo-1716513312004-9a7ebd4a7182?w=900"
