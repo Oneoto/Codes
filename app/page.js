@@ -27,7 +27,6 @@ const NAV_ITEMS = [
   { label: 'Retailers', href: '#retailers' },
   { label: 'Categories', href: '#categories' },
   { label: 'How It Works', href: '#workflow' },
-  { label: 'Pricing', href: '#pricing' },
   { label: 'FAQ', href: '#faq' },
   { label: 'Contact', href: '#contact' },
 ]
@@ -945,7 +944,7 @@ function FinalCTA() {
 function Footer() {
   const cols = [
     { title: 'Company', items: ['About', 'Careers', 'Blog', 'Press', 'Partners'] },
-    { title: 'Product', items: ['Manufacturers', 'Retailers', 'Categories', 'Pricing', 'API'] },
+    { title: 'Product', items: ['Manufacturers', 'Retailers', 'Categories', 'API'] },
     { title: 'Support', items: ['Contact', 'Help Center', 'Community', 'Status', 'Report Issue'] },
     { title: 'Legal', items: ['Privacy Policy', 'Terms', 'GDPR', 'Security', 'Cookies'] },
   ]
@@ -1042,7 +1041,6 @@ function App() {
       />
       <DashboardPreview />
       <Testimonials />
-      <Pricing />
       <FAQ />
       <FinalCTA />
       <Footer />
