@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useState, useRef } from 'react'
 import { motion, useScroll, useTransform, useInView, AnimatePresence } from 'framer-motion'
 import {
@@ -995,10 +996,16 @@ function Footer() {
 /* ------------------------------ APP ------------------------------ */
 function App() {
   const [dark, setDark] = useState(false)
+  const router = useRouter()
   useEffect(() => {
     if (dark) document.documentElement.classList.add('dark')
     else document.documentElement.classList.remove('dark')
   }, [dark])
+  // Pre-compile the onboarding route as soon as the landing page mounts so any
+  // Get Started / Register Now / Explore Products click feels instant.
+  useEffect(() => {
+    try { router.prefetch('/get-started') } catch {}
+  }, [router])
 
   return (
     <main className="min-h-screen bg-white text-slate-900 overflow-x-hidden">
