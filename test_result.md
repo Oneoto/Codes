@@ -175,7 +175,7 @@ metadata:
 
 test_plan:
   current_focus:
-    - "RFQ APIs (POST/GET/GET/:id/GET count)"
+    - "Bulk Product Upload APIs (template, parse, commit)"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -425,3 +425,182 @@ backend:
           quantities create RFQs successfully with no regressions.
           
           All RFQ backend functionality is now working correctly.
+
+
+  - task: "Bulk Product Upload APIs (template, parse, commit)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          Sprint 3.3 - Bulk product upload backend endpoints (needs verification):
+
+            GET  /api/products/bulk/template
+              -> Returns a downloadable CSV template with header row and 3 sample rows.
+                 Response: text/csv, Content-Disposition: attachment.
+                 Headers: name, sku, category, gender, mrp, material, colors, sizes, dispatch, description.
+                 Public endpoint (no auth required - it's just a template).
+
+            POST /api/products/bulk/parse   (multipart/form-data, field name: "file")
+              -> Session required. Role must be 'manufacturer' or 'admin' (else 403).
+              -> Accepts .csv, .xlsx or .xls (max 5 MB).
+              -> Parses with papaparse (CSV) or xlsx (Excel).
+              -> Normalises header aliases via HEADER_MAP (e.g. "Product Name" -> name,
+                 "Wholesale Price" -> mrp, "Available Colors" -> colors, etc.).
+              -> Validates each row: name required, category required, mrp > 0.
+              -> Returns { ok: true, rows: [...valid...], errors: [{ row, errors }], total }.
+              -> Blank rows (no name/sku/mrp) are silently skipped.
+              -> No file provided -> 400. File >5MB -> 400. Unsupported extension -> 400.
+
+            POST /api/products/bulk         (JSON body: { rows: [...] })
+              -> Session required. Manufacturer/admin only.
+              -> Rejects empty rows (400) and rows.length > 500 (400).
+              -> Loops rows and calls createProduct(row, session) which validates
+                 name/category/mrp and inserts into MongoDB `products` collection with
+                 a fresh UUID, slug, sku, published status, and manufacturer meta from
+                 the seller session.
+              -> Returns 201 with { ok, created, failed: [{ row, name, error }], total }.
+
+          Files touched:
+            - /app/lib/products/bulk-parser.js (papaparse + xlsx, header normalisation, validation)
+            - /app/lib/products/product-service.js (createProduct handles single insert)
+            - /app/app/api/[[...path]]/route.js (routes wired above)
+
+          Manual UI smoke:
+            - Logged in as seller@procur.in (manufacturer).
+            - Navigated to /seller/products/new-bulk — page renders correctly with
+              template download link, upload dropzone, and CTA.
+            - No end-to-end backend test has been performed yet.
+
+          Please backend-test these three endpoints with the seller test user.
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ ALL BACKEND TESTS PASSED (13/13, 100%)
+          
+          Comprehensive testing completed for all three bulk product upload endpoints:
+          
+          **1. Template Download (GET /api/products/bulk/template):**
+          ✅ Returns 200 with text/csv Content-Type
+          ✅ Content-Disposition: attachment header present
+          ✅ Correct headers: name,sku,category,gender,mrp,material,colors,sizes,dispatch,description
+          ✅ Contains 3 sample product rows
+          ✅ Public endpoint (no auth required)
+          
+          **2. Parse Endpoint (POST /api/products/bulk/parse):**
+          ✅ 401 for unauthenticated requests
+          ✅ 403 for retailer role (only manufacturers allowed)
+          ✅ 400 for no file provided
+          ✅ 400 for wrong file extension (.txt)
+          ✅ 200 for valid CSV with mixed rows (2 valid, 2 invalid, 1 blank row silently skipped)
+          ✅ 200 for valid XLSX (parsed identically to CSV using openpyxl)
+          
+          **3. Commit Endpoint (POST /api/products/bulk):**
+          ✅ 401 for unauthenticated requests
+          ✅ 403 for retailer role
+          ✅ 400 for empty rows array ("No rows to import.")
+          ✅ 400 for >500 rows ("Max 500 rows per upload.")
+          ✅ 201 for partial success (1 created, 1 failed with validation error)
+          ✅ Product verification in GET /api/products/mine:
+             - SKU correctly uppercased (BULK-RUN-001)
+             - Slug generated (bulk-runner-pro-1e899e)
+             - manufacturer.id matches session userId
+          
+          **Key Validations Verified:**
+          - Authentication and authorization working correctly
+          - Role-based access control (manufacturer/admin only)
+          - File type validation (.csv, .xlsx, .xls only)
+          - Blank rows silently skipped (not in errors or valid rows)
+          - XLSX parsing works identically to CSV
+          - Partial success behavior (some rows succeed, some fail)
+          - Product metadata (SKU uppercase, slug generation, manufacturer.id) all correct
+          
+          **No bugs found.** All endpoints working as specified.
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Sprint 3.3 - BULK PRODUCT UPLOAD BACKEND TESTING.
+
+      Test user (manufacturer):
+        Email:    seller@procur.in
+        Password: Seller@2026
+        Role:     manufacturer
+        Login:    POST /api/auth/login    (sets httpOnly cookies procur_at + procur_rt).
+
+      Please verify the following endpoints and edge cases:
+
+      1) GET /api/products/bulk/template
+         -> 200, Content-Type text/csv, Content-Disposition attachment.
+         -> Body first line should be:
+            "name,sku,category,gender,mrp,material,colors,sizes,dispatch,description"
+         -> Should have 3 sample product rows below the header (total 4 lines).
+         -> No auth required.
+
+      2) POST /api/products/bulk/parse (multipart form-data, field "file")
+         a) Unauthenticated request -> 401.
+         b) Authenticated but wrong role (e.g. login as retailer@test.com / Test@1234)
+            -> 403 "Only manufacturers can add products."
+         c) No file -> 400 "No file provided."
+         d) Non-csv/xlsx file (e.g. .txt) -> 400 "Only .csv, .xlsx or .xls files are supported."
+         e) Valid CSV with mixed rows (some valid, some invalid):
+            Sample CSV:
+              name,sku,category,gender,mrp,material,colors,sizes,dispatch,description
+              Runner Pro,RUN-001,Sports Shoes,Men,499,Mesh,"White,Black","7,8,9",3 days,Nice runner
+              Leather Derby,DBY-002,Formal Shoes,Men,899,Leather,"Brown","8,9,10",5 days,Formal
+              ,BAD-003,Kids,Kids,349,PU,"Blue","4,5",3 days,Missing name
+              Broken MRP,BAD-004,Casual,Men,-10,Canvas,"Red","7,8",3 days,Bad mrp
+              ,,,,,,,,,               (blank row — must be silently skipped)
+            Expected: 200 { ok:true, rows: [2 items], errors: [{row:4, errors:['name is required']},
+                                                               {row:5, errors:['mrp must be > 0']}], total: 2 }
+            Blank row (last one) should NOT be in either rows or errors.
+         f) Valid XLSX built with the same rows (`xlsx.utils.book_new` + `sheet_add_aoa`)
+            uploaded as `.xlsx` -> same result as (e).
+
+      3) POST /api/products/bulk (JSON body: { rows: [...] })
+         a) Unauthenticated -> 401.
+         b) Retailer role -> 403.
+         c) Empty rows array -> 400 "No rows to import."
+         d) rows.length = 501 -> 400 "Max 500 rows per upload."
+         e) Valid mix (one row missing category so createProduct returns validation error):
+            rows: [
+              { name:'Runner Pro', sku:'RUN-001', category:'Sports Shoes', gender:'Men',
+                mrp:499, material:'Mesh', colors:'White,Black', sizes:'7,8,9',
+                dispatch:'3 days', description:'Nice runner' },
+              { name:'Missing Cat', sku:'X-1', category:'', mrp:100 }
+            ]
+            -> 201 { ok:true, created:1, failed:[{row:2, name:'Missing Cat', error:'Category is required.'}], total:2 }
+         f) Confirm the newly created product is queryable via GET /api/products/mine
+            (returns list of manufacturer's own products). The SKU should be
+            uppercased and slug generated. `manufacturer.id` should equal the
+            session user's userId.
+
+      Do NOT re-test the already-verified RFQ, onboarding, or auth endpoints unless
+      you notice a regression while running the bulk-upload flow.
+  - agent: "testing"
+    message: |
+      ✅ BULK PRODUCT UPLOAD BACKEND TESTING COMPLETE - ALL TESTS PASSED (13/13, 100%)
+      
+      Executed comprehensive test suite covering all three endpoints with authentication,
+      authorization, validation, and data integrity checks.
+      
+      **Test Results:**
+      - Template Download: ✅ PASS (1/1)
+      - Parse Endpoint: ✅ PASS (6/6) - including CSV, XLSX, auth, role checks, validation
+      - Commit Endpoint: ✅ PASS (6/6) - including partial success, product verification
+      
+      **Key Findings:**
+      - All endpoints working correctly with proper HTTP status codes
+      - Authentication and authorization (manufacturer/admin only) working as expected
+      - File type validation (.csv, .xlsx, .xls) working correctly
+      - Blank rows silently skipped (not in errors or valid rows) ✅
+      - XLSX parsing works identically to CSV using openpyxl ✅
+      - Partial success behavior correct (some rows succeed, some fail)
+      - Product metadata correct: SKU uppercased, slug generated, manufacturer.id matches userId
+      
+      **No bugs found.** All Sprint 3.3 bulk product upload APIs are production-ready.

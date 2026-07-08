@@ -143,6 +143,16 @@ export async function GET(request, { params }) {
       const products = await listProductsByManufacturer(s.userId)
       return json({ ok: true, products })
     }
+    if (path === 'products/bulk/template') {
+      const { templateCsv } = await import('@/lib/products/bulk-parser')
+      return new NextResponse(templateCsv(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="procur-products-template.csv"',
+        },
+      })
+    }
 
     /* -------------------- R2 upload proxy: GET /api/uploads/{key...} -------------------- */
     if (path.startsWith('uploads/')) {
@@ -193,6 +203,27 @@ export async function POST(request, { params }) {
         uploaded.push({ key: res.key, url: res.url, name: f.name, size: f.size, contentType: f.type })
       }
       return json({ ok: true, files: uploaded }, 201)
+    }
+
+    /* -------------------- Bulk file parse (multipart CSV/XLSX) -------------------- */
+    if (path === 'products/bulk/parse') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can add products.' }, 403)
+      }
+      const form = await request.formData().catch(() => null)
+      const file = form?.get('file')
+      if (!file || typeof file === 'string') return json({ ok: false, error: 'No file provided.' }, 400)
+      if (file.size > 5 * 1024 * 1024) return json({ ok: false, error: 'File exceeds 5 MB.' }, 400)
+      try {
+        const { parseBulkFile } = await import('@/lib/products/bulk-parser')
+        const { rows, errors } = await parseBulkFile(file)
+        return json({ ok: true, rows, errors, total: rows.length })
+      } catch (e) {
+        return json({ ok: false, error: e.message || 'parse_failed' }, 400)
+      }
     }
 
     const body = await request.json().catch(() => ({}))
@@ -417,6 +448,27 @@ export async function POST(request, { params }) {
       const result = await createProduct(body, s)
       if (!result.ok) return json(result, 400)
       return json(result, 201)
+    }
+
+    /* -------------------- Bulk product commit -------------------- */
+    if (path === 'products/bulk') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can add products.' }, 403)
+      }
+      const rows = Array.isArray(body?.rows) ? body.rows : []
+      if (rows.length === 0) return json({ ok: false, error: 'No rows to import.' }, 400)
+      if (rows.length > 500) return json({ ok: false, error: 'Max 500 rows per upload.' }, 400)
+      const { createProduct } = await import('@/lib/products/product-service')
+      let created = 0; const failed = []
+      for (let i = 0; i < rows.length; i++) {
+        const r = await createProduct(rows[i], s)
+        if (r.ok) created++
+        else failed.push({ row: i + 1, name: rows[i]?.name || '(unknown)', error: r.error })
+      }
+      return json({ ok: true, created, failed, total: rows.length }, 201)
     }
 
     return json({ ok: true, received: body })
