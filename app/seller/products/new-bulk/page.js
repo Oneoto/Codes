@@ -79,7 +79,7 @@ export default function AddBulkProductPage() {
             <Download className="h-3.5 w-3.5" /> template.csv
           </a>
         } />
-        <StepCard step="2" title="Fill Products" description="One row per product with Name, SKU, Category, MRP, Colors, Sizes" />
+        <StepCard step="2" title="Fill Products" description="Name, SKU, Category, MRP, Colors, Sizes + up to 5 image URLs" />
         <StepCard step="3" title="Upload & Publish" description="Review the preview and publish in one click" />
       </div>
 
@@ -176,19 +176,25 @@ function PreviewPanel({ preview, file, onClear, onPublish, publishing }) {
 
       {rows.length > 0 && (
         <div className="rounded-xl border border-slate-200 overflow-hidden">
-          <div className="grid grid-cols-[1fr,1fr,1fr,80px,1fr] gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-            <div>Name</div><div>SKU</div><div>Category</div><div>MRP</div><div>Colors / Sizes</div>
+          <div className="grid grid-cols-[1fr,1fr,1fr,80px,60px,1fr] gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-500 font-bold">
+            <div>Name</div><div>SKU</div><div>Category</div><div>MRP</div><div>Images</div><div>Colors / Sizes</div>
           </div>
           <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-            {rows.slice(0, 20).map((r, i) => (
-              <div key={i} className="grid grid-cols-[1fr,1fr,1fr,80px,1fr] gap-3 px-4 py-2.5 text-xs items-center">
-                <div className="font-semibold text-slate-900 truncate">{r.name}</div>
-                <div className="font-mono text-slate-600 truncate">{r.sku || '—'}</div>
-                <div className="text-slate-600 truncate">{r.category}</div>
-                <div className="font-semibold text-slate-900">₹{r.mrp}</div>
-                <div className="text-slate-500 text-[11px] truncate">{r.colors || '—'} · {r.sizes || '—'}</div>
-              </div>
-            ))}
+            {rows.slice(0, 20).map((r, i) => {
+              const imgCount = String(r.images || '').split(',').map(s => s.trim()).filter(Boolean).length
+              return (
+                <div key={i} className="grid grid-cols-[1fr,1fr,1fr,80px,60px,1fr] gap-3 px-4 py-2.5 text-xs items-center">
+                  <div className="font-semibold text-slate-900 truncate">{r.name}</div>
+                  <div className="font-mono text-slate-600 truncate">{r.sku || '—'}</div>
+                  <div className="text-slate-600 truncate">{r.category}</div>
+                  <div className="font-semibold text-slate-900">₹{r.mrp}</div>
+                  <div className={cn('text-[11px] font-medium', imgCount ? 'text-emerald-700' : 'text-slate-400')}>
+                    {imgCount ? `${imgCount} img` : '—'}
+                  </div>
+                  <div className="text-slate-500 text-[11px] truncate">{r.colors || '—'} · {r.sizes || '—'}</div>
+                </div>
+              )
+            })}
           </div>
           {rows.length > 20 && (
             <div className="px-4 py-2 bg-slate-50/60 text-center text-[11px] text-slate-500">Showing first 20 of {rows.length} rows</div>

@@ -521,6 +521,50 @@ backend:
           - Product metadata (SKU uppercase, slug generation, manufacturer.id) all correct
           
           **No bugs found.** All endpoints working as specified.
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ IMAGES COLUMN FEATURE RE-TEST COMPLETE - ALL 4 TESTS PASSED (100%)
+          
+          Focused re-test of the new 'images' column feature (comma-separated URLs, max 5).
+          
+          **Test Results:**
+          
+          1. ✅ Template includes images column (9th position)
+             - GET /api/products/bulk/template returns CSV with 'images' as 9th column
+             - Header order: name,sku,category,gender,mrp,material,colors,sizes,images,dispatch,description
+             - Sample rows contain image URLs (e.g., "https://images.example.com/runner-1.jpg, https://images.example.com/runner-2.jpg")
+          
+          2. ✅ Parse CSV with valid/invalid image URLs
+             - Uploaded CSV with 4 rows:
+               • Row 1: 2 valid https URLs → correctly parsed into 'rows'
+               • Row 2: 1 valid URL → correctly parsed into 'rows'
+               • Row 3: Invalid URL "not-a-url" → correctly rejected with error "is not a valid http(s) URL"
+               • Row 4: 6 URLs → correctly rejected with error "max 5 URLs allowed"
+             - Valid rows: 2, Errors: 2, Total: 2 ✅
+          
+          3. ✅ Commit stores images correctly as array
+             - POST /api/products/bulk with 2 products:
+               • Product A with images: "https://cdn.example.com/a.jpg, https://cdn.example.com/b.jpg"
+               • Product B with empty images field
+             - Verified via GET /api/products/mine:
+               • Product A: images = ["https://cdn.example.com/a.jpg", "https://cdn.example.com/b.jpg"] (proper array, not string) ✅
+               • Product B: images = [] (empty array) ✅
+          
+          4. ✅ Header alias mapping works
+             - Uploaded CSV with header "Image URLs" (capital + spaces) instead of "images"
+             - Parser correctly mapped "Image URLs" → "images" field
+             - URLs correctly extracted and stored ✅
+          
+          **Validation Verified:**
+          - Max 5 URLs enforced (6 URLs rejected with error)
+          - URL format validation (http/https only)
+          - Empty images field handled correctly (stored as empty array)
+          - Comma-separated URLs correctly split and stored as array
+          - Header aliases working (Image URLs, imageurl, imageurls, etc.)
+          
+          **No bugs found.** Images column feature working correctly across all scenarios.
+
 
 agent_communication:
   - agent: "main"
@@ -604,3 +648,33 @@ agent_communication:
       - Product metadata correct: SKU uppercased, slug generated, manufacturer.id matches userId
       
       **No bugs found.** All Sprint 3.3 bulk product upload APIs are production-ready.
+
+  - agent: "testing"
+    message: |
+      ✅ IMAGES COLUMN FEATURE RE-TEST COMPLETE - ALL 4 TESTS PASSED (100%)
+      
+      Completed focused re-test of the new 'images' column feature as requested.
+      
+      **Test Coverage:**
+      1. ✅ Template includes images column (9th position with sample URLs)
+      2. ✅ Parse CSV with valid/invalid image URLs (validation working correctly)
+      3. ✅ Commit stores images as proper array (not string)
+      4. ✅ Header alias mapping works ("Image URLs" → "images")
+      
+      **Key Validations Verified:**
+      - Max 5 URLs enforced (6 URLs rejected with error message)
+      - URL format validation (http/https only, invalid URLs rejected)
+      - Empty images field handled correctly (stored as empty array [])
+      - Comma-separated URLs correctly split and stored as array
+      - Header aliases working correctly (Image URLs, imageurl, imageurls, etc.)
+      
+      **Test Results:**
+      - Template download: images column present at position 9 with sample URLs ✅
+      - Parse validation: Invalid URL "not-a-url" rejected with "is not a valid http(s) URL" ✅
+      - Parse validation: 6 URLs rejected with "max 5 URLs allowed" ✅
+      - Commit storage: 2 URLs stored as ["url1", "url2"] array (not string) ✅
+      - Commit storage: Empty images stored as [] array ✅
+      - Header mapping: "Image URLs" correctly mapped to "images" field ✅
+      
+      **No bugs found.** Images column feature is working correctly across all scenarios.
+      All prior tests (13/13) remain passing. No regressions detected.
