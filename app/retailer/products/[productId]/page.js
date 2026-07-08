@@ -42,8 +42,37 @@ export default function ProductPage() {
   const params = useParams()
   const router = useRouter()
   const raw = params?.productId
-  const product = useMemo(() => findProduct(raw), [raw])
-  if (!product) return notFound()
+  const [livePr, setLivePr] = useState(null)
+  const [loading, setLoading] = useState(true)
+
+  const product = useMemo(() => livePr || findProduct(raw), [raw, livePr])
+
+  // If not found in mock catalog, try DB
+  useEffect(() => {
+    if (findProduct(raw)) { setLoading(false); return }
+    let alive = true
+    fetch('/api/products').then((r) => r.json()).then((data) => {
+      if (!alive) return
+      const list = Array.isArray(data?.products) ? data.products : []
+      const p = list.find((x) => x.id === raw || x.slug === raw || String(x.slug).toLowerCase() === String(raw).toLowerCase())
+      if (p) setLivePr({
+        ...p,
+        image: p.images?.[0] || '/placeholder.png',
+        dispatch: p.dispatch || 'Within 3 days',
+        rating: p.rating || '4.5',
+        reviews: p.reviews || 0,
+        sold: p.sold || 0,
+        readyStock: p.readyStock ?? true,
+        verified: p.verified ?? true,
+        moq: p.moq || 5,
+      })
+      setLoading(false)
+    }).catch(() => setLoading(false))
+    return () => { alive = false }
+  }, [raw])
+
+  if (!product && !loading) return notFound()
+  if (!product) return null
 
   const { addItem } = useCart()
   const [color, setColor] = useState(product.colors?.[0] || 'Default')

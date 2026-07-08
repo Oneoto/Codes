@@ -129,6 +129,41 @@ export async function GET(request, { params }) {
       return json({ ok: true, order })
     }
 
+    /* -------------------- Products (list) -------------------- */
+    if (path === 'products') {
+      const { listAllProducts } = await import('@/lib/products/product-service')
+      const products = await listAllProducts()
+      return json({ ok: true, products })
+    }
+    if (path === 'products/mine') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const { listProductsByManufacturer } = await import('@/lib/products/product-service')
+      const products = await listProductsByManufacturer(s.userId)
+      return json({ ok: true, products })
+    }
+
+    /* -------------------- R2 upload proxy: GET /api/uploads/{key...} -------------------- */
+    if (path.startsWith('uploads/')) {
+      const key = path.slice('uploads/'.length)
+      if (!key) return json({ ok: false, error: 'Missing key.' }, 400)
+      try {
+        const { getObjectStream } = await import('@/lib/storage/r2')
+        const { body, contentType, contentLength } = await getObjectStream(key)
+        return new NextResponse(body, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            ...(contentLength ? { 'Content-Length': String(contentLength) } : {}),
+            'Cache-Control': 'public, max-age=31536000, immutable',
+          },
+        })
+      } catch (e) {
+        return json({ ok: false, error: e.message || 'not_found' }, 404)
+      }
+    }
+
     return json({ ok: true, path })
   } catch (e) {
     return json({ ok: false, error: e.message }, 500)
@@ -139,6 +174,27 @@ export async function POST(request, { params }) {
   const p = await params
   const path = (p?.path || []).join('/')
   try {
+    /* -------------------- File uploads (multipart) -------------------- */
+    if (path === 'uploads') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const form = await request.formData().catch(() => null)
+      if (!form) return json({ ok: false, error: 'Invalid multipart body.' }, 400)
+      const files = form.getAll('files').filter((f) => f && typeof f === 'object' && 'arrayBuffer' in f)
+      if (files.length === 0) return json({ ok: false, error: 'No files provided.' }, 400)
+      if (files.length > 10) return json({ ok: false, error: 'Max 10 files per request.' }, 400)
+      const { uploadBuffer } = await import('@/lib/storage/r2')
+      const uploaded = []
+      for (const f of files) {
+        if (f.size > 8 * 1024 * 1024) return json({ ok: false, error: `${f.name}: file too large (max 8 MB).` }, 400)
+        const buffer = Buffer.from(await f.arrayBuffer())
+        const res = await uploadBuffer({ buffer, contentType: f.type, filename: f.name, prefix: 'products' })
+        uploaded.push({ key: res.key, url: res.url, name: f.name, size: f.size, contentType: f.type })
+      }
+      return json({ ok: true, files: uploaded }, 201)
+    }
+
     const body = await request.json().catch(() => ({}))
 
     /* -------------------- AUTH -------------------- */
@@ -347,6 +403,20 @@ export async function POST(request, { params }) {
         )
         return json({ ok: true })
       } finally { await client.close() }
+    }
+
+    /* -------------------- Products (create) -------------------- */
+    if (path === 'products') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can add products.' }, 403)
+      }
+      const { createProduct } = await import('@/lib/products/product-service')
+      const result = await createProduct(body, s)
+      if (!result.ok) return json(result, 400)
+      return json(result, 201)
     }
 
     return json({ ok: true, received: body })

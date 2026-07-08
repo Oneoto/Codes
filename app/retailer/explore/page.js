@@ -34,13 +34,39 @@ export default function ExploreProductsPage() {
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [showFilters, setShowFilters] = useState(false)
   const [recentlyViewed, setRecentlyViewed] = useState([])
+  const [allProducts, setAllProducts] = useState(PRODUCTS)
+
+  // Merge live products from DB with mock catalog
+  useEffect(() => {
+    let alive = true
+    fetch('/api/products').then((r) => r.json()).then((data) => {
+      if (!alive || !data?.ok) return
+      const live = Array.isArray(data.products) ? data.products : []
+      if (live.length > 0) {
+        // Normalise live products to the same shape mock uses
+        const normalised = live.map((p) => ({
+          ...p,
+          image: p.images?.[0] || '/placeholder.png',
+          dispatch: p.dispatch || 'Within 3 days',
+          rating: p.rating || '4.5',
+          reviews: p.reviews || 0,
+          sold: p.sold || 0,
+          readyStock: p.readyStock ?? true,
+          verified: p.verified ?? true,
+          moq: p.moq || 5,
+        }))
+        setAllProducts([...normalised, ...PRODUCTS])
+      }
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   useEffect(() => {
     try { setRecentlyViewed(JSON.parse(localStorage.getItem('procur.recently-viewed') || '[]')) } catch {}
   }, [])
 
   const filtered = useMemo(() => {
-    let out = PRODUCTS
+    let out = allProducts
     const q = query.toLowerCase().trim()
     if (q) {
       out = out.filter((p) =>
@@ -75,13 +101,13 @@ export default function ExploreProductsPage() {
       default: break
     }
     return out
-  }, [query, filters, sort])
+  }, [query, filters, sort, allProducts])
 
   const counts = useMemo(() => {
     const c = { categories: {} }
-    PRODUCTS.forEach((p) => { c.categories[p.category] = (c.categories[p.category] || 0) + 1 })
+    allProducts.forEach((p) => { c.categories[p.category] = (c.categories[p.category] || 0) + 1 })
     return c
-  }, [])
+  }, [allProducts])
 
   // Infinite scroll sentinel
   const sentinelRef = useRef(null)
@@ -202,7 +228,7 @@ export default function ExploreProductsPage() {
               <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">AI Picks</span>
             </div>
             <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
-              {[...PRODUCTS].sort(() => 0.5).slice(0, 8).map((p, i) => (
+              {[...allProducts].sort(() => 0.5).slice(0, 8).map((p, i) => (
                 <div key={p.id + '-rec'} className="min-w-[260px] max-w-[260px]">
                   <ProductCard product={p} index={i}
                     saved={saved.includes(p.id)} onToggleSave={toggleSave}

@@ -2,10 +2,12 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import Image from 'next/image'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Package, ChevronRight, Save, Upload, CheckCircle2, AlertCircle, Sparkles,
-  IndianRupee, Layers, Tag, Palette, Ruler,
+  Package, ChevronRight, Save, Upload, CheckCircle2, AlertCircle,
+  IndianRupee, Layers, Tag, Palette, Ruler, X, Loader2, ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -15,23 +17,71 @@ const CATEGORIES = ['Sports Shoes','Formal Shoes','Ladies Flats','Kids Footwear'
 const GENDERS = ['Men', 'Women', 'Unisex', 'Boys', 'Girls']
 
 export default function AddSingleProductPage() {
+  const router = useRouter()
   const [form, setForm] = useState({
     name: '', category: '', gender: '', mrp: '', sku: '', material: '',
     colors: '', sizes: '', dispatch: 'Within 3 days', description: '',
   })
+  const [images, setImages] = useState([]) // [{ url, key, name, size, previewUrl }]
+  const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [flash, setFlash] = useState({ type: '', msg: '' })
 
   function set(k, v) { setForm((f) => ({ ...f, [k]: v })); setFlash({ type: '', msg: '' }) }
 
+  async function onPickFiles(e) {
+    const list = Array.from(e.target.files || [])
+    if (list.length === 0) return
+    if (images.length + list.length > 5) {
+      setFlash({ type: 'error', msg: 'Max 5 images per product.' })
+      return
+    }
+    setUploading(true); setFlash({ type: '', msg: '' })
+    try {
+      const fd = new FormData()
+      list.forEach((f) => fd.append('files', f))
+      const res = await fetch('/api/uploads', { method: 'POST', credentials: 'include', body: fd })
+      const data = await res.json()
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Upload failed')
+      // Add local preview URL
+      const withPreview = data.files.map((f, i) => ({
+        ...f, previewUrl: URL.createObjectURL(list[i]),
+      }))
+      setImages((prev) => [...prev, ...withPreview])
+    } catch (err) {
+      setFlash({ type: 'error', msg: err.message || 'Upload failed' })
+    } finally {
+      setUploading(false)
+      e.target.value = ''  // reset input
+    }
+  }
+
+  function removeImage(i) {
+    setImages((prev) => prev.filter((_, idx) => idx !== i))
+  }
+
   async function submit(e) {
     e.preventDefault()
-    setSaving(true)
-    // Placeholder submit — real endpoint will come in Sprint 3.2
-    await new Promise((r) => setTimeout(r, 900))
-    setSaving(false)
-    setFlash({ type: 'success', msg: `Product "${form.name}" added successfully (draft).` })
-    setForm({ name: '', category: '', gender: '', mrp: '', sku: '', material: '', colors: '', sizes: '', dispatch: 'Within 3 days', description: '' })
+    setSaving(true); setFlash({ type: '', msg: '' })
+    try {
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...form,
+          mrp: Number(form.mrp),
+          images: images.map((i) => i.url),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) { setFlash({ type: 'error', msg: data.error || 'Save failed' }); return }
+      setFlash({ type: 'success', msg: `Product "${data.product.name}" published successfully!` })
+      // Reset form after 1.5s and go to dashboard
+      setTimeout(() => router.push('/seller/dashboard'), 1500)
+    } catch {
+      setFlash({ type: 'error', msg: 'Network error.' })
+    } finally { setSaving(false) }
   }
 
   return (
@@ -102,11 +152,31 @@ export default function AddSingleProductPage() {
                 placeholder="Product highlights, use-cases, quality certifications…" className="tf min-h-[96px]" />
             </Field>
 
-            <Field label="Product Images (upload UI coming in Sprint 3.2)">
-              <div className="rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-                <Upload className="h-6 w-6 text-slate-400 mx-auto" />
-                <div className="mt-2 text-xs text-slate-500">Drag & drop or click to upload images (max 5)</div>
-                <div className="mt-1 text-[10px] text-slate-400">Image upload wiring will land with S3 integration.</div>
+            <Field label="Product Images" hint="Up to 5 images · JPG/PNG/WebP · Max 8 MB each">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
+                {images.map((img, i) => (
+                  <div key={img.key} className="relative aspect-square rounded-xl overflow-hidden border-2 border-slate-200 bg-slate-50 group">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={img.previewUrl || img.url} alt="" className="h-full w-full object-cover" />
+                    <button type="button" onClick={() => removeImage(i)}
+                      className="absolute top-1 right-1 h-6 w-6 grid place-items-center rounded-full bg-slate-900/80 text-white opacity-0 group-hover:opacity-100 transition">
+                      <X className="h-3 w-3" />
+                    </button>
+                    {i === 0 && <span className="absolute bottom-1 left-1 rounded-full bg-blue-600 text-white text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5">Cover</span>}
+                  </div>
+                ))}
+                {images.length < 5 && (
+                  <label className={cn(
+                    'aspect-square rounded-xl border-2 border-dashed grid place-items-center cursor-pointer transition',
+                    uploading ? 'border-blue-300 bg-blue-50' : 'border-slate-300 bg-slate-50/60 hover:border-slate-400'
+                  )}>
+                    <input type="file" accept="image/*" multiple onChange={onPickFiles} className="hidden" disabled={uploading} />
+                    <div className="text-center px-2">
+                      {uploading ? <Loader2 className="h-6 w-6 text-blue-600 mx-auto animate-spin" /> : <ImagePlus className="h-6 w-6 text-slate-400 mx-auto" />}
+                      <div className="mt-1 text-[10px] font-semibold text-slate-600">{uploading ? 'Uploading…' : 'Add'}</div>
+                    </div>
+                  </label>
+                )}
               </div>
             </Field>
 
@@ -116,8 +186,8 @@ export default function AddSingleProductPage() {
                 <Button asChild variant="outline" className="rounded-xl">
                   <Link href="/seller/dashboard">Cancel</Link>
                 </Button>
-                <Button type="submit" disabled={saving} className="rounded-xl h-11 px-5 bg-blue-600 hover:bg-blue-700">
-                  {saving ? 'Saving…' : (<><Save className="h-4 w-4 mr-2" /> Add Product</>)}
+                <Button type="submit" disabled={saving || uploading} className="rounded-xl h-11 px-5 bg-blue-600 hover:bg-blue-700 disabled:opacity-70">
+                  {saving ? (<><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Publishing…</>) : (<><Save className="h-4 w-4 mr-2" /> Publish Product</>)}
                 </Button>
               </div>
             </div>
