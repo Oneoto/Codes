@@ -77,6 +77,42 @@ export async function GET(request, { params }) {
       return json({ ok: true, bargains })
     }
 
+    /* -------------------- Places autocomplete -------------------- */
+    if (path === 'places/autocomplete') {
+      const url = new URL(request.url)
+      const q = url.searchParams.get('q') || url.searchParams.get('input') || ''
+      const location = url.searchParams.get('location') || undefined
+      const { autocomplete } = await import('@/lib/places/olamaps')
+      const result = await autocomplete(q, { location })
+      return json({ ok: true, ...result })
+    }
+    if (path.startsWith('places/details/')) {
+      const placeId = path.slice('places/details/'.length)
+      const { placeDetails } = await import('@/lib/places/olamaps')
+      const result = await placeDetails(placeId)
+      return json(result, result.ok ? 200 : 400)
+    }
+
+    /* -------------------- Orders -------------------- */
+    if (path === 'orders') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const { listOrdersForRetailer } = await import('@/lib/orders/order-service')
+      const orders = await listOrdersForRetailer(s.userId)
+      return json({ ok: true, orders })
+    }
+    if (path.startsWith('orders/')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const id = path.split('/')[1]
+      const { getOrder } = await import('@/lib/orders/order-service')
+      const order = await getOrder(id, s.userId)
+      if (!order) return json({ ok: false, error: 'Order not found.' }, 404)
+      return json({ ok: true, order })
+    }
+
     return json({ ok: true, path })
   } catch (e) {
     return json({ ok: false, error: e.message }, 500)
@@ -233,6 +269,18 @@ export async function POST(request, { params }) {
       if (s.role !== 'retailer' && s.role !== 'admin') return json({ ok: false, error: 'Only retailers can submit bargains.' }, 403)
       const { createBargain } = await import('@/lib/bargain/bargain-service')
       const result = await createBargain(body, s)
+      if (!result.ok) return json(result, 400)
+      return json(result, 201)
+    }
+
+    /* -------------------- Orders -------------------- */
+    if (path === 'orders') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in to place an order.' }, 401)
+      if (s.role !== 'retailer' && s.role !== 'admin') return json({ ok: false, error: 'Only retailers can place orders.' }, 403)
+      const { createOrder } = await import('@/lib/orders/order-service')
+      const result = await createOrder(body, s)
       if (!result.ok) return json(result, 400)
       return json(result, 201)
     }

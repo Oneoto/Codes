@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ShoppingCart, Trash2, Minus, Plus, ChevronRight, ArrowRight, ShieldCheck,
@@ -24,11 +25,10 @@ function currency(n) { return '₹' + Number(n || 0).toLocaleString('en-IN') }
 
 export default function CartPage() {
   const { items, updateQuantity, removeItem, subtotal, gst, total, totalCount, hydrated, clear } = useCart()
-  const [toasting, setToasting] = useState(false)
+  const router = useRouter()
 
-  function proceedToPayment() {
-    setToasting(true)
-    setTimeout(() => setToasting(false), 3500)
+  function proceedToCheckout() {
+    router.push('/retailer/checkout')
   }
 
   if (!hydrated) {
@@ -106,44 +106,20 @@ export default function CartPage() {
                   <span className="text-2xl font-bold text-slate-900">{currency(total)}</span>
                 </div>
                 <Button
-                  onClick={proceedToPayment}
+                  onClick={proceedToCheckout}
                   size="lg"
                   className="w-full mt-5 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-lg shadow-blue-500/25"
                 >
-                  Proceed to Payment <ArrowRight className="h-4 w-4 ml-2" />
+                  Proceed to Checkout <ArrowRight className="h-4 w-4 ml-2" />
                 </Button>
                 <div className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Secure checkout · GST invoice
+                  <ShieldCheck className="h-3.5 w-3.5" /> Secure checkout · GST invoice · COD available
                 </div>
               </CardContent>
             </Card>
           </div>
         </div>
       )}
-
-      {/* Toast */}
-      <AnimatePresence>
-        {toasting && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            className="fixed bottom-6 right-6 z-50"
-          >
-            <div className="rounded-2xl bg-slate-900 text-white shadow-2xl px-5 py-4 max-w-sm flex items-start gap-3">
-              <div className="grid place-items-center h-8 w-8 rounded-lg bg-amber-500/20 shrink-0">
-                <Info className="h-4 w-4 text-amber-300" />
-              </div>
-              <div>
-                <div className="font-semibold text-sm">Payment gateway coming soon</div>
-                <div className="mt-0.5 text-xs text-slate-300">
-                  We&apos;re finalising the payment integration. Your cart is saved — you can complete checkout once it goes live.
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   )
 }
