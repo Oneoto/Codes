@@ -6,7 +6,6 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronLeft, LogOut, BadgeCheck } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { RETAILER_NAV } from '@/lib/dashboard/nav'
-import { useRfqCounts } from '@/hooks/use-rfq-counts'
 import { cn } from '@/lib/utils'
 
 function NavItem({ item, collapsed, active }) {
@@ -42,17 +41,8 @@ function NavItem({ item, collapsed, active }) {
 
 export default function Sidebar({ collapsed, onToggle, business, verified = true }) {
   const pathname = usePathname()
-  const rfqCounts = useRfqCounts()
-  const nav = RETAILER_NAV.map((n) => {
-    if (n.key === 'rfqs') return { ...n, badge: rfqCounts.pending || undefined }
-    return n
-  })
-  const groups = [
-    { key: 'main',    label: 'Marketplace', items: nav.filter((n) => n.group === 'main') },
-    { key: 'engage',  label: 'Engage',      items: nav.filter((n) => n.group === 'engage') },
-    { key: 'finance', label: 'Finance',     items: nav.filter((n) => n.group === 'finance') },
-  ]
-  const footer = nav.filter((n) => n.group === 'footer')
+  const mainItems = RETAILER_NAV.filter((n) => n.group === 'main')
+  const footer = RETAILER_NAV.filter((n) => n.group === 'footer')
 
   return (
     <motion.aside
@@ -94,21 +84,16 @@ export default function Sidebar({ collapsed, onToggle, business, verified = true
       )}
 
       {/* Nav */}
-      <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
-        {groups.map((g) => (
-          <div key={g.key}>
-            {!collapsed && <div className="px-2 mb-1.5 text-[10px] uppercase tracking-widest text-slate-400 font-bold">{g.label}</div>}
-            <div className="space-y-0.5">
-              {g.items.map((it) => (
-                <NavItem key={it.key} item={it} collapsed={collapsed} active={pathname?.startsWith(it.href)} />
-              ))}
-            </div>
-          </div>
-        ))}
+      <nav className="flex-1 overflow-y-auto py-4 px-3">
+        <div className="space-y-1">
+          {mainItems.map((it) => (
+            <NavItem key={it.key} item={it} collapsed={collapsed} active={pathname?.startsWith(it.href)} />
+          ))}
+        </div>
       </nav>
 
       {/* Footer nav */}
-      <div className="border-t border-slate-100 p-3 space-y-0.5">
+      <div className="border-t border-slate-100 p-3 space-y-1">
         {footer.map((it) => (
           <NavItem key={it.key} item={it} collapsed={collapsed} active={pathname?.startsWith(it.href)} />
         ))}
