@@ -2,12 +2,14 @@
 
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { Bell, MessageSquare, Search, HelpCircle, Menu, ChevronDown, User, Settings, LifeBuoy, LogOut } from 'lucide-react'
+import { Bell, MessageSquare, Search, HelpCircle, Menu, ChevronDown, User, Settings, LifeBuoy, LogOut, ShoppingCart } from 'lucide-react'
+import Link from 'next/link'
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { RETAILER_NAV } from '@/lib/dashboard/nav'
+import { useCart } from '@/hooks/use-cart'
 
 function Breadcrumb({ pathname }) {
   const seg = (pathname || '').split('/').filter(Boolean)
@@ -25,6 +27,7 @@ export default function TopNavbar({ user, onOpenMobileMenu }) {
   const pathname = usePathname()
   const router = useRouter()
   const [q, setQ] = useState('')
+  const { totalCount: cartCount } = useCart()
 
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
@@ -55,6 +58,18 @@ export default function TopNavbar({ user, onOpenMobileMenu }) {
         </form>
 
         <div className="ml-auto flex items-center gap-1">
+          <Link
+            href="/retailer/cart"
+            aria-label="Cart"
+            className="relative h-10 w-10 grid place-items-center rounded-xl hover:bg-slate-100"
+          >
+            <ShoppingCart className="h-5 w-5 text-slate-700" />
+            {cartCount > 0 && (
+              <span className="absolute top-1 right-1 h-4 min-w-[16px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold grid place-items-center shadow">
+                {cartCount > 99 ? '99+' : cartCount}
+              </span>
+            )}
+          </Link>
           <IconBtn label="Messages" badge={5}><MessageSquare className="h-5 w-5 text-slate-600" /></IconBtn>
           <IconBtn label="Notifications" badge={3}><Bell className="h-5 w-5 text-slate-600" /></IconBtn>
           <IconBtn label="Help"><HelpCircle className="h-5 w-5 text-slate-600" /></IconBtn>

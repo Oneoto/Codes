@@ -1,0 +1,113 @@
+'use client'
+
+/**
+ * Cart hook — localStorage-backed, cross-tab synced via storage events.
+ *
+ * Item shape (line):
+ *   { id, sku, name, image, mrp, moq, color, size, quantity, addedAt }
+ *
+ * id = `${sku}-${color}-${size}` (uniquely identifies a variant line)
+ */
+import { useCallback, useEffect, useState } from 'react'
+
+const KEY = 'procur_cart_v1'
+export const FIXED_MOQ = 5
+
+function readCart() {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch { return [] }
+}
+
+function writeCart(items) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(items))
+    // Notify other components/tabs
+    window.dispatchEvent(new CustomEvent('procur:cart-changed', { detail: { items } }))
+  } catch { /* ignore quota errors */ }
+}
+
+function lineId(sku, color, size) {
+  return `${sku}::${color || 'default'}::${size || 'default'}`
+}
+
+export function useCart() {
+  const [items, setItems] = useState([])
+  const [hydrated, setHydrated] = useState(false)
+
+  // Hydrate once after mount
+  useEffect(() => {
+    setItems(readCart())
+    setHydrated(true)
+    const sync = () => setItems(readCart())
+    window.addEventListener('procur:cart-changed', sync)
+    window.addEventListener('storage', (e) => { if (e.key === KEY) sync() })
+    return () => {
+      window.removeEventListener('procur:cart-changed', sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+
+  const addItem = useCallback((raw) => {
+    const qty = Math.max(FIXED_MOQ, Number(raw.quantity) || FIXED_MOQ)
+    const id = lineId(raw.sku, raw.color, raw.size)
+    const line = {
+      id,
+      sku: raw.sku,
+      slug: raw.slug || null,
+      name: raw.name,
+      image: raw.image || null,
+      mrp: Number(raw.mrp) || 0,
+      moq: FIXED_MOQ,
+      color: raw.color || null,
+      size: raw.size || null,
+      leadTime: raw.leadTime || null,
+      quantity: qty,
+      addedAt: new Date().toISOString(),
+    }
+    setItems((prev) => {
+      const existing = prev.find((p) => p.id === id)
+      const next = existing
+        ? prev.map((p) => p.id === id ? { ...p, quantity: p.quantity + qty, addedAt: line.addedAt } : p)
+        : [line, ...prev]
+      writeCart(next)
+      return next
+    })
+    return line
+  }, [])
+
+  const updateQuantity = useCallback((id, quantity) => {
+    const q = Math.max(FIXED_MOQ, Number(quantity) || FIXED_MOQ)
+    setItems((prev) => {
+      const next = prev.map((p) => p.id === id ? { ...p, quantity: q } : p)
+      writeCart(next)
+      return next
+    })
+  }, [])
+
+  const removeItem = useCallback((id) => {
+    setItems((prev) => {
+      const next = prev.filter((p) => p.id !== id)
+      writeCart(next)
+      return next
+    })
+  }, [])
+
+  const clear = useCallback(() => { setItems([]); writeCart([]) }, [])
+
+  const totalCount = items.reduce((s, it) => s + (it.quantity || 0), 0)
+  const totalLines = items.length
+  const subtotal   = items.reduce((s, it) => s + (it.mrp * it.quantity), 0)
+  const gst        = Math.round(subtotal * 0.18)
+  const total      = subtotal + gst
+
+  return {
+    items, totalCount, totalLines, subtotal, gst, total, hydrated,
+    addItem, updateQuantity, removeItem, clear,
+  }
+}
