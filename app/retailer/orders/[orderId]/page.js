@@ -22,12 +22,12 @@ import { cn } from '@/lib/utils'
 const currency = (n) => '₹' + Number(n || 0).toLocaleString('en-IN')
 
 const STATUS_STYLES = {
-  placed:    { label: 'Order placed',    tone: 'bg-blue-50 text-blue-700 border-blue-100' },
-  confirmed: { label: 'Confirmed',       tone: 'bg-indigo-50 text-indigo-700 border-indigo-100' },
-  packed:    { label: 'Packed',          tone: 'bg-violet-50 text-violet-700 border-violet-100' },
-  shipped:   { label: 'Shipped',         tone: 'bg-amber-50 text-amber-700 border-amber-100' },
-  delivered: { label: 'Delivered',       tone: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
-  cancelled: { label: 'Cancelled',       tone: 'bg-red-50 text-red-700 border-red-100' },
+  placed:            { label: 'Order placed',    tone: 'bg-blue-50 text-blue-700 border-blue-100' },
+  confirmed:         { label: 'Confirmed',       tone: 'bg-indigo-50 text-indigo-700 border-indigo-100' },
+  shipped:           { label: 'Shipped',         tone: 'bg-amber-50 text-amber-700 border-amber-100' },
+  out_for_delivery:  { label: 'Out for delivery',tone: 'bg-violet-50 text-violet-700 border-violet-100' },
+  delivered:         { label: 'Delivered',       tone: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
+  cancelled:         { label: 'Cancelled',       tone: 'bg-red-50 text-red-700 border-red-100' },
 }
 
 export default function OrderDetailsPage() {
@@ -98,28 +98,71 @@ export default function OrderDetailsPage() {
           initial={{ opacity: 0, y: 12, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ type: 'spring', stiffness: 240, damping: 22 }}
-          className="rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-6 md:p-8 shadow-xl shadow-emerald-500/20"
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 text-white p-6 md:p-10 shadow-2xl shadow-emerald-500/25"
         >
-          <div className="flex items-start justify-between flex-wrap gap-4">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <div className="h-10 w-10 rounded-xl bg-white/20 border border-white/25 grid place-items-center">
-                  <CheckCircle2 className="h-5 w-5" />
-                </div>
-                <span className="text-[10px] uppercase tracking-widest opacity-90 font-bold">Order placed successfully</span>
+          <div className="absolute inset-0 opacity-30 pointer-events-none [background:radial-gradient(circle_at_15%_20%,rgba(255,255,255,0.3),transparent_40%),radial-gradient(circle_at_85%_75%,rgba(255,255,255,0.2),transparent_45%)]" />
+          <motion.div
+            animate={{ y: [0, -10, 0] }}
+            transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+            className="absolute -top-8 right-8 h-32 w-32 rounded-full bg-white/10 blur-3xl pointer-events-none"
+          />
+
+          <div className="relative flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <motion.div
+                initial={{ scale: 0.4, rotate: -30, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ delay: 0.15, type: 'spring', stiffness: 260, damping: 18 }}
+                className="h-14 w-14 rounded-2xl bg-white/20 border border-white/30 grid place-items-center backdrop-blur shrink-0"
+              >
+                <CheckCircle2 className="h-8 w-8" />
+              </motion.div>
+              <div>
+                <div className="text-[10px] uppercase tracking-widest opacity-90 font-bold">Order successfully taken</div>
+                <h1 className="mt-1 text-2xl md:text-3xl font-bold tracking-tight leading-tight">
+                  Thanks, {a.fullName.split(' ')[0]}!
+                </h1>
+                <p className="mt-1 text-sm md:text-base opacity-95 max-w-md">
+                  Your order has been placed successfully. Confirmation sent to {a.email}.
+                </p>
               </div>
-              <h1 className="mt-1 text-2xl md:text-3xl font-bold tracking-tight">Thanks, {a.fullName.split(' ')[0]}!</h1>
-              <p className="mt-1 text-sm opacity-90 max-w-md">
-                Your order has been placed. We&apos;ll send tracking details to {a.email} shortly.
-              </p>
             </div>
-            <div className="text-right">
+            <div className="text-left md:text-right">
               <div className="text-[10px] uppercase tracking-widest opacity-80 font-bold">Order Number</div>
-              <div className="mt-0.5 font-mono font-bold text-lg">{order.orderNumber}</div>
+              <div className="mt-0.5 font-mono font-bold text-xl">{order.orderNumber}</div>
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/20 border border-white/30 px-3 py-1 text-xs backdrop-blur">
+                <Banknote className="h-3.5 w-3.5" />
+                <span>Pay <strong>{currency(order.totals.total)}</strong> on delivery</span>
+              </div>
             </div>
           </div>
         </motion.div>
       )}
+
+      {/* ─────────── Order Tracking (prominent, always visible) ─────────── */}
+      <Card className="rounded-2xl border-slate-200">
+        <CardContent className="p-6 md:p-8">
+          <div className="flex items-center justify-between mb-5 flex-wrap gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 inline-flex items-center gap-2">
+                <Truck className="h-5 w-5 text-emerald-600" /> Order Tracking
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">Follow your order from placement to your doorstep.</p>
+            </div>
+            <span className={cn('inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wider', s.tone)}>
+              <span className="h-2 w-2 rounded-full bg-current mr-2 animate-pulse" /> {s.label}
+            </span>
+          </div>
+
+          <Timeline current={order.status} />
+
+          <div className="mt-6 rounded-xl bg-slate-50/60 border border-slate-100 p-4 text-sm text-slate-700">
+            <div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold mb-1">Estimated delivery</div>
+            <div className="font-semibold text-slate-900">{estimatedDeliveryLabel(order.createdAt)}</div>
+            <div className="mt-0.5 text-xs text-slate-500">You&apos;ll receive SMS + email updates at each step.</div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Status + Summary */}
       <div className="grid lg:grid-cols-[1fr,340px] gap-6">
@@ -188,12 +231,6 @@ export default function OrderDetailsPage() {
               </div>
               {a.notes && <div className="mt-2 text-xs text-slate-700 italic">&ldquo;{a.notes}&rdquo;</div>}
             </div>
-
-            {/* Timeline */}
-            <div className="mt-6">
-              <div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold mb-3">Delivery Timeline</div>
-              <Timeline current={order.status} />
-            </div>
           </CardContent>
         </Card>
 
@@ -249,32 +286,54 @@ export default function OrderDetailsPage() {
 
 /* ---------------- helpers ---------------- */
 
+function estimatedDeliveryLabel(createdAtIso) {
+  try {
+    const start = new Date(createdAtIso)
+    const min = new Date(start.getTime() + 3 * 24 * 3600 * 1000)
+    const max = new Date(start.getTime() + 7 * 24 * 3600 * 1000)
+    const fmt = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    return `${fmt(min)} – ${fmt(max)}`
+  } catch { return '3-7 business days' }
+}
+
 function Timeline({ current }) {
   const steps = [
-    { key: 'placed',    label: 'Placed',    icon: CheckCircle2 },
-    { key: 'confirmed', label: 'Confirmed', icon: Package },
-    { key: 'shipped',   label: 'Shipped',   icon: Truck },
-    { key: 'delivered', label: 'Delivered', icon: CheckCircle2 },
+    { key: 'placed',           label: 'Order Placed',     icon: CheckCircle2 },
+    { key: 'shipped',          label: 'Shipped',          icon: Package },
+    { key: 'out_for_delivery', label: 'Out for Delivery', icon: Truck },
+    { key: 'delivered',        label: 'Delivered',        icon: CheckCircle2 },
   ]
-  const idx = Math.max(0, steps.findIndex((s) => s.key === current))
+  // Map order status -> index in steps (confirmed is treated same as placed for the UI)
+  const map = { placed: 0, confirmed: 0, shipped: 1, out_for_delivery: 2, delivered: 3 }
+  const idx = map[current] ?? 0
   return (
-    <div className="flex items-center">
+    <div className="flex items-start">
       {steps.map((s, i) => {
         const done = i <= idx
+        const isCurrent = i === idx && current !== 'delivered'
         const Icon = s.icon
         return (
-          <div key={s.key} className="flex-1 flex items-center">
-            <div className="flex flex-col items-center">
+          <div key={s.key} className="flex-1 flex items-start">
+            <div className="flex flex-col items-center min-w-0 px-1">
               <div className={cn(
-                'h-9 w-9 rounded-full grid place-items-center border-2 transition',
-                done ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-white border-slate-200 text-slate-400'
+                'h-11 w-11 rounded-full grid place-items-center border-2 transition-all shrink-0',
+                done ? 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-500/30' : 'bg-white border-slate-200 text-slate-400',
+                isCurrent && 'ring-4 ring-emerald-100 animate-pulse'
               )}>
-                <Icon className="h-4 w-4" />
+                <Icon className="h-5 w-5" />
               </div>
-              <div className={cn('mt-1 text-[10px] font-bold uppercase tracking-wider', done ? 'text-emerald-700' : 'text-slate-400')}>{s.label}</div>
+              <div className={cn(
+                'mt-2 text-[10px] font-bold uppercase tracking-wider text-center leading-tight',
+                done ? 'text-emerald-700' : 'text-slate-400'
+              )}>
+                {s.label}
+              </div>
+              {i === idx && current !== 'delivered' && (
+                <div className="mt-0.5 text-[10px] text-slate-500">Current</div>
+              )}
             </div>
             {i < steps.length - 1 && (
-              <div className={cn('flex-1 h-0.5 mx-1 -mt-4', i < idx ? 'bg-emerald-500' : 'bg-slate-200')} />
+              <div className={cn('flex-1 h-1 mt-5 rounded-full', i < idx ? 'bg-emerald-500' : 'bg-slate-200')} />
             )}
           </div>
         )
