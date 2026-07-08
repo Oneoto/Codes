@@ -301,6 +301,54 @@ export async function POST(request, { params }) {
       return json(result, 201)
     }
 
+    /* -------------------- Profile & Password (Settings) -------------------- */
+    if (path === 'auth/profile') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const { MongoClient } = await import('mongodb')
+      const client = new MongoClient(process.env.MONGO_URL); await client.connect()
+      try {
+        const db = client.db(process.env.DB_NAME || 'procur')
+        const update = {}
+        if (typeof body.name === 'string' && body.name.trim()) update.name = body.name.trim().slice(0, 80)
+        if (typeof body.businessName === 'string') update.businessName = body.businessName.trim().slice(0, 120)
+        if (typeof body.mobile === 'string') update.mobile = body.mobile.replace(/\D/g, '').slice(-10)
+        if (Object.keys(update).length === 0) return json({ ok: false, error: 'Nothing to update.' }, 400)
+        update.updatedAt = new Date().toISOString()
+        await db.collection('users').updateOne({ id: s.userId }, { $set: update })
+        const doc = await db.collection('users').findOne({ id: s.userId })
+        const { password_hash, _id, ...rest } = doc || {}
+        return json({ ok: true, user: rest })
+      } finally { await client.close() }
+    }
+
+    if (path === 'auth/change-password') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const current = String(body.currentPassword || '')
+      const next    = String(body.newPassword || '')
+      if (next.length < 8) return json({ ok: false, error: 'New password must be at least 8 characters.' }, 400)
+      const { findUserById } = await import('@/lib/auth/users')
+      const { hashPassword, verifyPassword } = await import('@/lib/auth/password')
+      const user = await findUserById(s.userId)
+      if (!user) return json({ ok: false, error: 'User not found.' }, 404)
+      if (!(await verifyPassword(current, user.password_hash))) {
+        return json({ ok: false, error: 'Current password is incorrect.' }, 400)
+      }
+      const { MongoClient } = await import('mongodb')
+      const client = new MongoClient(process.env.MONGO_URL); await client.connect()
+      try {
+        const db = client.db(process.env.DB_NAME || 'procur')
+        await db.collection('users').updateOne(
+          { id: s.userId },
+          { $set: { password_hash: await hashPassword(next), updatedAt: new Date().toISOString() } }
+        )
+        return json({ ok: true })
+      } finally { await client.close() }
+    }
+
     return json({ ok: true, received: body })
   } catch (e) {
     return json({ ok: false, error: e.message }, 500)
