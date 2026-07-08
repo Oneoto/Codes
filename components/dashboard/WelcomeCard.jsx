@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowRight, Compass, FileText } from 'lucide-react'
+import { ArrowRight, Compass } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export default function WelcomeCard() {
@@ -22,9 +22,6 @@ export default function WelcomeCard() {
         <div className="flex flex-wrap gap-2 shrink-0">
           <Button asChild size="lg" className="rounded-xl bg-white hover:bg-blue-50 text-blue-700 font-semibold h-11 px-5">
             <Link href="/retailer/explore"><Compass className="h-4 w-4 mr-2" /> Explore Products <ArrowRight className="h-4 w-4 ml-2" /></Link>
-          </Button>
-          <Button asChild variant="ghost" size="lg" className="rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/30 h-11 px-5">
-            <Link href="/retailer/rfqs"><FileText className="h-4 w-4 mr-2" /> Create RFQ</Link>
           </Button>
         </div>
       </div>

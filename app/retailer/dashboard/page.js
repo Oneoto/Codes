@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Compass, Package, Sparkles, Clock, Truck, CircleDollarSign, RefreshCw, Handshake } from 'lucide-react'
 import KPIWidget, { KPIWidgetSkeleton } from '@/components/dashboard/KPIWidget'
+import WelcomeCard from '@/components/dashboard/WelcomeCard'
 import QuickAction from '@/components/dashboard/QuickAction'
 import { Button } from '@/components/ui/button'
 import { useAuthUser } from '@/hooks/use-auth-user'
@@ -65,6 +66,9 @@ export default function RetailerDashboardPage() {
           ? Array.from({ length: 3 }).map((_, i) => <KPIWidgetSkeleton key={i} />)
           : kpis.map((k, i) => <KPIWidget key={k.label} {...k} index={i} />)}
       </div>
+
+      {/* Welcome */}
+      <WelcomeCard />
 
       {/* Quick actions */}
       <div>
