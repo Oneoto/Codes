@@ -67,6 +67,16 @@ export async function GET(request, { params }) {
       return json({ ok: true, rfq })
     }
 
+    /* -------------------- Bargains -------------------- */
+    if (path === 'bargains') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
+      const { listBargainsForRetailer } = await import('@/lib/bargain/bargain-service')
+      const bargains = await listBargainsForRetailer(s.userId)
+      return json({ ok: true, bargains })
+    }
+
     return json({ ok: true, path })
   } catch (e) {
     return json({ ok: false, error: e.message }, 500)
@@ -211,6 +221,18 @@ export async function POST(request, { params }) {
       if (s.role !== 'retailer' && s.role !== 'admin') return json({ ok: false, error: 'Only retailers can submit RFQs.' }, 403)
       const { createRfq } = await import('@/lib/rfq/rfq-service')
       const result = await createRfq(body, s)
+      if (!result.ok) return json(result, 400)
+      return json(result, 201)
+    }
+
+    /* -------------------- Bargains -------------------- */
+    if (path === 'bargains') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in to submit a bargain.' }, 401)
+      if (s.role !== 'retailer' && s.role !== 'admin') return json({ ok: false, error: 'Only retailers can submit bargains.' }, 403)
+      const { createBargain } = await import('@/lib/bargain/bargain-service')
+      const result = await createBargain(body, s)
       if (!result.ok) return json(result, 400)
       return json(result, 201)
     }
