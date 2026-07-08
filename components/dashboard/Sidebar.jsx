@@ -39,10 +39,10 @@ function NavItem({ item, collapsed, active }) {
   )
 }
 
-export default function Sidebar({ collapsed, onToggle, business, verified = true }) {
+export default function Sidebar({ collapsed, onToggle, business, verified = true, nav = RETAILER_NAV, roleLabel = 'Retailer' }) {
   const pathname = usePathname()
-  const mainItems = RETAILER_NAV.filter((n) => n.group === 'main')
-  const footer = RETAILER_NAV.filter((n) => n.group === 'footer')
+  const mainItems = nav.filter((n) => n.group === 'main')
+  const footer = nav.filter((n) => n.group === 'footer')
 
   return (
     <motion.aside
@@ -73,7 +73,7 @@ export default function Sidebar({ collapsed, onToggle, business, verified = true
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-semibold text-slate-900 truncate">{business.name}</div>
-            <div className="text-[10px] text-slate-500 truncate">Retailer</div>
+            <div className="text-[10px] text-slate-500 truncate">{roleLabel}</div>
           </div>
           {verified && (
             <div title="Verified" className="shrink-0">

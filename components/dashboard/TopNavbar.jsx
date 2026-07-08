@@ -8,22 +8,25 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { RETAILER_NAV } from '@/lib/dashboard/nav'
+import { RETAILER_NAV, SELLER_NAV } from '@/lib/dashboard/nav'
 import { useCart } from '@/hooks/use-cart'
 
 function Breadcrumb({ pathname }) {
   const seg = (pathname || '').split('/').filter(Boolean)
-  const current = RETAILER_NAV.find((n) => pathname?.startsWith(n.href))
+  const isSeller = seg[0] === 'seller'
+  const nav = isSeller ? SELLER_NAV : RETAILER_NAV
+  const roleLabel = isSeller ? 'Manufacturer' : 'Retailer'
+  const current = nav.find((n) => pathname?.startsWith(n.href))
   return (
     <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-2 text-sm text-slate-500">
-      <span className="font-medium">Retailer</span>
+      <span className="font-medium">{roleLabel}</span>
       <span className="text-slate-300">/</span>
       <span className="font-semibold text-slate-900">{current?.label || (seg[1] ? seg[1].replace(/-/g, ' ') : 'Dashboard')}</span>
     </nav>
   )
 }
 
-export default function TopNavbar({ user, onOpenMobileMenu }) {
+export default function TopNavbar({ user, onOpenMobileMenu, showCart = true }) {
   const pathname = usePathname()
   const router = useRouter()
   const [q, setQ] = useState('')
@@ -58,18 +61,20 @@ export default function TopNavbar({ user, onOpenMobileMenu }) {
         </form>
 
         <div className="ml-auto flex items-center gap-1">
-          <Link
-            href="/retailer/cart"
-            aria-label="Cart"
-            className="relative h-10 w-10 grid place-items-center rounded-xl hover:bg-slate-100"
-          >
-            <ShoppingCart className="h-5 w-5 text-slate-700" />
-            {cartCount > 0 && (
-              <span className="absolute top-1 right-1 h-4 min-w-[16px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold grid place-items-center shadow">
-                {cartCount > 99 ? '99+' : cartCount}
-              </span>
-            )}
-          </Link>
+          {showCart && (
+            <Link
+              href="/retailer/cart"
+              aria-label="Cart"
+              className="relative h-10 w-10 grid place-items-center rounded-xl hover:bg-slate-100"
+            >
+              <ShoppingCart className="h-5 w-5 text-slate-700" />
+              {cartCount > 0 && (
+                <span className="absolute top-1 right-1 h-4 min-w-[16px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold grid place-items-center shadow">
+                  {cartCount > 99 ? '99+' : cartCount}
+                </span>
+              )}
+            </Link>
+          )}
           <IconBtn label="Messages" badge={5}><MessageSquare className="h-5 w-5 text-slate-600" /></IconBtn>
           <IconBtn label="Notifications" badge={3}><Bell className="h-5 w-5 text-slate-600" /></IconBtn>
           <IconBtn label="Help"><HelpCircle className="h-5 w-5 text-slate-600" /></IconBtn>

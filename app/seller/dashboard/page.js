@@ -1,2 +1,110 @@
-import DashboardShell from '@/components/dashboard-shell'
-export default function Page() { return <DashboardShell pathname="/seller/dashboard" /> }
+'use client'
+
+import Link from 'next/link'
+import { motion } from 'framer-motion'
+import {
+  Package, Upload, ClipboardList, Sparkles, TrendingUp, IndianRupee,
+  ShoppingBag, Layers, ArrowRight, Factory,
+} from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { useAuthUser } from '@/hooks/use-auth-user'
+import { cn } from '@/lib/utils'
+
+function greeting(name) {
+  const h = new Date().getHours()
+  const g = h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening'
+  return `${g}, ${name || 'Manufacturer'}`
+}
+
+export default function SellerDashboardPage() {
+  const { user } = useAuthUser()
+
+  const kpis = [
+    { label: 'Total Products',   value: '0',    icon: Layers,      color: 'from-blue-500 to-indigo-600' },
+    { label: 'Orders This Month',value: '0',    icon: ShoppingBag, color: 'from-emerald-500 to-teal-600' },
+    { label: 'Revenue',          value: '₹0',   icon: IndianRupee, color: 'from-violet-500 to-purple-600' },
+    { label: 'Growth',           value: '—',    icon: TrendingUp,  color: 'from-amber-500 to-orange-500' },
+  ]
+
+  const actions = [
+    { title: 'Add Single Product', description: 'List a new SKU on the marketplace',  icon: Package,      href: '/seller/products/new-single', tone: 'blue' },
+    { title: 'Add Bulk Product',   description: 'Upload multiple products via CSV',    icon: Upload,       href: '/seller/products/new-bulk',   tone: 'violet' },
+    { title: 'Order Details',      description: 'Manage incoming purchase orders',     icon: ClipboardList,href: '/seller/orders',              tone: 'amber' },
+  ]
+
+  return (
+    <div className="space-y-6">
+      {/* Greeting */}
+      <div>
+        <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 border border-blue-100 text-blue-700 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+          <Factory className="h-3 w-3" /> Manufacturer Panel
+        </div>
+        <h1 className="mt-2 text-2xl md:text-3xl font-bold tracking-tight text-slate-900">{greeting(user?.name)}</h1>
+        <p className="mt-1 text-sm text-slate-500">Welcome to your Procur seller workspace.</p>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {kpis.map((k, i) => (
+          <motion.div key={k.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+            <Card className="rounded-2xl border-slate-200">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className={cn('h-11 w-11 rounded-xl bg-gradient-to-br grid place-items-center shrink-0 text-white shadow-sm', k.color)}>
+                  <k.icon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{k.label}</div>
+                  <div className="text-xl font-bold text-slate-900 truncate">{k.value}</div>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Welcome banner */}
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-900 text-white p-6 md:p-8 shadow-xl">
+        <div className="relative flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <div className="text-[10px] uppercase tracking-widest opacity-80 font-bold">Welcome to Procur Sellers</div>
+            <h2 className="mt-1 text-xl md:text-2xl font-bold tracking-tight">Start selling to verified retailers across India</h2>
+            <p className="mt-1 text-sm opacity-90 max-w-md">List your products, receive orders, ship & get paid — all in one place.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="lg" className="rounded-xl bg-white hover:bg-blue-50 text-blue-700 font-semibold h-11 px-5">
+              <Link href="/seller/products/new-single"><Package className="h-4 w-4 mr-2" /> Add Product <ArrowRight className="h-4 w-4 ml-2" /></Link>
+            </Button>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Quick actions */}
+      <div>
+        <h2 className="text-sm font-bold uppercase tracking-widest text-slate-500 mb-3">Quick Actions</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {actions.map((a, i) => (
+            <motion.div key={a.title} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 * i }}>
+              <Link href={a.href}
+                className="block rounded-2xl border border-slate-200 bg-white p-5 hover:border-slate-300 hover:shadow-md transition group h-full">
+                <div className={cn('h-11 w-11 rounded-xl grid place-items-center text-white shadow-sm',
+                  a.tone === 'blue' && 'bg-gradient-to-br from-blue-500 to-indigo-600',
+                  a.tone === 'violet' && 'bg-gradient-to-br from-violet-500 to-purple-600',
+                  a.tone === 'amber' && 'bg-gradient-to-br from-amber-500 to-orange-500',
+                )}>
+                  <a.icon className="h-5 w-5" />
+                </div>
+                <div className="mt-4 font-bold text-slate-900">{a.title}</div>
+                <p className="mt-1 text-xs text-slate-500">{a.description}</p>
+                <div className="mt-3 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 group-hover:gap-2 transition-all">
+                  Open <ArrowRight className="h-3 w-3" />
+                </div>
+              </Link>
+            </motion.div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
