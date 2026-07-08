@@ -9,9 +9,11 @@
  * id = `${sku}-${color}-${size}` (uniquely identifies a variant line)
  */
 import { useCallback, useEffect, useState } from 'react'
+import { computeTotals, FEES } from '@/lib/pricing/fees'
 
 const KEY = 'procur_cart_v1'
 export const FIXED_MOQ = 5
+export { FEES } from '@/lib/pricing/fees'
 
 function readCart() {
   if (typeof window === 'undefined') return []
@@ -102,12 +104,13 @@ export function useCart() {
 
   const totalCount = items.reduce((s, it) => s + (it.quantity || 0), 0)
   const totalLines = items.length
-  const subtotal   = items.reduce((s, it) => s + (it.mrp * it.quantity), 0)
-  const gst        = Math.round(subtotal * 0.18)
-  const total      = subtotal + gst
+  const totals     = computeTotals(items)
+  const { subtotal, gst, platformFee, handlingFee, shipping, total } = totals
 
   return {
-    items, totalCount, totalLines, subtotal, gst, total, hydrated,
+    items, totalCount, totalLines,
+    subtotal, gst, platformFee, handlingFee, shipping, total,
+    hydrated,
     addItem, updateQuantity, removeItem, clear,
   }
 }

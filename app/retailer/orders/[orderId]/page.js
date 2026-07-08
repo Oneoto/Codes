@@ -241,7 +241,9 @@ export default function OrderDetailsPage() {
               <div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold mb-3">Order Summary</div>
               <SummaryRow label={`Subtotal (${order.totals.totalCount} pairs)`} value={currency(order.totals.subtotal)} />
               <SummaryRow label="GST (18%)" value={currency(order.totals.gst)} />
-              <SummaryRow label="Shipping"  value="Free" sub />
+              <SummaryRow label="Platform Fee" value={currency(order.totals.platformFee || 0)} />
+              <SummaryRow label="Handling Fee" value={currency(order.totals.handlingFee || 0)} />
+              <SummaryRow label="Shipping"  value="FREE" free />
               <div className="my-3 h-px bg-slate-100" />
               <div className="flex items-baseline justify-between">
                 <span className="font-bold text-slate-900">Total (COD)</span>
@@ -349,11 +351,13 @@ function Timeline({ current }) {
   )
 }
 
-function SummaryRow({ label, value, sub }) {
+function SummaryRow({ label, value, sub, free }) {
   return (
     <div className="flex items-baseline justify-between py-1.5">
       <span className={cn('text-sm', sub ? 'text-slate-400' : 'text-slate-600')}>{label}</span>
-      <span className={cn('font-semibold', sub ? 'text-slate-400 text-xs' : 'text-slate-900')}>{value}</span>
+      <span className={cn('font-semibold',
+        free ? 'text-emerald-600' : sub ? 'text-slate-400 text-xs' : 'text-slate-900'
+      )}>{value}</span>
     </div>
   )
 }

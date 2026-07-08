@@ -42,7 +42,7 @@ const EMPTY_ADDR = {
 export default function CheckoutPage() {
   const router = useRouter()
   const { user } = useAuthUser()
-  const { items, subtotal, gst, total, totalCount, hydrated, clear } = useCart()
+  const { items, subtotal, gst, platformFee, handlingFee, total, totalCount, hydrated, clear } = useCart()
   const [method, setMethod] = useState('cod')
   const [addr, setAddr] = useState({ ...EMPTY_ADDR, fullName: user?.name || '', email: user?.email || '' })
   const [submitting, setSubmitting] = useState(false)
@@ -330,7 +330,9 @@ export default function CheckoutPage() {
               <div className="mt-4 h-px bg-slate-100" />
               <SummaryRow label={`Subtotal (${totalCount} pairs)`} value={currency(subtotal)} />
               <SummaryRow label="GST (18%)" value={currency(gst)} />
-              <SummaryRow label="Shipping" value="Free" sub />
+              <SummaryRow label="Platform Fee" value={currency(platformFee)} />
+              <SummaryRow label="Handling Fee" value={currency(handlingFee)} />
+              <SummaryRow label="Shipping" value="FREE" free />
               <div className="my-2 h-px bg-slate-100" />
               <div className="flex items-baseline justify-between">
                 <span className="font-bold text-slate-900">Total</span>
@@ -424,11 +426,13 @@ function TextField({ label, required, icon: Icon, error, hint, className, childr
   )
 }
 
-function SummaryRow({ label, value, sub }) {
+function SummaryRow({ label, value, sub, free }) {
   return (
     <div className="flex items-baseline justify-between py-1.5">
       <span className={cn('text-sm', sub ? 'text-slate-400' : 'text-slate-600')}>{label}</span>
-      <span className={cn('font-semibold', sub ? 'text-slate-400 text-xs' : 'text-slate-900')}>{value}</span>
+      <span className={cn('font-semibold',
+        free ? 'text-emerald-600' : sub ? 'text-slate-400 text-xs' : 'text-slate-900'
+      )}>{value}</span>
     </div>
   )
 }
