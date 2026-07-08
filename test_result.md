@@ -175,7 +175,7 @@ metadata:
 
 test_plan:
   current_focus:
-    - "Bulk Product Upload APIs (template, parse, commit)"
+    - "Seller Orders APIs (list, get, status update) + per-manufacturer order split"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -678,3 +678,253 @@ agent_communication:
       
       **No bugs found.** Images column feature is working correctly across all scenarios.
       All prior tests (13/13) remain passing. No regressions detected.
+
+  - task: "Seller Orders APIs (list, get, status update) + per-manufacturer order split"
+    implemented: true
+    working: true
+    file: "/app/lib/orders/seller-orders-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          Sprint 3.4 - Route retailer orders into the correct manufacturer's dashboard.
+
+          Behaviour: When a retailer places an order that contains SKUs owned by
+          multiple manufacturers, the parent /orders doc is stored as usual and
+          then split into one seller_orders document per manufacturer. Each
+          manufacturer sees ONLY their own portion in /seller/orders and can
+          progress it independently through the lifecycle:
+
+            placed → accepted → ready_for_dispatch → dispatched → delivered
+                   → rejected
+
+          Item enrichment: /app/lib/orders/order-service.js now calls
+          enrichItemsWithManufacturer() before insert. This looks up each SKU
+          in the `products` collection and attaches manufacturerId +
+          manufacturerName to that item. Items with no matching SKU (mock
+          catalogue) stay in the parent order for the retailer view/invoice
+          but are excluded from the per-manufacturer split.
+
+          Friendly IDs (deterministic, no schema change):
+            retailerCodeFromId(uuid)     -> RET-XXXXXX (first 6 upper hex)
+            manufacturerCodeFromId(uuid) -> MFR-XXXXXX
+
+          New Endpoints (all live at /api/...):
+
+            GET  /api/seller/orders
+              -> manufacturer/admin only
+              -> returns { ok, orders: [...], counts: { total, placed, accepted,
+                                                        ready, dispatched, delivered, rejected } }
+
+            GET  /api/seller/orders/{id}
+              -> single order (owned by current manufacturer, else 404)
+
+            POST /api/seller/orders/{id}/status
+              -> body: { status, reason? }
+              -> Enforces allowed transitions via STATUS machine.
+              -> 'rejected' requires a non-empty reason (400 REASON_REQUIRED otherwise).
+              -> Invalid transitions -> 400 INVALID_TRANSITION.
+
+          Retailer side:
+            GET /api/orders/{id} now also returns `sellerOrders: [...]` — each
+            with { sellerOrderNumber, manufacturerCode, manufacturerName,
+                   status, items, subtotal, itemCount, rejectionReason }.
+          The retailer /orders/[orderId] page shows a new
+          "Manufacturer Status" section listing each sub-order + status pill.
+
+          Files touched:
+            /app/lib/orders/seller-orders-service.js   (NEW)
+            /app/lib/orders/order-service.js           (enrich + split on create,
+                                                        attach sellerOrders on read)
+            /app/app/api/[[...path]]/route.js          (GET /api/seller/orders,
+                                                        GET /api/seller/orders/{id},
+                                                        POST /api/seller/orders/{id}/status)
+            /app/app/seller/orders/page.js             (real UI, replaces placeholder)
+            /app/app/retailer/orders/[orderId]/page.js (added manufacturer statuses)
+
+          Please backend-test end-to-end.
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ ALL BACKEND TESTS PASSED (18/18, 100%)
+          
+          Comprehensive end-to-end testing completed for Sprint 3.4 Seller Orders feature.
+          
+          **Test Coverage:**
+          1. ✅ Order placement with manufacturer products (retailer role)
+          2. ✅ Item enrichment - manufacturerId + manufacturerName attached to all items
+          3. ✅ SellerOrders array present in parent order (retailer view)
+          4. ✅ List seller orders (manufacturer role) with counts
+          5. ✅ Get single seller order (manufacturer role)
+          6. ✅ Auth: 401 for unauthenticated access
+          7. ✅ Auth: 403 for retailer trying to access seller endpoints
+          8. ✅ Status transition: placed → accepted
+          9. ✅ Status transition: accepted → ready_for_dispatch
+          10. ✅ Status transition: ready_for_dispatch → dispatched
+          11. ✅ Status transition: dispatched → delivered
+          12. ✅ Invalid transition blocked: delivered → accepted (400 INVALID_TRANSITION)
+          13. ✅ Create new order for rejection tests
+          14. ✅ Invalid jump transition blocked: placed → dispatched (400 INVALID_TRANSITION)
+          15. ✅ Reject without reason blocked (400 REASON_REQUIRED)
+          16. ✅ Reject with reason succeeds (status: rejected, rejectionReason stored)
+          17. ✅ Retailer sees updated sellerOrders status (delivered)
+          18. ✅ Data isolation: 404 for foreign order access
+          
+          **Key Validations Verified:**
+          - Item enrichment: All items correctly enriched with manufacturerId and manufacturerName from products collection
+          - Per-manufacturer split: One seller_orders document created per manufacturer
+          - Friendly codes: RET-XXXXXX and MFR-XXXXXX format correct (6 upper hex chars)
+          - Status machine: All valid transitions work, invalid transitions correctly rejected
+          - Rejection reason: Required for rejected status, correctly stored
+          - Authentication: 401 for unauthenticated, 403 for wrong role
+          - Data isolation: Manufacturers can only access their own orders (404 for foreign IDs)
+          - Retailer visibility: sellerOrders array correctly attached with sub-order statuses
+          
+          **Sample Test Results:**
+          - Order created: ORD-260708-0007 → split into SORD-260708-0001
+          - Retailer code: RET-F8CC93 (format ✅)
+          - Manufacturer code: MFR-41AA84 (format ✅)
+          - Status transitions: placed → accepted → ready_for_dispatch → dispatched → delivered (all ✅)
+          - Invalid transitions: delivered → accepted (correctly rejected ✅)
+          - Rejection: placed → rejected with reason "Out of stock" (✅)
+          
+          **No bugs found.** All Sprint 3.4 Seller Orders APIs are working correctly.
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Sprint 3.4 - SELLER ORDERS BACKEND TESTING.
+
+      Test users:
+        Retailer:      demo@procur.in    / Demo@2026    (role: retailer)
+        Manufacturer:  seller@procur.in  / Seller@2026  (role: manufacturer)
+
+      Login endpoints set httpOnly cookies procur_at + procur_rt. Use a fresh
+      requests.Session() for each role.
+
+      REQUIRED SETUP:
+        The seller (seller@procur.in) must have at least 2 real products in the
+        products collection. If bulk uploads from earlier tests are missing,
+        POST /api/products/bulk with a couple of rows first (see previous
+        test task for the exact payload format).
+
+      TEST FLOW:
+
+      1) SETUP: List the seller's own products:
+          GET /api/products/mine   (as manufacturer)
+          Note down 2 SKUs and their manufacturer.id (call it MFR_ID).
+
+      2) PLACE ORDER as retailer (demo@procur.in):
+          POST /api/orders
+          Body: {
+            "paymentMethod": "cod",
+            "address": { "fullName":"Test Retailer", "email":"demo@procur.in",
+                         "mobile":"9999999999", "address":"123 Test St",
+                         "city":"Mumbai", "state":"Maharashtra", "pincode":"400001",
+                         "country":"India" },
+            "items": [
+              { "sku":"<SKU_1>", "name":"...", "mrp":<mrp>, "quantity":10, "image":null },
+              { "sku":"<SKU_2>", "name":"...", "mrp":<mrp>, "quantity":8,  "image":null }
+            ]
+          }
+          Expect 201 with { ok, order: { id, orderNumber, items:[...], ... } }.
+          Note down PARENT_ORDER_ID.
+
+      3) VERIFY parent order enrichment:
+          GET /api/orders/{PARENT_ORDER_ID}   (as retailer)
+          -> Each item MUST now have `manufacturerId` and `manufacturerName`
+             attached (looked up from products by SKU).
+          -> Response MUST include `sellerOrders: [ ... ]` (array with 1 seller
+             order because both items share the same manufacturer).
+
+      4) LIST as manufacturer (seller@procur.in):
+          GET /api/seller/orders
+          -> 200 { ok, orders: [{ sellerOrderNumber:"SORD-YYMMDD-####",
+                                  parentOrderId, parentOrderNumber, status:"placed",
+                                  retailerCode:"RET-XXXXXX", retailerName, items,
+                                  subtotal, itemCount, address, ... }],
+                    counts: { total, placed, accepted, ready, ... } }
+          -> Confirm the retailerCode format is "RET-{6 upper hex chars}".
+          -> Confirm the order shows only the seller's own items (both items in
+             this case since same manufacturer).
+
+      5) VERIFY unauthenticated + wrong role:
+          GET /api/seller/orders WITHOUT cookies -> 401.
+          GET /api/seller/orders as retailer     -> 403.
+          POST /api/seller/orders/{id}/status without cookies -> 401.
+
+      6) HAPPY PATH transitions (as manufacturer):
+          Note SELLER_ORDER_ID from step 4.
+
+          6a) POST /api/seller/orders/{SO_ID}/status  body: { status: "accepted" }
+              -> 200 { ok, order: { status:"accepted", history:[...,{event:"accepted"}] } }
+
+          6b) POST /api/seller/orders/{SO_ID}/status  body: { status: "ready_for_dispatch" }
+              -> 200 status = "ready_for_dispatch".
+
+          6c) POST /api/seller/orders/{SO_ID}/status  body: { status: "dispatched" }
+              -> 200 status = "dispatched".
+
+          6d) POST /api/seller/orders/{SO_ID}/status  body: { status: "delivered" }
+              -> 200 status = "delivered".
+
+          6e) POST /api/seller/orders/{SO_ID}/status  body: { status: "accepted" }
+              -> 400 INVALID_TRANSITION (already delivered).
+
+      7) INVALID TRANSITIONS (as manufacturer) — use a NEW order for these:
+          Place a second parent order (repeat step 2) then:
+          - Try to jump placed → dispatched in one step -> 400 INVALID_TRANSITION.
+          - Reject without reason: body { status:"rejected" } -> 400 REASON_REQUIRED
+                                                                 "Please provide a reason for rejection."
+          - Reject with reason: body { status:"rejected", reason:"Out of stock" }
+                                -> 200 status="rejected", rejectionReason="Out of stock".
+
+      8) RETAILER SIDE re-check after all transitions:
+          GET /api/orders/{PARENT_ORDER_ID}   (as retailer)
+          -> Response `sellerOrders[0].status` should be "delivered".
+          -> `sellerOrders[0].manufacturerCode` = "MFR-{6 upper hex}".
+
+      9) MANUFACTURER can't touch OTHER manufacturer's orders:
+          Try POST /api/seller/orders/<a-random-uuid>/status
+          -> 404 NOT_FOUND.
+
+      Do NOT re-run bulk-upload / RFQ / onboarding tests. Focus on this feature.
+      Report exact response status + body per test case. Update
+      /app/test_result.md status_history under this task.
+  - agent: "testing"
+    message: |
+      ✅ SPRINT 3.4 SELLER ORDERS BACKEND TESTING COMPLETE - ALL TESTS PASSED (18/18, 100%)
+      
+      Executed comprehensive end-to-end test suite covering all seller orders functionality.
+      
+      **Test Results Summary:**
+      - Order placement & enrichment: ✅ PASS (3/3)
+      - Seller order listing & retrieval: ✅ PASS (2/2)
+      - Authentication & authorization: ✅ PASS (2/2)
+      - Status transitions (happy path): ✅ PASS (5/5)
+      - Invalid transitions & validation: ✅ PASS (4/4)
+      - Retailer visibility & data isolation: ✅ PASS (2/2)
+      
+      **Key Features Verified:**
+      1. Item Enrichment: All items correctly enriched with manufacturerId + manufacturerName from products collection
+      2. Per-Manufacturer Split: One seller_orders document created per manufacturer (SORD-YYMMDD-####)
+      3. Friendly Codes: RET-XXXXXX and MFR-XXXXXX format correct (6 upper hex chars from UUID)
+      4. Status Machine: All valid transitions work (placed → accepted → ready_for_dispatch → dispatched → delivered)
+      5. Invalid Transitions: Correctly rejected with 400 INVALID_TRANSITION
+      6. Rejection Validation: Requires reason (400 REASON_REQUIRED if missing)
+      7. Authentication: 401 for unauthenticated, 403 for wrong role
+      8. Data Isolation: Manufacturers can only access their own orders (404 for foreign IDs)
+      9. Retailer Visibility: sellerOrders array correctly attached with sub-order statuses
+      
+      **Sample Test Data:**
+      - Parent order: ORD-260708-0007 → Seller order: SORD-260708-0001
+      - Retailer code: RET-F8CC93 ✅
+      - Manufacturer code: MFR-41AA84 ✅
+      - Status progression: placed → accepted → ready_for_dispatch → dispatched → delivered ✅
+      - Rejection test: placed → rejected with reason "Out of stock" ✅
+      
+      **No bugs found.** All Sprint 3.4 Seller Orders APIs are working correctly and ready for production.
+

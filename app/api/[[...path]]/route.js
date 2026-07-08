@@ -129,7 +129,39 @@ export async function GET(request, { params }) {
       return json({ ok: true, order })
     }
 
-    /* -------------------- Products (list) -------------------- */
+    /* -------------------- Seller Orders (manufacturer view) -------------------- */
+    if (path === 'seller/orders') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can view seller orders.' }, 403)
+      }
+      const { listSellerOrdersForManufacturer } = await import('@/lib/orders/seller-orders-service')
+      const orders = await listSellerOrdersForManufacturer(s.userId)
+      return json({ ok: true, orders, counts: {
+        total: orders.length,
+        placed: orders.filter((o) => o.status === 'placed').length,
+        accepted: orders.filter((o) => o.status === 'accepted').length,
+        ready: orders.filter((o) => o.status === 'ready_for_dispatch').length,
+        dispatched: orders.filter((o) => o.status === 'dispatched').length,
+        delivered: orders.filter((o) => o.status === 'delivered').length,
+        rejected: orders.filter((o) => o.status === 'rejected').length,
+      } })
+    }
+    if (path.startsWith('seller/orders/')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can view seller orders.' }, 403)
+      }
+      const id = path.slice('seller/orders/'.length)
+      const { getSellerOrderForManufacturer } = await import('@/lib/orders/seller-orders-service')
+      const order = await getSellerOrderForManufacturer(id, s.userId)
+      if (!order) return json({ ok: false, error: 'Order not found.' }, 404)
+      return json({ ok: true, order })
+    }
     if (path === 'products') {
       const { listAllProducts } = await import('@/lib/products/product-service')
       const products = await listAllProducts()
@@ -469,6 +501,29 @@ export async function POST(request, { params }) {
         else failed.push({ row: i + 1, name: rows[i]?.name || '(unknown)', error: r.error })
       }
       return json({ ok: true, created, failed, total: rows.length }, 201)
+    }
+
+    /* -------------------- Seller Orders: status update -------------------- */
+    // POST /api/seller/orders/{id}/status   Body: { status, reason? }
+    if (path.startsWith('seller/orders/') && path.endsWith('/status')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can update seller orders.' }, 403)
+      }
+      const id = path.slice('seller/orders/'.length, -('/status'.length))
+      const { updateSellerOrderStatus } = await import('@/lib/orders/seller-orders-service')
+      const result = await updateSellerOrderStatus({
+        id, manufacturerId: s.userId,
+        status: String(body?.status || '').trim(),
+        reason: body?.reason,
+      })
+      if (!result.ok) {
+        const status = result.code === 'NOT_FOUND' ? 404 : 400
+        return json(result, status)
+      }
+      return json(result)
     }
 
     return json({ ok: true, received: body })

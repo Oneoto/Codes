@@ -14,6 +14,7 @@ import { motion } from 'framer-motion'
 import {
   CheckCircle2, Package, Truck, Banknote, ChevronRight, ArrowLeft, MapPin,
   Phone, Mail, Loader2, AlertCircle, ShieldCheck, Sparkles, Download,
+  Store, ThumbsUp, ThumbsDown, PackageCheck, XCircle, Clock,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -163,6 +164,11 @@ export default function OrderDetailsPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Manufacturer statuses (per-supplier sub-orders) */}
+      {Array.isArray(order.sellerOrders) && order.sellerOrders.length > 0 && (
+        <ManufacturerStatuses subOrders={order.sellerOrders} />
+      )}
 
       {/* Status + Summary */}
       <div className="grid lg:grid-cols-[1fr,340px] gap-6">
@@ -359,5 +365,89 @@ function SummaryRow({ label, value, sub, free }) {
         free ? 'text-emerald-600' : sub ? 'text-slate-400 text-xs' : 'text-slate-900'
       )}>{value}</span>
     </div>
+  )
+}
+
+/* ---------------- Manufacturer status subcomponent ---------------- */
+
+const SUB_STATUS = {
+  placed:             { label: 'Placed',              tone: 'bg-blue-50 text-blue-700 border-blue-100',       icon: Clock },
+  accepted:           { label: 'Accepted',            tone: 'bg-indigo-50 text-indigo-700 border-indigo-100', icon: ThumbsUp },
+  ready_for_dispatch: { label: 'Ready for Dispatch',  tone: 'bg-amber-50 text-amber-700 border-amber-100',    icon: PackageCheck },
+  dispatched:         { label: 'Dispatched',          tone: 'bg-violet-50 text-violet-700 border-violet-100', icon: Truck },
+  delivered:          { label: 'Delivered',           tone: 'bg-emerald-50 text-emerald-700 border-emerald-100', icon: CheckCircle2 },
+  rejected:           { label: 'Rejected',            tone: 'bg-red-50 text-red-700 border-red-100',          icon: XCircle },
+}
+
+function ManufacturerStatuses({ subOrders }) {
+  return (
+    <Card className="rounded-2xl border-slate-200">
+      <CardContent className="p-6 md:p-7">
+        <div className="flex items-center justify-between flex-wrap gap-2 mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 inline-flex items-center gap-2">
+              <Store className="h-5 w-5 text-blue-600" /> Manufacturer Status
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {subOrders.length} manufacturer{subOrders.length > 1 ? 's' : ''} in this order — each ships independently.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {subOrders.map((so) => {
+            const s = SUB_STATUS[so.status] || SUB_STATUS.placed
+            const Icon = s.icon
+            return (
+              <div key={so.id} className="rounded-xl border border-slate-200 p-4">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-[11px] bg-slate-100 text-slate-900 rounded-md px-2 py-0.5 border border-slate-200">
+                        {so.manufacturerCode}
+                      </span>
+                      <span className="font-semibold text-slate-900 truncate">{so.manufacturerName || 'Manufacturer'}</span>
+                    </div>
+                    <div className="mt-1 text-[11px] font-mono text-slate-500">{so.sellerOrderNumber}</div>
+                  </div>
+                  <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider', s.tone)}>
+                    <Icon className="h-3 w-3" /> {s.label}
+                  </span>
+                </div>
+
+                {/* Sub-order compact items */}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(so.items || []).map((it, i) => (
+                    <div key={i} className="inline-flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg pl-1 pr-2.5 py-1">
+                      <div className="relative h-7 w-7 rounded-md overflow-hidden bg-white shrink-0">
+                        {it.image
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <img src={it.image} alt="" className="h-full w-full object-cover" />
+                          : <Package className="h-3.5 w-3.5 text-slate-400 m-1.5" />}
+                      </div>
+                      <div className="text-xs">
+                        <span className="font-semibold text-slate-900 truncate max-w-[180px] inline-block align-middle">{it.name}</span>
+                        <span className="ml-1 text-slate-500">· Qty {it.quantity}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-3 flex items-baseline justify-between text-xs">
+                  <div className="text-slate-500">{so.itemCount} pairs</div>
+                  <div className="font-bold text-slate-900">{currency(so.subtotal)}</div>
+                </div>
+
+                {so.status === 'rejected' && so.rejectionReason && (
+                  <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-[11px] text-red-800">
+                    <span className="font-semibold">Rejected:</span> {so.rejectionReason}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </CardContent>
+    </Card>
   )
 }
