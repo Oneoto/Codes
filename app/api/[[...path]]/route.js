@@ -106,10 +106,26 @@ export async function GET(request, { params }) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
       if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
-      const id = path.split('/')[1]
+      const parts = path.split('/')
+      const id = parts[1]
       const { getOrder } = await import('@/lib/orders/order-service')
       const order = await getOrder(id, s.userId)
       if (!order) return json({ ok: false, error: 'Order not found.' }, 404)
+
+      // Invoice PDF download: /api/orders/{id}/invoice
+      if (parts[2] === 'invoice') {
+        const { generateInvoicePdf } = await import('@/lib/orders/invoice-pdf')
+        const buf = await generateInvoicePdf(order)
+        return new NextResponse(buf, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="Invoice-${order.orderNumber}.pdf"`,
+            'Content-Length': String(buf.length),
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
       return json({ ok: true, order })
     }
 

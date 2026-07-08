@@ -13,7 +13,7 @@ import Image from 'next/image'
 import { motion } from 'framer-motion'
 import {
   CheckCircle2, Package, Truck, Banknote, ChevronRight, ArrowLeft, MapPin,
-  Phone, Mail, Loader2, AlertCircle, ShieldCheck, Sparkles,
+  Phone, Mail, Loader2, AlertCircle, ShieldCheck, Sparkles, Download,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -264,6 +264,13 @@ export default function OrderDetailsPage() {
               )}
 
               <div className="mt-5 grid grid-cols-2 gap-2">
+                <a
+                  href={`/api/orders/${order.id}/invoice`}
+                  download
+                  className="col-span-2 inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-900 bg-slate-900 text-white px-4 h-11 text-sm font-semibold hover:bg-slate-800 transition"
+                >
+                  <Download className="h-4 w-4" /> Download Invoice (PDF)
+                </a>
                 <Button asChild variant="outline" className="rounded-xl">
                   <Link href="/retailer/orders"><ArrowLeft className="h-4 w-4 mr-1" /> All Orders</Link>
                 </Button>
