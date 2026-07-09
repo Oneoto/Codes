@@ -309,8 +309,9 @@ function OrderCard({ order, busy, onAccept, onReject, onReady, onDispatch, onDel
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-[11px] text-slate-500">{currency(it.mrp)} × {it.quantity}</div>
-                  <div className="font-bold text-slate-900">{currency(it.mrp * it.quantity)}</div>
+                  <div className="text-[10px] text-slate-400">Base {currency(it.basePrice ?? it.mrp)} × {it.quantity}</div>
+                  <div className="text-[10px] text-red-500">−{currency(it.commission ?? 0)} × {it.quantity} commission</div>
+                  <div className="font-bold text-emerald-700 text-sm">{currency((it.payoutPrice ?? it.mrp) * it.quantity)}</div>
                 </div>
               </div>
             ))}
@@ -321,20 +322,28 @@ function OrderCard({ order, busy, onAccept, onReject, onReady, onDispatch, onDel
             )}
           </div>
 
-          <div className="rounded-xl bg-slate-50/60 border border-slate-100 p-4 space-y-2 text-sm">
+          <div className="rounded-xl bg-emerald-50/50 border border-emerald-100 p-4 space-y-2 text-sm">
             <div className="flex items-baseline justify-between">
               <span className="text-slate-600 text-xs">Item Count</span>
               <span className="font-semibold text-slate-900">{order.itemCount} pairs</span>
             </div>
-            <div className="flex items-baseline justify-between">
-              <span className="text-slate-600 text-xs">Order Value</span>
-              <span className="font-bold text-slate-900 text-base">{currency(order.subtotal)}</span>
+            <div className="flex items-baseline justify-between text-[11px] text-slate-500">
+              <span>Retailer paid</span>
+              <span>{currency(order.retailerSubtotal ?? order.subtotal)}</span>
+            </div>
+            <div className="flex items-baseline justify-between text-[11px] text-red-600">
+              <span>Platform commission ({order.commissionPct || 10}%)</span>
+              <span>−{currency(order.commissionTotal ?? 0)}</span>
+            </div>
+            <div className="pt-2 border-t border-emerald-200/70 flex items-baseline justify-between">
+              <span className="text-slate-700 text-xs font-semibold">Your Payout</span>
+              <span className="font-bold text-emerald-700 text-lg">{currency(order.subtotal)}</span>
             </div>
             <div className="flex items-baseline justify-between">
-              <span className="text-slate-600 text-xs">Payment</span>
+              <span className="text-slate-600 text-xs">Payment Mode</span>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><Banknote className="h-3 w-3" /> COD</span>
             </div>
-            <div className="pt-2 border-t border-slate-200/70 text-[11px] text-slate-600 space-y-0.5">
+            <div className="pt-2 border-t border-emerald-200/70 text-[11px] text-slate-600 space-y-0.5">
               <div className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" /> {a.city}, {a.state} — {a.pincode}</div>
               <div className="inline-flex items-center gap-1"><Phone className="h-3 w-3" /> +91 {a.mobile}</div>
               <div className="inline-flex items-center gap-1"><Mail className="h-3 w-3 shrink-0" /> <span className="truncate">{a.email}</span></div>

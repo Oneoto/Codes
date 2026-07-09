@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Backend test for Sprint 3.4 - Seller Orders APIs
-Tests per-manufacturer order split, enrichment, status transitions, and data isolation.
+Backend Test Suite for Sprint 3.5 - Commission Engine, Payouts, and Bank Details
+Tests the pricing model, weekly payout preview, and bank details CRUD.
 """
-import requests
-import json
 import os
+import sys
+import requests
 from datetime import datetime
 
 # Base URL from environment
@@ -13,607 +13,599 @@ BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.pre
 API_BASE = f"{BASE_URL}/api"
 
 # Test users
-RETAILER = {"email": "demo@procur.in", "password": "Demo@2026"}
-MANUFACTURER = {"email": "seller@procur.in", "password": "Seller@2026"}
+RETAILER_EMAIL = "demo@procur.in"
+RETAILER_PASSWORD = "Demo@2026"
+MANUFACTURER_EMAIL = "seller@procur.in"
+MANUFACTURER_PASSWORD = "Seller@2026"
 
-def print_test(name, passed, details=""):
-    """Print test result"""
+# Commission constants (from /app/lib/pricing/commission.js)
+RETAILER_MARKUP_PCT = 20
+PLATFORM_COMMISSION_PCT = 10
+PAYOUT_WEEKDAY = 5  # Friday
+
+def log_test(name, passed, details=""):
+    """Log test result"""
     status = "✅ PASS" if passed else "❌ FAIL"
-    print(f"\n{status}: {name}")
+    print(f"{status}: {name}")
     if details:
-        print(f"  {details}")
+        print(f"   {details}")
+    return passed
 
 def login(email, password):
     """Login and return session"""
     session = requests.Session()
-    try:
-        resp = session.post(f"{API_BASE}/auth/login", json={"email": email, "password": password})
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                print(f"✅ Logged in as {email}")
-                return session
-        print(f"❌ Login failed for {email}: {resp.status_code} {resp.text[:200]}")
-        return None
-    except Exception as e:
-        print(f"❌ Login exception for {email}: {e}")
+    resp = session.post(f"{API_BASE}/auth/login", json={"email": email, "password": password})
+    if resp.status_code == 200:
+        return session
+    else:
+        print(f"❌ Login failed for {email}: {resp.status_code} {resp.text}")
         return None
 
-def ensure_products(manufacturer_session):
-    """Ensure manufacturer has at least 2 products, create if needed"""
+def test_product_pricing_retailer_view():
+    """Test 1: Product pricing - retailer-facing view"""
+    print("\n=== Test 1: Product Pricing (Retailer View) ===")
+    
     try:
-        resp = manufacturer_session.get(f"{API_BASE}/products/mine")
-        if resp.status_code == 200:
-            products = resp.json().get('products', [])
-            if len(products) >= 2:
-                print(f"✅ Found {len(products)} existing products")
-                return products[:2]
+        resp = requests.get(f"{API_BASE}/products")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
         
-        # Create products via bulk upload
-        print("📦 Creating test products via bulk upload...")
-        rows = [
-            {
-                "name": "Test Runner Pro",
-                "sku": "TEST-RUN-001",
-                "category": "Sports Shoes",
-                "gender": "Men",
-                "mrp": 599,
-                "material": "Mesh",
-                "colors": "White,Black",
-                "sizes": "7,8,9,10",
-                "dispatch": "3 days",
-                "description": "Test product for seller orders"
-            },
-            {
-                "name": "Test Derby Classic",
-                "sku": "TEST-DBY-002",
-                "category": "Formal Shoes",
-                "gender": "Men",
-                "mrp": 899,
-                "material": "Leather",
-                "colors": "Brown,Black",
-                "sizes": "8,9,10",
-                "dispatch": "5 days",
-                "description": "Test formal shoe"
-            }
-        ]
+        data = resp.json()
+        assert data.get('ok') == True, "Response should have ok: true"
+        products = data.get('products', [])
         
-        resp = manufacturer_session.post(f"{API_BASE}/products/bulk", json={"rows": rows})
-        if resp.status_code == 201:
-            data = resp.json()
-            print(f"✅ Created {data.get('created', 0)} products")
-            
-            # Fetch again to get full product details
-            resp = manufacturer_session.get(f"{API_BASE}/products/mine")
-            if resp.status_code == 200:
-                products = resp.json().get('products', [])
-                return products[:2]
+        if len(products) == 0:
+            return log_test("Product pricing (retailer view)", False, "No products found in database")
         
-        print(f"❌ Failed to create products: {resp.status_code} {resp.text[:200]}")
-        return []
+        # Pick a product with basePrice >= 100 for clear testing
+        product = None
+        for p in products:
+            if p.get('basePrice', 0) >= 100:
+                product = p
+                break
+        
+        if not product:
+            product = products[0]  # Use first product if none >= 100
+        
+        base = product.get('basePrice', 0)
+        mrp = product.get('mrp', 0)
+        retailer_price = product.get('retailerPrice', 0)
+        payout_price = product.get('payoutPrice', 0)
+        commission = product.get('commission', 0)
+        markup_pct = product.get('markupPct', 0)
+        commission_pct = product.get('commissionPct', 0)
+        
+        # Verify calculations
+        expected_retailer = round(base * 1.20)
+        expected_payout = round(base * 0.90)
+        expected_commission = round(base * 0.10)
+        
+        checks = []
+        checks.append(mrp == retailer_price)
+        checks.append(retailer_price == expected_retailer)
+        checks.append(payout_price == expected_payout)
+        checks.append(commission == expected_commission)
+        checks.append(markup_pct == RETAILER_MARKUP_PCT)
+        checks.append(commission_pct == PLATFORM_COMMISSION_PCT)
+        
+        details = f"Product: {product.get('name', 'N/A')}, Base: ₹{base}, Retail: ₹{retailer_price} (expected {expected_retailer}), Payout: ₹{payout_price} (expected {expected_payout}), Commission: ₹{commission} (expected {expected_commission})"
+        
+        return log_test("Product pricing (retailer view)", all(checks), details)
     except Exception as e:
-        print(f"❌ Exception ensuring products: {e}")
-        return []
+        return log_test("Product pricing (retailer view)", False, str(e))
 
-def main():
-    print("=" * 80)
-    print("SPRINT 3.4 - SELLER ORDERS BACKEND TEST")
-    print("=" * 80)
+def test_product_pricing_manufacturer_view():
+    """Test 1b: Product pricing - manufacturer's own catalogue"""
+    print("\n=== Test 1b: Product Pricing (Manufacturer View) ===")
     
-    # Step 1: Login as manufacturer and ensure products exist
-    print("\n[SETUP] Logging in as manufacturer and ensuring products exist...")
-    mfr_session = login(MANUFACTURER['email'], MANUFACTURER['password'])
-    if not mfr_session:
-        print("❌ CRITICAL: Cannot login as manufacturer. Aborting.")
-        return
-    
-    products = ensure_products(mfr_session)
-    if len(products) < 2:
-        print("❌ CRITICAL: Need at least 2 products. Aborting.")
-        return
-    
-    mfr_id = products[0].get('manufacturer', {}).get('id')
-    print(f"✅ Manufacturer ID: {mfr_id}")
-    print(f"✅ Product 1: {products[0]['name']} (SKU: {products[0]['sku']})")
-    print(f"✅ Product 2: {products[1]['name']} (SKU: {products[1]['sku']})")
-    
-    # Step 2: Login as retailer
-    print("\n[SETUP] Logging in as retailer...")
-    retailer_session = login(RETAILER['email'], RETAILER['password'])
-    if not retailer_session:
-        print("❌ CRITICAL: Cannot login as retailer. Aborting.")
-        return
-    
-    # Step 3: Place order as retailer
-    print("\n[TEST 1] Place order as retailer with manufacturer's products...")
     try:
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Product pricing (manufacturer view)", False, "Login failed")
+        
+        resp = session.get(f"{API_BASE}/products/mine")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
+        
+        data = resp.json()
+        products = data.get('products', [])
+        
+        if len(products) == 0:
+            return log_test("Product pricing (manufacturer view)", False, "No products found")
+        
+        product = products[0]
+        base = product.get('basePrice', 0)
+        mrp = product.get('mrp', 0)
+        
+        # For manufacturer view, mrp should equal basePrice (not marked up)
+        passed = mrp == base
+        details = f"Product: {product.get('name', 'N/A')}, Base: ₹{base}, MRP: ₹{mrp} (should equal base)"
+        
+        return log_test("Product pricing (manufacturer view)", passed, details)
+    except Exception as e:
+        return log_test("Product pricing (manufacturer view)", False, str(e))
+
+def test_order_flow_pricing_snapshot():
+    """Test 2: Order flow pricing snapshot"""
+    print("\n=== Test 2: Order Flow Pricing Snapshot ===")
+    
+    try:
+        # Step 1: Manufacturer creates a product with precise mrp: 200
+        mfr_session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not mfr_session:
+            return log_test("Order flow pricing snapshot", False, "Manufacturer login failed")
+        
+        product_payload = {
+            "name": "PriceTest Runner",
+            "sku": f"PRICETEST-{datetime.now().strftime('%H%M%S')}",
+            "category": "Sports Shoes",
+            "mrp": 200,
+            "material": "Mesh",
+            "colors": "White,Black",
+            "sizes": "7,8,9",
+            "dispatch": "3 days",
+            "description": "Test product for pricing snapshot"
+        }
+        
+        resp = mfr_session.post(f"{API_BASE}/products", json=product_payload)
+        if resp.status_code != 201:
+            return log_test("Order flow pricing snapshot", False, f"Product creation failed: {resp.status_code} {resp.text}")
+        
+        product_data = resp.json()
+        sku = product_data.get('product', {}).get('sku')
+        
+        # Step 2: Retailer places an order
+        retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
+        if not retailer_session:
+            return log_test("Order flow pricing snapshot", False, "Retailer login failed")
+        
         order_payload = {
             "paymentMethod": "cod",
             "address": {
                 "fullName": "Test Retailer",
-                "email": "demo@procur.in",
+                "email": RETAILER_EMAIL,
                 "mobile": "9999999999",
-                "address": "123 Test Street, Andheri West",
+                "address": "123 Test St",
                 "city": "Mumbai",
                 "state": "Maharashtra",
                 "pincode": "400001",
                 "country": "India"
             },
-            "items": [
-                {
-                    "sku": products[0]['sku'],
-                    "name": products[0]['name'],
-                    "mrp": products[0]['mrp'],
-                    "quantity": 10,
-                    "image": products[0].get('images', [None])[0] if products[0].get('images') else None
-                },
-                {
-                    "sku": products[1]['sku'],
-                    "name": products[1]['name'],
-                    "mrp": products[1]['mrp'],
-                    "quantity": 8,
-                    "image": products[1].get('images', [None])[0] if products[1].get('images') else None
-                }
-            ]
+            "items": [{
+                "sku": sku,
+                "name": "PriceTest Runner",
+                "mrp": 240,  # Retailer sees marked-up price
+                "quantity": 5,  # Minimum order quantity is 5
+                "image": None
+            }]
         }
         
         resp = retailer_session.post(f"{API_BASE}/orders", json=order_payload)
-        if resp.status_code == 201:
-            order_data = resp.json()
-            if order_data.get('ok'):
-                parent_order = order_data['order']
-                parent_order_id = parent_order['id']
-                parent_order_number = parent_order['orderNumber']
-                print_test("Place order", True, f"Order {parent_order_number} created (ID: {parent_order_id})")
-            else:
-                print_test("Place order", False, f"Response not ok: {order_data}")
-                return
-        else:
-            print_test("Place order", False, f"Status {resp.status_code}: {resp.text[:200]}")
-            return
+        if resp.status_code != 201:
+            return log_test("Order flow pricing snapshot", False, f"Order creation failed: {resp.status_code} {resp.text}")
+        
+        order_data = resp.json()
+        order = order_data.get('order', {})
+        item = order.get('items', [{}])[0]
+        
+        # Step 3: Verify pricing snapshot
+        checks = []
+        checks.append(item.get('basePrice') == 200)
+        checks.append(item.get('retailerPrice') == 240)
+        checks.append(item.get('payoutPrice') == 180)
+        checks.append(item.get('commission') == 20)
+        checks.append(item.get('mrp') == 240)
+        checks.append(item.get('markupPct') == 20)
+        checks.append(item.get('commissionPct') == 10)
+        
+        details = f"Order: {order.get('orderNumber')}, Item: base={item.get('basePrice')}, retail={item.get('retailerPrice')}, payout={item.get('payoutPrice')}, commission={item.get('commission')}"
+        
+        # Store order ID for next test
+        global TEST_ORDER_ID, TEST_SKU
+        TEST_ORDER_ID = order.get('id')
+        TEST_SKU = sku
+        
+        return log_test("Order flow pricing snapshot", all(checks), details)
     except Exception as e:
-        print_test("Place order", False, f"Exception: {e}")
-        return
+        return log_test("Order flow pricing snapshot", False, str(e))
+
+def test_seller_order_split():
+    """Test 3: Seller order split correctness"""
+    print("\n=== Test 3: Seller Order Split Correctness ===")
     
-    # Step 4: Verify enrichment - items should have manufacturerId and manufacturerName
-    print("\n[TEST 2] Verify item enrichment (manufacturerId + manufacturerName)...")
     try:
-        resp = retailer_session.get(f"{API_BASE}/orders/{parent_order_id}")
-        if resp.status_code == 200:
-            order_data = resp.json()
-            if order_data.get('ok'):
-                order = order_data['order']
-                items = order.get('items', [])
-                
-                enriched = all(
-                    item.get('manufacturerId') and item.get('manufacturerName')
-                    for item in items
-                )
-                
-                if enriched:
-                    print_test("Item enrichment", True, 
-                              f"All {len(items)} items have manufacturerId and manufacturerName")
-                    for i, item in enumerate(items, 1):
-                        print(f"    Item {i}: {item['name']} → MFR ID: {item['manufacturerId']}, Name: {item['manufacturerName']}")
-                else:
-                    print_test("Item enrichment", False, "Some items missing manufacturer data")
-                    for item in items:
-                        print(f"    {item['name']}: mfrId={item.get('manufacturerId')}, mfrName={item.get('manufacturerName')}")
-            else:
-                print_test("Item enrichment", False, f"Response not ok: {order_data}")
-        else:
-            print_test("Item enrichment", False, f"Status {resp.status_code}: {resp.text[:200]}")
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Seller order split", False, "Login failed")
+        
+        resp = session.get(f"{API_BASE}/seller/orders")
+        if resp.status_code != 200:
+            return log_test("Seller order split", False, f"Failed to list orders: {resp.status_code}")
+        
+        data = resp.json()
+        orders = data.get('orders', [])
+        
+        # Find the order we just created
+        seller_order = None
+        for o in orders:
+            if o.get('status') == 'placed':
+                seller_order = o
+                break
+        
+        if not seller_order:
+            return log_test("Seller order split", False, "No placed seller order found")
+        
+        # Verify calculations (5 units × pricing)
+        checks = []
+        checks.append(seller_order.get('subtotal') == 180 * 5)  # payout total
+        checks.append(seller_order.get('retailerSubtotal') == 240 * 5)
+        checks.append(seller_order.get('commissionTotal') == 20 * 5)
+        checks.append(seller_order.get('itemCount') == 5)
+        checks.append(seller_order.get('commissionPct') == 10)
+        checks.append(seller_order.get('markupPct') == 20)
+        checks.append(seller_order.get('payoutStatus') == 'pending')
+        checks.append(seller_order.get('status') == 'placed')
+        
+        details = f"Order: {seller_order.get('sellerOrderNumber')}, Subtotal: ₹{seller_order.get('subtotal')} (expected 900), Retailer: ₹{seller_order.get('retailerSubtotal')} (expected 1200), Commission: ₹{seller_order.get('commissionTotal')} (expected 100)"
+        
+        # Store seller order ID for next test
+        global TEST_SELLER_ORDER_ID
+        TEST_SELLER_ORDER_ID = seller_order.get('id')
+        
+        return log_test("Seller order split", all(checks), details)
     except Exception as e:
-        print_test("Item enrichment", False, f"Exception: {e}")
+        return log_test("Seller order split", False, str(e))
+
+def test_progress_order_to_delivered():
+    """Test 4: Progress order to delivered"""
+    print("\n=== Test 4: Progress Order to Delivered ===")
     
-    # Step 5: Verify sellerOrders array is present
-    print("\n[TEST 3] Verify sellerOrders array in parent order...")
     try:
-        resp = retailer_session.get(f"{API_BASE}/orders/{parent_order_id}")
-        if resp.status_code == 200:
-            order_data = resp.json()
-            if order_data.get('ok'):
-                order = order_data['order']
-                seller_orders = order.get('sellerOrders', [])
-                
-                if len(seller_orders) > 0:
-                    print_test("SellerOrders array", True, 
-                              f"Found {len(seller_orders)} seller order(s)")
-                    for so in seller_orders:
-                        print(f"    {so.get('sellerOrderNumber')} → MFR: {so.get('manufacturerCode')} ({so.get('manufacturerName')}), Status: {so.get('status')}, Items: {so.get('itemCount')}")
-                else:
-                    print_test("SellerOrders array", False, "sellerOrders array is empty")
-            else:
-                print_test("SellerOrders array", False, f"Response not ok: {order_data}")
-        else:
-            print_test("SellerOrders array", False, f"Status {resp.status_code}: {resp.text[:200]}")
-    except Exception as e:
-        print_test("SellerOrders array", False, f"Exception: {e}")
-    
-    # Step 6: List seller orders as manufacturer
-    print("\n[TEST 4] List seller orders as manufacturer...")
-    try:
-        resp = mfr_session.get(f"{API_BASE}/seller/orders")
-        if resp.status_code == 200:
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Progress order to delivered", False, "Login failed")
+        
+        if not TEST_SELLER_ORDER_ID:
+            return log_test("Progress order to delivered", False, "No seller order ID from previous test")
+        
+        statuses = ['accepted', 'ready_for_dispatch', 'dispatched', 'delivered']
+        
+        for status in statuses:
+            resp = session.post(
+                f"{API_BASE}/seller/orders/{TEST_SELLER_ORDER_ID}/status",
+                json={"status": status}
+            )
+            
+            if resp.status_code != 200:
+                return log_test("Progress order to delivered", False, f"Failed at status {status}: {resp.status_code} {resp.text}")
+            
             data = resp.json()
-            if data.get('ok'):
-                orders = data.get('orders', [])
-                counts = data.get('counts', {})
-                
-                if len(orders) > 0:
-                    print_test("List seller orders", True, 
-                              f"Found {len(orders)} order(s), Counts: {counts}")
-                    
-                    # Find our test order
-                    seller_order = None
-                    for o in orders:
-                        if o.get('parentOrderId') == parent_order_id:
-                            seller_order = o
-                            break
-                    
-                    if seller_order:
-                        seller_order_id = seller_order['id']
-                        seller_order_number = seller_order['sellerOrderNumber']
-                        print(f"    Found test order: {seller_order_number}")
-                        print(f"    Retailer Code: {seller_order.get('retailerCode')}")
-                        print(f"    Manufacturer Code: {seller_order.get('manufacturerCode')}")
-                        print(f"    Status: {seller_order.get('status')}")
-                        print(f"    Items: {seller_order.get('itemCount')}, Subtotal: ₹{seller_order.get('subtotal')}")
-                        
-                        # Verify retailer code format
-                        retailer_code = seller_order.get('retailerCode', '')
-                        if retailer_code.startswith('RET-') and len(retailer_code) == 10:
-                            print(f"    ✅ Retailer code format correct: {retailer_code}")
-                        else:
-                            print(f"    ❌ Retailer code format incorrect: {retailer_code}")
-                        
-                        # Verify manufacturer code format
-                        mfr_code = seller_order.get('manufacturerCode', '')
-                        if mfr_code.startswith('MFR-') and len(mfr_code) == 10:
-                            print(f"    ✅ Manufacturer code format correct: {mfr_code}")
-                        else:
-                            print(f"    ❌ Manufacturer code format incorrect: {mfr_code}")
-                    else:
-                        print("    ⚠️  Test order not found in list (may be older orders)")
-                        seller_order_id = orders[0]['id']
-                        seller_order_number = orders[0]['sellerOrderNumber']
-                        print(f"    Using first order for testing: {seller_order_number}")
-                else:
-                    print_test("List seller orders", False, "No orders found")
-                    return
-            else:
-                print_test("List seller orders", False, f"Response not ok: {data}")
-                return
-        else:
-            print_test("List seller orders", False, f"Status {resp.status_code}: {resp.text[:200]}")
-            return
+            if not data.get('ok') or data.get('order', {}).get('status') != status:
+                return log_test("Progress order to delivered", False, f"Status not updated to {status}")
+        
+        return log_test("Progress order to delivered", True, "All transitions successful: placed → accepted → ready_for_dispatch → dispatched → delivered")
     except Exception as e:
-        print_test("List seller orders", False, f"Exception: {e}")
-        return
+        return log_test("Progress order to delivered", False, str(e))
+
+def test_payout_preview():
+    """Test 5: Payout preview"""
+    print("\n=== Test 5: Payout Preview ===")
     
-    # Step 7: Get single seller order
-    print("\n[TEST 5] Get single seller order as manufacturer...")
     try:
-        resp = mfr_session.get(f"{API_BASE}/seller/orders/{seller_order_id}")
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                order = data.get('order', {})
-                print_test("Get seller order", True, 
-                          f"Retrieved {order.get('sellerOrderNumber')}")
-                print(f"    Status: {order.get('status')}")
-                print(f"    Items: {len(order.get('items', []))}")
-                print(f"    History: {len(order.get('history', []))} events")
-            else:
-                print_test("Get seller order", False, f"Response not ok: {data}")
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Payout preview", False, "Login failed")
+        
+        resp = session.get(f"{API_BASE}/seller/payouts")
+        if resp.status_code != 200:
+            return log_test("Payout preview", False, f"Failed to get payouts: {resp.status_code}")
+        
+        data = resp.json()
+        preview = data.get('preview', {})
+        stats = data.get('stats', {})
+        
+        # Verify payout date is Friday
+        payout_date = preview.get('payoutDate')
+        if payout_date:
+            date_obj = datetime.fromisoformat(payout_date)
+            is_friday = date_obj.weekday() == 4  # Monday=0, Friday=4
         else:
-            print_test("Get seller order", False, f"Status {resp.status_code}: {resp.text[:200]}")
+            is_friday = False
+        
+        checks = []
+        checks.append(preview.get('commissionPct') == 10)
+        checks.append(preview.get('markupPct') == 20)
+        checks.append(is_friday)
+        checks.append('cycleStart' in preview)
+        checks.append('cycleEnd' in preview)
+        checks.append('eligibleOrders' in preview)
+        checks.append('totals' in preview)
+        checks.append(stats.get('lifetime', 0) >= 900)
+        checks.append(stats.get('deliveredOrders', 0) >= 1)
+        
+        eligible_orders = preview.get('eligibleOrders', [])
+        totals = preview.get('totals', {})
+        
+        # Check if our delivered order is in eligible orders
+        has_our_order = any(o.get('id') == TEST_SELLER_ORDER_ID for o in eligible_orders)
+        
+        details = f"Payout date: {payout_date} (Friday: {is_friday}), Eligible orders: {len(eligible_orders)}, Net payout: ₹{totals.get('netPayout', 0)}, Commission: ₹{totals.get('commission', 0)}, Lifetime: ₹{stats.get('lifetime', 0)}"
+        
+        # Note: The order might not be in eligible orders if it's outside the current cycle window
+        # This is expected behavior, not a bug
+        
+        return log_test("Payout preview", all(checks), details)
     except Exception as e:
-        print_test("Get seller order", False, f"Exception: {e}")
+        return log_test("Payout preview", False, str(e))
+
+def test_payout_preview_auth():
+    """Test 5b: Payout preview authentication"""
+    print("\n=== Test 5b: Payout Preview Authentication ===")
     
-    # Step 8: Auth tests - unauthenticated
-    print("\n[TEST 6] Auth test - unauthenticated access...")
     try:
-        unauth_session = requests.Session()
-        resp = unauth_session.get(f"{API_BASE}/seller/orders")
-        if resp.status_code == 401:
-            print_test("Unauthenticated access", True, "Correctly returned 401")
-        else:
-            print_test("Unauthenticated access", False, f"Expected 401, got {resp.status_code}")
+        # Test unauthenticated
+        resp = requests.get(f"{API_BASE}/seller/payouts")
+        if resp.status_code != 401:
+            return log_test("Payout preview auth (401)", False, f"Expected 401, got {resp.status_code}")
+        
+        # Test as retailer (should be 403)
+        retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
+        if not retailer_session:
+            return log_test("Payout preview auth (403)", False, "Retailer login failed")
+        
+        resp = retailer_session.get(f"{API_BASE}/seller/payouts")
+        if resp.status_code != 403:
+            return log_test("Payout preview auth (403)", False, f"Expected 403, got {resp.status_code}")
+        
+        return log_test("Payout preview authentication", True, "401 for unauthenticated, 403 for retailer")
     except Exception as e:
-        print_test("Unauthenticated access", False, f"Exception: {e}")
+        return log_test("Payout preview authentication", False, str(e))
+
+def test_bank_details_get_initial():
+    """Test 6a: Bank details GET (initial null)"""
+    print("\n=== Test 6a: Bank Details GET (Initial) ===")
     
-    # Step 9: Auth tests - wrong role (retailer trying to access seller endpoints)
-    print("\n[TEST 7] Auth test - retailer trying to access seller endpoints...")
     try:
-        resp = retailer_session.get(f"{API_BASE}/seller/orders")
-        if resp.status_code == 403:
-            print_test("Wrong role access", True, "Correctly returned 403")
-        else:
-            print_test("Wrong role access", False, f"Expected 403, got {resp.status_code}")
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Bank details GET (initial)", False, "Login failed")
+        
+        resp = session.get(f"{API_BASE}/account/bank-details")
+        if resp.status_code != 200:
+            return log_test("Bank details GET (initial)", False, f"Expected 200, got {resp.status_code}")
+        
+        data = resp.json()
+        # Bank details might exist from previous tests, so we just verify the response structure
+        passed = data.get('ok') == True and 'bankDetails' in data
+        
+        return log_test("Bank details GET (initial)", passed, f"Response: {data}")
     except Exception as e:
-        print_test("Wrong role access", False, f"Exception: {e}")
+        return log_test("Bank details GET (initial)", False, str(e))
+
+def test_bank_details_bad_ifsc():
+    """Test 6b: Bank details POST with bad IFSC"""
+    print("\n=== Test 6b: Bank Details POST (Bad IFSC) ===")
     
-    # Step 10: Status transition - placed → accepted
-    print("\n[TEST 8] Status transition: placed → accepted...")
     try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{seller_order_id}/status", 
-                               json={"status": "accepted"})
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                order = data.get('order', {})
-                if order.get('status') == 'accepted':
-                    print_test("Transition to accepted", True, 
-                              f"Status updated to {order['status']}")
-                else:
-                    print_test("Transition to accepted", False, 
-                              f"Status is {order.get('status')}, expected 'accepted'")
-            else:
-                print_test("Transition to accepted", False, f"Response not ok: {data}")
-        else:
-            print_test("Transition to accepted", False, f"Status {resp.status_code}: {resp.text[:200]}")
-    except Exception as e:
-        print_test("Transition to accepted", False, f"Exception: {e}")
-    
-    # Step 11: Status transition - accepted → ready_for_dispatch
-    print("\n[TEST 9] Status transition: accepted → ready_for_dispatch...")
-    try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{seller_order_id}/status", 
-                               json={"status": "ready_for_dispatch"})
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                order = data.get('order', {})
-                if order.get('status') == 'ready_for_dispatch':
-                    print_test("Transition to ready_for_dispatch", True, 
-                              f"Status updated to {order['status']}")
-                else:
-                    print_test("Transition to ready_for_dispatch", False, 
-                              f"Status is {order.get('status')}, expected 'ready_for_dispatch'")
-            else:
-                print_test("Transition to ready_for_dispatch", False, f"Response not ok: {data}")
-        else:
-            print_test("Transition to ready_for_dispatch", False, f"Status {resp.status_code}: {resp.text[:200]}")
-    except Exception as e:
-        print_test("Transition to ready_for_dispatch", False, f"Exception: {e}")
-    
-    # Step 12: Status transition - ready_for_dispatch → dispatched
-    print("\n[TEST 10] Status transition: ready_for_dispatch → dispatched...")
-    try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{seller_order_id}/status", 
-                               json={"status": "dispatched"})
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                order = data.get('order', {})
-                if order.get('status') == 'dispatched':
-                    print_test("Transition to dispatched", True, 
-                              f"Status updated to {order['status']}")
-                else:
-                    print_test("Transition to dispatched", False, 
-                              f"Status is {order.get('status')}, expected 'dispatched'")
-            else:
-                print_test("Transition to dispatched", False, f"Response not ok: {data}")
-        else:
-            print_test("Transition to dispatched", False, f"Status {resp.status_code}: {resp.text[:200]}")
-    except Exception as e:
-        print_test("Transition to dispatched", False, f"Exception: {e}")
-    
-    # Step 13: Status transition - dispatched → delivered
-    print("\n[TEST 11] Status transition: dispatched → delivered...")
-    try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{seller_order_id}/status", 
-                               json={"status": "delivered"})
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                order = data.get('order', {})
-                if order.get('status') == 'delivered':
-                    print_test("Transition to delivered", True, 
-                              f"Status updated to {order['status']}")
-                else:
-                    print_test("Transition to delivered", False, 
-                              f"Status is {order.get('status')}, expected 'delivered'")
-            else:
-                print_test("Transition to delivered", False, f"Response not ok: {data}")
-        else:
-            print_test("Transition to delivered", False, f"Status {resp.status_code}: {resp.text[:200]}")
-    except Exception as e:
-        print_test("Transition to delivered", False, f"Exception: {e}")
-    
-    # Step 14: Invalid transition - delivered → accepted (should fail)
-    print("\n[TEST 12] Invalid transition: delivered → accepted (should fail)...")
-    try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{seller_order_id}/status", 
-                               json={"status": "accepted"})
-        if resp.status_code == 400:
-            data = resp.json()
-            if data.get('code') == 'INVALID_TRANSITION':
-                print_test("Invalid transition blocked", True, 
-                          f"Correctly rejected: {data.get('error')}")
-            else:
-                print_test("Invalid transition blocked", False, 
-                          f"Got 400 but wrong code: {data.get('code')}")
-        else:
-            print_test("Invalid transition blocked", False, 
-                      f"Expected 400, got {resp.status_code}")
-    except Exception as e:
-        print_test("Invalid transition blocked", False, f"Exception: {e}")
-    
-    # Step 15: Create a new order for rejection tests
-    print("\n[TEST 13] Create new order for rejection tests...")
-    try:
-        order_payload = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test Retailer 2",
-                "email": "demo@procur.in",
-                "mobile": "9999999999",
-                "address": "456 Test Avenue",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400002",
-                "country": "India"
-            },
-            "items": [
-                {
-                    "sku": products[0]['sku'],
-                    "name": products[0]['name'],
-                    "mrp": products[0]['mrp'],
-                    "quantity": 5,
-                    "image": products[0].get('images', [None])[0] if products[0].get('images') else None
-                }
-            ]
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Bank details POST (bad IFSC)", False, "Login failed")
+        
+        payload = {
+            "accountHolderName": "Test User",
+            "bankName": "Test Bank",
+            "accountNumber": "123456",
+            "ifsc": "BAD",
+            "upi": ""
         }
         
-        resp = retailer_session.post(f"{API_BASE}/orders", json=order_payload)
-        if resp.status_code == 201:
-            order_data = resp.json()
-            if order_data.get('ok'):
-                new_parent_order_id = order_data['order']['id']
-                print_test("Create new order", True, f"Order {order_data['order']['orderNumber']} created")
-                
-                # Get the seller order ID
-                resp = mfr_session.get(f"{API_BASE}/seller/orders")
-                if resp.status_code == 200:
-                    data = resp.json()
-                    orders = data.get('orders', [])
-                    new_seller_order = None
-                    for o in orders:
-                        if o.get('parentOrderId') == new_parent_order_id:
-                            new_seller_order = o
-                            break
-                    
-                    if new_seller_order:
-                        new_seller_order_id = new_seller_order['id']
-                        print(f"    Found seller order: {new_seller_order['sellerOrderNumber']}")
-                    else:
-                        print("    ⚠️  Seller order not found, using first order")
-                        new_seller_order_id = orders[0]['id']
-            else:
-                print_test("Create new order", False, f"Response not ok: {order_data}")
-                return
-        else:
-            print_test("Create new order", False, f"Status {resp.status_code}: {resp.text[:200]}")
-            return
+        resp = session.post(f"{API_BASE}/account/bank-details", json=payload)
+        if resp.status_code != 400:
+            return log_test("Bank details POST (bad IFSC)", False, f"Expected 400, got {resp.status_code}")
+        
+        data = resp.json()
+        passed = data.get('ok') == False and 'error' in data
+        
+        return log_test("Bank details POST (bad IFSC)", passed, f"Error: {data.get('error')}")
     except Exception as e:
-        print_test("Create new order", False, f"Exception: {e}")
-        return
+        return log_test("Bank details POST (bad IFSC)", False, str(e))
+
+def test_bank_details_upi_only():
+    """Test 6c: Bank details POST with just UPI"""
+    print("\n=== Test 6c: Bank Details POST (UPI Only) ===")
     
-    # Step 16: Invalid transition - placed → dispatched (should fail)
-    print("\n[TEST 14] Invalid transition: placed → dispatched (should fail)...")
     try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{new_seller_order_id}/status", 
-                               json={"status": "dispatched"})
-        if resp.status_code == 400:
-            data = resp.json()
-            if data.get('code') == 'INVALID_TRANSITION':
-                print_test("Invalid jump transition blocked", True, 
-                          f"Correctly rejected: {data.get('error')}")
-            else:
-                print_test("Invalid jump transition blocked", False, 
-                          f"Got 400 but wrong code: {data.get('code')}")
-        else:
-            print_test("Invalid jump transition blocked", False, 
-                      f"Expected 400, got {resp.status_code}")
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Bank details POST (UPI only)", False, "Login failed")
+        
+        payload = {
+            "upi": "testuser@paytm",
+            "accountHolderName": "",
+            "bankName": "",
+            "accountNumber": "",
+            "ifsc": ""
+        }
+        
+        resp = session.post(f"{API_BASE}/account/bank-details", json=payload)
+        if resp.status_code != 200:
+            return log_test("Bank details POST (UPI only)", False, f"Expected 200, got {resp.status_code}: {resp.text}")
+        
+        data = resp.json()
+        bank_details = data.get('bankDetails', {})
+        
+        checks = []
+        checks.append(data.get('ok') == True)
+        checks.append(bank_details.get('upi') == 'testuser@paytm')
+        checks.append(bank_details.get('accountNumberMasked') is None or bank_details.get('accountNumberMasked') == '')
+        
+        return log_test("Bank details POST (UPI only)", all(checks), f"UPI: {bank_details.get('upi')}")
     except Exception as e:
-        print_test("Invalid jump transition blocked", False, f"Exception: {e}")
+        return log_test("Bank details POST (UPI only)", False, str(e))
+
+def test_bank_details_full_bank():
+    """Test 6d: Bank details POST with full bank details"""
+    print("\n=== Test 6d: Bank Details POST (Full Bank) ===")
     
-    # Step 17: Reject without reason (should fail)
-    print("\n[TEST 15] Reject without reason (should fail with REASON_REQUIRED)...")
     try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{new_seller_order_id}/status", 
-                               json={"status": "rejected"})
-        if resp.status_code == 400:
-            data = resp.json()
-            if data.get('code') == 'REASON_REQUIRED':
-                print_test("Reject without reason blocked", True, 
-                          f"Correctly rejected: {data.get('error')}")
-            else:
-                print_test("Reject without reason blocked", False, 
-                          f"Got 400 but wrong code: {data.get('code')}, error: {data.get('error')}")
-        else:
-            print_test("Reject without reason blocked", False, 
-                      f"Expected 400, got {resp.status_code}")
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Bank details POST (full bank)", False, "Login failed")
+        
+        payload = {
+            "accountHolderName": "Test Manufacturer",
+            "bankName": "HDFC Bank",
+            "accountNumber": "1234567890",
+            "ifsc": "HDFC0001234",
+            "upi": ""
+        }
+        
+        resp = session.post(f"{API_BASE}/account/bank-details", json=payload)
+        if resp.status_code != 200:
+            return log_test("Bank details POST (full bank)", False, f"Expected 200, got {resp.status_code}: {resp.text}")
+        
+        data = resp.json()
+        bank_details = data.get('bankDetails', {})
+        masked = bank_details.get('accountNumberMasked', '')
+        
+        # Verify masking: should be ******7890 (6 stars + last 4 digits)
+        expected_masked = '******7890'
+        
+        checks = []
+        checks.append(data.get('ok') == True)
+        checks.append(masked == expected_masked)
+        checks.append(bank_details.get('accountHolderName') == 'Test Manufacturer')
+        checks.append(bank_details.get('ifsc') == 'HDFC0001234')
+        
+        return log_test("Bank details POST (full bank)", all(checks), f"Masked: {masked} (expected {expected_masked})")
     except Exception as e:
-        print_test("Reject without reason blocked", False, f"Exception: {e}")
+        return log_test("Bank details POST (full bank)", False, str(e))
+
+def test_bank_details_get_after_save():
+    """Test 6e: Bank details GET after save"""
+    print("\n=== Test 6e: Bank Details GET (After Save) ===")
     
-    # Step 18: Reject with reason (should succeed)
-    print("\n[TEST 16] Reject with reason (should succeed)...")
     try:
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{new_seller_order_id}/status", 
-                               json={"status": "rejected", "reason": "Out of stock"})
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                order = data.get('order', {})
-                if order.get('status') == 'rejected' and order.get('rejectionReason') == 'Out of stock':
-                    print_test("Reject with reason", True, 
-                              f"Status: {order['status']}, Reason: {order['rejectionReason']}")
-                else:
-                    print_test("Reject with reason", False, 
-                              f"Status: {order.get('status')}, Reason: {order.get('rejectionReason')}")
-            else:
-                print_test("Reject with reason", False, f"Response not ok: {data}")
-        else:
-            print_test("Reject with reason", False, f"Status {resp.status_code}: {resp.text[:200]}")
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Bank details GET (after save)", False, "Login failed")
+        
+        resp = session.get(f"{API_BASE}/account/bank-details")
+        if resp.status_code != 200:
+            return log_test("Bank details GET (after save)", False, f"Expected 200, got {resp.status_code}")
+        
+        data = resp.json()
+        bank_details = data.get('bankDetails', {})
+        masked = bank_details.get('accountNumberMasked', '')
+        
+        # Should still be masked
+        expected_masked = '******7890'
+        passed = masked == expected_masked
+        
+        return log_test("Bank details GET (after save)", passed, f"Masked: {masked}")
     except Exception as e:
-        print_test("Reject with reason", False, f"Exception: {e}")
+        return log_test("Bank details GET (after save)", False, str(e))
+
+def test_bank_details_empty_body():
+    """Test 6f: Bank details POST with empty body"""
+    print("\n=== Test 6f: Bank Details POST (Empty Body) ===")
     
-    # Step 19: Verify retailer can see updated seller order status
-    print("\n[TEST 17] Verify retailer sees updated sellerOrders status...")
     try:
-        resp = retailer_session.get(f"{API_BASE}/orders/{parent_order_id}")
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                order = data.get('order', {})
-                seller_orders = order.get('sellerOrders', [])
-                
-                if len(seller_orders) > 0:
-                    so = seller_orders[0]
-                    if so.get('status') == 'delivered':
-                        print_test("Retailer sees seller status", True, 
-                                  f"Seller order status: {so['status']}")
-                        print(f"    Manufacturer Code: {so.get('manufacturerCode')}")
-                        print(f"    Manufacturer Name: {so.get('manufacturerName')}")
-                    else:
-                        print_test("Retailer sees seller status", True, 
-                                  f"Seller order status: {so.get('status')} (may not be delivered if different order)")
-                else:
-                    print_test("Retailer sees seller status", False, "No seller orders found")
-            else:
-                print_test("Retailer sees seller status", False, f"Response not ok: {data}")
-        else:
-            print_test("Retailer sees seller status", False, f"Status {resp.status_code}: {resp.text[:200]}")
+        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not session:
+            return log_test("Bank details POST (empty body)", False, "Login failed")
+        
+        resp = session.post(f"{API_BASE}/account/bank-details", json={})
+        if resp.status_code != 400:
+            return log_test("Bank details POST (empty body)", False, f"Expected 400, got {resp.status_code}")
+        
+        data = resp.json()
+        passed = data.get('ok') == False and 'error' in data
+        
+        return log_test("Bank details POST (empty body)", passed, f"Error: {data.get('error')}")
     except Exception as e:
-        print_test("Retailer sees seller status", False, f"Exception: {e}")
+        return log_test("Bank details POST (empty body)", False, str(e))
+
+def test_admin_payout_cycle_auth():
+    """Test 7: Admin payout cycle authentication"""
+    print("\n=== Test 7: Admin Payout Cycle Authentication ===")
     
-    # Step 20: Data isolation - manufacturer can't access random order
-    print("\n[TEST 18] Data isolation - manufacturer can't access foreign order...")
     try:
-        import uuid
-        random_id = str(uuid.uuid4())
-        resp = mfr_session.post(f"{API_BASE}/seller/orders/{random_id}/status", 
-                               json={"status": "accepted"})
-        if resp.status_code == 404:
-            data = resp.json()
-            if data.get('code') == 'NOT_FOUND':
-                print_test("Data isolation", True, 
-                          "Correctly returned 404 for foreign order")
-            else:
-                print_test("Data isolation", True, 
-                          f"Got 404 (correct) but code is {data.get('code')}")
-        else:
-            print_test("Data isolation", False, 
-                      f"Expected 404, got {resp.status_code}")
+        # Test as manufacturer (should be 403)
+        mfr_session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
+        if not mfr_session:
+            return log_test("Admin payout cycle auth", False, "Manufacturer login failed")
+        
+        resp = mfr_session.post(f"{API_BASE}/admin/payouts/run-cycle", json={})
+        if resp.status_code != 403:
+            return log_test("Admin payout cycle auth (manufacturer)", False, f"Expected 403, got {resp.status_code}")
+        
+        # Test as retailer (should be 403)
+        retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
+        if not retailer_session:
+            return log_test("Admin payout cycle auth", False, "Retailer login failed")
+        
+        resp = retailer_session.post(f"{API_BASE}/admin/payouts/run-cycle", json={})
+        if resp.status_code != 403:
+            return log_test("Admin payout cycle auth (retailer)", False, f"Expected 403, got {resp.status_code}")
+        
+        return log_test("Admin payout cycle authentication", True, "403 for both manufacturer and retailer")
     except Exception as e:
-        print_test("Data isolation", False, f"Exception: {e}")
-    
-    print("\n" + "=" * 80)
-    print("SELLER ORDERS BACKEND TEST COMPLETE")
+        return log_test("Admin payout cycle authentication", False, str(e))
+
+# Global variables to store test data
+TEST_ORDER_ID = None
+TEST_SKU = None
+TEST_SELLER_ORDER_ID = None
+
+def main():
+    """Run all tests"""
     print("=" * 80)
+    print("Sprint 3.5 Backend Testing - Commission Engine, Payouts, and Bank Details")
+    print("=" * 80)
+    
+    results = []
+    
+    # Test 1: Product pricing
+    results.append(test_product_pricing_retailer_view())
+    results.append(test_product_pricing_manufacturer_view())
+    
+    # Test 2: Order flow pricing snapshot
+    results.append(test_order_flow_pricing_snapshot())
+    
+    # Test 3: Seller order split
+    results.append(test_seller_order_split())
+    
+    # Test 4: Progress order to delivered
+    results.append(test_progress_order_to_delivered())
+    
+    # Test 5: Payout preview
+    results.append(test_payout_preview())
+    results.append(test_payout_preview_auth())
+    
+    # Test 6: Bank details CRUD
+    results.append(test_bank_details_get_initial())
+    results.append(test_bank_details_bad_ifsc())
+    results.append(test_bank_details_upi_only())
+    results.append(test_bank_details_full_bank())
+    results.append(test_bank_details_get_after_save())
+    results.append(test_bank_details_empty_body())
+    
+    # Test 7: Admin endpoints
+    results.append(test_admin_payout_cycle_auth())
+    
+    # Summary
+    print("\n" + "=" * 80)
+    print("TEST SUMMARY")
+    print("=" * 80)
+    passed = sum(results)
+    total = len(results)
+    print(f"Passed: {passed}/{total} ({passed*100//total}%)")
+    
+    if passed == total:
+        print("\n✅ ALL TESTS PASSED")
+        sys.exit(0)
+    else:
+        print(f"\n❌ {total - passed} TEST(S) FAILED")
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

@@ -165,7 +165,9 @@ export async function GET(request, { params }) {
     if (path === 'products') {
       const { listAllProducts } = await import('@/lib/products/product-service')
       const products = await listAllProducts()
-      return json({ ok: true, products })
+      // Retailer-facing view: `mrp` shown to buyers is the marked-up retail price.
+      const forRetailer = products.map((p) => ({ ...p, mrp: p.retailerPrice }))
+      return json({ ok: true, products: forRetailer })
     }
     if (path === 'products/mine') {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
@@ -184,6 +186,36 @@ export async function GET(request, { params }) {
           'Content-Disposition': 'attachment; filename="procur-products-template.csv"',
         },
       })
+    }
+
+    /* -------------------- Account: bank details -------------------- */
+    if (path === 'account/bank-details') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      const { getBankDetails, maskBank } = await import('@/lib/account/bank-service')
+      const b = await getBankDetails(s.userId)
+      return json({ ok: true, bankDetails: b ? maskBank(b) : null })
+    }
+
+    /* -------------------- Seller Payouts -------------------- */
+    if (path === 'seller/payouts') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can view payouts.' }, 403)
+      }
+      const { previewPayoutForManufacturer, lifetimeStatsForManufacturer, listPayoutsForManufacturer } =
+        await import('@/lib/payouts/payout-service')
+      const [preview, stats, history] = await Promise.all([
+        previewPayoutForManufacturer(s.userId),
+        lifetimeStatsForManufacturer(s.userId),
+        listPayoutsForManufacturer(s.userId),
+      ])
+      const { getBankDetails, maskBank } = await import('@/lib/account/bank-service')
+      const bank = await getBankDetails(s.userId)
+      return json({ ok: true, preview, stats, history, bankDetails: bank ? maskBank(bank) : null })
     }
 
     /* -------------------- R2 upload proxy: GET /api/uploads/{key...} -------------------- */
@@ -526,8 +558,47 @@ export async function POST(request, { params }) {
       return json(result)
     }
 
+    /* -------------------- Account: save bank details -------------------- */
+    if (path === 'account/bank-details') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      const { saveBankDetails, maskBank } = await import('@/lib/account/bank-service')
+      const r = await saveBankDetails(s.userId, body || {})
+      if (!r.ok) return json(r, 400)
+      return json({ ok: true, bankDetails: maskBank(r.bankDetails) })
+    }
+
+    /* -------------------- Admin: run weekly payout cycle -------------------- */
+    if (path === 'admin/payouts/run-cycle') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+      const { runWeeklyPayoutCycle } = await import('@/lib/payouts/payout-service')
+      const r = await runWeeklyPayoutCycle(body || {})
+      return json(r)
+    }
+
+    /* -------------------- Admin: mark payout as paid -------------------- */
+    if (path.startsWith('admin/payouts/') && path.endsWith('/paid')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+      const id = path.slice('admin/payouts/'.length, -('/paid'.length))
+      const { markPayoutPaid } = await import('@/lib/payouts/payout-service')
+      const r = await markPayoutPaid({ id, transactionRef: body?.transactionRef, paidBy: s.userId })
+      return json(r, r.ok ? 200 : 400)
+    }
+
     return json({ ok: true, received: body })
   } catch (e) {
     return json({ ok: false, error: e.message }, 500)
   }
 }
+
+
+// PUT is treated identically to POST — same body-based handlers accept PUT so
+// that idempotent updates (e.g. bank details save) can use the more semantically
+// correct verb from the client.
+export const PUT = POST
+export const PATCH = POST

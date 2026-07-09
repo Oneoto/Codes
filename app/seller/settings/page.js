@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { useAuthUser } from '@/hooks/use-auth-user'
+import BankDetailsPanel from '@/components/settings/BankDetailsPanel'
 
 export default function SellerSettingsPage() {
   const { user, loading, refresh } = useAuthUser()
@@ -40,6 +41,7 @@ export default function SellerSettingsPage() {
       ) : (
         <>
           <ProfilePanel user={user} onSaved={refresh} />
+          <BankDetailsPanel role="seller" title="Payout Details" />
           <PasswordPanel />
           <DangerZone />
         </>
