@@ -14,7 +14,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Users, Search, RefreshCw, Ban, CheckCircle2, Store, ShoppingBag, Shield, Mail, Phone,
   Loader2, Plus, KeyRound, X, Eye, EyeOff, AlertCircle, Package, ClipboardList, ExternalLink,
-  UserPlus, IndianRupee, TrendingUp,
+  UserPlus, IndianRupee, TrendingUp, Trash2, AlertTriangle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -39,6 +39,7 @@ export default function AdminUsers() {
   const [openAdd, setOpenAdd] = useState(false)
   const [openReset, setOpenReset] = useState(null)   // user object
   const [openDetail, setOpenDetail] = useState(null) // user object
+  const [openDelete, setOpenDelete] = useState(null) // user object
 
   async function load() {
     setLoading(true)
@@ -150,6 +151,10 @@ export default function AdminUsers() {
                           u.status === 'suspended' ? <><CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Activate</> :
                                                       <><Ban className="h-3.5 w-3.5 mr-1" /> Suspend</>}
                       </Button>
+                      <Button variant="outline" size="sm" onClick={() => setOpenDelete(u)}
+                        className="rounded-lg h-8 text-xs text-red-700 border-red-200 hover:bg-red-50" title="Delete user">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
                     </div>
                   )}
                 </td>
@@ -166,6 +171,14 @@ export default function AdminUsers() {
         onCreated={(u) => { setFlash({ type: 'success', msg: `${u.email} created. They will complete their profile after first login.` }); setOpenAdd(false); load() }} />
       <ResetPasswordModal user={openReset} onClose={() => setOpenReset(null)}
         onDone={() => { setFlash({ type: 'success', msg: 'Password reset successfully.' }); setOpenReset(null) }} />
+      <DeleteUserModal user={openDelete} onClose={() => setOpenDelete(null)}
+        onDone={(summary) => {
+          const parts = [`${openDelete?.name || openDelete?.email} deleted.`]
+          if (summary?.productsUnpublished) parts.push(`${summary.productsUnpublished} product(s) unpublished.`)
+          if (summary?.ordersKept) parts.push(`${summary.ordersKept} order record(s) retained for audit.`)
+          setFlash({ type: 'success', msg: parts.join(' ') })
+          setOpenDelete(null); load()
+        }} />
       <UserDetailDrawer user={openDetail} onClose={() => setOpenDetail(null)} />
     </div>
   )
@@ -334,6 +347,78 @@ function ResetPasswordModal({ user, onClose, onDone }) {
           <Button type="button" variant="outline" onClick={onClose} className="rounded-xl">Cancel</Button>
           <Button type="submit" disabled={saving} className="rounded-xl bg-amber-600 hover:bg-amber-700">
             {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <KeyRound className="h-4 w-4 mr-2" />} Reset Password
+          </Button>
+        </div>
+      </form>
+    </ModalShell>
+  )
+}
+
+/* ---------------- Delete User Modal (type-to-confirm) ---------------- */
+
+function DeleteUserModal({ user, onClose, onDone }) {
+  const [confirmText, setConfirmText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { if (user) { setConfirmText(''); setError('') } }, [user])
+  if (!user) return null
+
+  const expected = 'DELETE'
+  const canDelete = confirmText.trim().toUpperCase() === expected
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!canDelete) return
+    setSaving(true); setError('')
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}`, { method: 'DELETE', credentials: 'include' })
+      const d = await res.json()
+      if (!d.ok) { setError(d.error || 'Failed'); return }
+      onDone?.(d.summary)
+    } finally { setSaving(false) }
+  }
+
+  return (
+    <ModalShell open={!!user} onClose={onClose} title="Delete User"
+      subtitle={<>Permanently delete <span className="font-semibold text-slate-900">{user.name || user.email}</span>?</>}>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs px-3 py-2.5 flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-semibold">This action is irreversible.</div>
+            <ul className="mt-1 list-disc list-inside space-y-0.5">
+              {user.role === 'manufacturer' ? (
+                <>
+                  <li>All their listed products will be <strong>unpublished</strong> immediately.</li>
+                  <li>Historical sub-orders remain in the system for audit and payout records.</li>
+                </>
+              ) : (
+                <>
+                  <li>Their past orders will be retained for invoice &amp; audit trail.</li>
+                  <li>They will no longer be able to sign in.</li>
+                </>
+              )}
+              <li>The email address will be freed so it can be re-added later.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">
+            Type <span className="font-mono text-red-700 bg-red-50 px-1 rounded">DELETE</span> to confirm
+          </label>
+          <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)}
+            placeholder="DELETE" autoFocus autoComplete="off"
+            className="mt-1 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm font-mono focus:outline-none focus:border-red-500 focus:ring-4 focus:ring-red-100" />
+        </div>
+
+        {error && <div className="inline-flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 text-red-800 px-3 py-2 text-xs"><AlertCircle className="h-4 w-4 shrink-0 mt-0.5" /> {error}</div>}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClose} className="rounded-xl">Cancel</Button>
+          <Button type="submit" disabled={!canDelete || saving}
+            className={cn('rounded-xl', canDelete ? 'bg-red-600 hover:bg-red-700' : 'bg-slate-300 cursor-not-allowed')}>
+            {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />} Delete User
           </Button>
         </div>
       </form>

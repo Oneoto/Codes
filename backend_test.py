@@ -1,611 +1,509 @@
 #!/usr/bin/env python3
 """
-Backend Test Suite for Sprint 3.5 - Commission Engine, Payouts, and Bank Details
-Tests the pricing model, weekly payout preview, and bank details CRUD.
+Backend API Testing Script for Procur B2B Platform
+Focused re-test: Delete User admin endpoint
 """
-import os
-import sys
+
 import requests
+import json
+import random
+import string
 from datetime import datetime
 
 # Base URL from environment
-BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
-API_BASE = f"{BASE_URL}/api"
+BASE_URL = "https://vendor-marketplace-221.preview.emergentagent.com/api"
 
-# Test users
-RETAILER_EMAIL = "demo@procur.in"
-RETAILER_PASSWORD = "Demo@2026"
-MANUFACTURER_EMAIL = "seller@procur.in"
-MANUFACTURER_PASSWORD = "Seller@2026"
+# Test credentials
+ADMIN_CREDS = {"username": "stupidsid", "password": "NYE@2022"}
+RETAILER_CREDS = {"email": "demo@procur.in", "password": "Demo@2026"}
+MANUFACTURER_CREDS = {"email": "seller@procur.in", "password": "Seller@2026"}
 
-# Commission constants (from /app/lib/pricing/commission.js)
-RETAILER_MARKUP_PCT = 20
-PLATFORM_COMMISSION_PCT = 10
-PAYOUT_WEEKDAY = 5  # Friday
+def random_string(length=8):
+    """Generate random string for unique test data"""
+    return ''.join(random.choices(string.ascii_lowercase + string.digits, k=length))
 
-def log_test(name, passed, details=""):
-    """Log test result"""
+def print_test(name, passed, details=""):
+    """Print test result"""
     status = "✅ PASS" if passed else "❌ FAIL"
     print(f"{status}: {name}")
     if details:
         print(f"   {details}")
-    return passed
+    print()
 
-def login(email, password):
-    """Login and return session"""
-    session = requests.Session()
-    resp = session.post(f"{API_BASE}/auth/login", json={"email": email, "password": password})
-    if resp.status_code == 200:
-        return session
-    else:
-        print(f"❌ Login failed for {email}: {resp.status_code} {resp.text}")
-        return None
+def test_delete_user_endpoint():
+    """
+    Focused re-test of the Delete User admin endpoint.
+    Covers all 10 scenarios from the review request.
+    """
+    print("=" * 80)
+    print("DELETE USER ADMIN ENDPOINT - FOCUSED RE-TEST")
+    print("=" * 80)
+    print()
 
-def test_product_pricing_retailer_view():
-    """Test 1: Product pricing - retailer-facing view"""
-    print("\n=== Test 1: Product Pricing (Retailer View) ===")
-    
+    # Create sessions
+    admin_session = requests.Session()
+    retailer_session = requests.Session()
+    manufacturer_session = requests.Session()
+    unauth_session = requests.Session()
+
+    test_results = []
+
+    # ========== SETUP: Admin Login ==========
+    print("SETUP: Admin Login")
     try:
-        resp = requests.get(f"{API_BASE}/products")
-        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
-        
-        data = resp.json()
-        assert data.get('ok') == True, "Response should have ok: true"
-        products = data.get('products', [])
-        
-        if len(products) == 0:
-            return log_test("Product pricing (retailer view)", False, "No products found in database")
-        
-        # Pick a product with basePrice >= 100 for clear testing
-        product = None
-        for p in products:
-            if p.get('basePrice', 0) >= 100:
-                product = p
-                break
-        
-        if not product:
-            product = products[0]  # Use first product if none >= 100
-        
-        base = product.get('basePrice', 0)
-        mrp = product.get('mrp', 0)
-        retailer_price = product.get('retailerPrice', 0)
-        payout_price = product.get('payoutPrice', 0)
-        commission = product.get('commission', 0)
-        markup_pct = product.get('markupPct', 0)
-        commission_pct = product.get('commissionPct', 0)
-        
-        # Verify calculations
-        expected_retailer = round(base * 1.20)
-        expected_payout = round(base * 0.90)
-        expected_commission = round(base * 0.10)
-        
-        checks = []
-        checks.append(mrp == retailer_price)
-        checks.append(retailer_price == expected_retailer)
-        checks.append(payout_price == expected_payout)
-        checks.append(commission == expected_commission)
-        checks.append(markup_pct == RETAILER_MARKUP_PCT)
-        checks.append(commission_pct == PLATFORM_COMMISSION_PCT)
-        
-        details = f"Product: {product.get('name', 'N/A')}, Base: ₹{base}, Retail: ₹{retailer_price} (expected {expected_retailer}), Payout: ₹{payout_price} (expected {expected_payout}), Commission: ₹{commission} (expected {expected_commission})"
-        
-        return log_test("Product pricing (retailer view)", all(checks), details)
-    except Exception as e:
-        return log_test("Product pricing (retailer view)", False, str(e))
-
-def test_product_pricing_manufacturer_view():
-    """Test 1b: Product pricing - manufacturer's own catalogue"""
-    print("\n=== Test 1b: Product Pricing (Manufacturer View) ===")
-    
-    try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Product pricing (manufacturer view)", False, "Login failed")
-        
-        resp = session.get(f"{API_BASE}/products/mine")
-        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
-        
-        data = resp.json()
-        products = data.get('products', [])
-        
-        if len(products) == 0:
-            return log_test("Product pricing (manufacturer view)", False, "No products found")
-        
-        product = products[0]
-        base = product.get('basePrice', 0)
-        mrp = product.get('mrp', 0)
-        
-        # For manufacturer view, mrp should equal basePrice (not marked up)
-        passed = mrp == base
-        details = f"Product: {product.get('name', 'N/A')}, Base: ₹{base}, MRP: ₹{mrp} (should equal base)"
-        
-        return log_test("Product pricing (manufacturer view)", passed, details)
-    except Exception as e:
-        return log_test("Product pricing (manufacturer view)", False, str(e))
-
-def test_order_flow_pricing_snapshot():
-    """Test 2: Order flow pricing snapshot"""
-    print("\n=== Test 2: Order Flow Pricing Snapshot ===")
-    
-    try:
-        # Step 1: Manufacturer creates a product with precise mrp: 200
-        mfr_session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not mfr_session:
-            return log_test("Order flow pricing snapshot", False, "Manufacturer login failed")
-        
-        product_payload = {
-            "name": "PriceTest Runner",
-            "sku": f"PRICETEST-{datetime.now().strftime('%H%M%S')}",
-            "category": "Sports Shoes",
-            "mrp": 200,
-            "material": "Mesh",
-            "colors": "White,Black",
-            "sizes": "7,8,9",
-            "dispatch": "3 days",
-            "description": "Test product for pricing snapshot"
-        }
-        
-        resp = mfr_session.post(f"{API_BASE}/products", json=product_payload)
-        if resp.status_code != 201:
-            return log_test("Order flow pricing snapshot", False, f"Product creation failed: {resp.status_code} {resp.text}")
-        
-        product_data = resp.json()
-        sku = product_data.get('product', {}).get('sku')
-        
-        # Step 2: Retailer places an order
-        retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
-        if not retailer_session:
-            return log_test("Order flow pricing snapshot", False, "Retailer login failed")
-        
-        order_payload = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test St",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": sku,
-                "name": "PriceTest Runner",
-                "mrp": 240,  # Retailer sees marked-up price
-                "quantity": 5,  # Minimum order quantity is 5
-                "image": None
-            }]
-        }
-        
-        resp = retailer_session.post(f"{API_BASE}/orders", json=order_payload)
-        if resp.status_code != 201:
-            return log_test("Order flow pricing snapshot", False, f"Order creation failed: {resp.status_code} {resp.text}")
-        
-        order_data = resp.json()
-        order = order_data.get('order', {})
-        item = order.get('items', [{}])[0]
-        
-        # Step 3: Verify pricing snapshot
-        checks = []
-        checks.append(item.get('basePrice') == 200)
-        checks.append(item.get('retailerPrice') == 240)
-        checks.append(item.get('payoutPrice') == 180)
-        checks.append(item.get('commission') == 20)
-        checks.append(item.get('mrp') == 240)
-        checks.append(item.get('markupPct') == 20)
-        checks.append(item.get('commissionPct') == 10)
-        
-        details = f"Order: {order.get('orderNumber')}, Item: base={item.get('basePrice')}, retail={item.get('retailerPrice')}, payout={item.get('payoutPrice')}, commission={item.get('commission')}"
-        
-        # Store order ID for next test
-        global TEST_ORDER_ID, TEST_SKU
-        TEST_ORDER_ID = order.get('id')
-        TEST_SKU = sku
-        
-        return log_test("Order flow pricing snapshot", all(checks), details)
-    except Exception as e:
-        return log_test("Order flow pricing snapshot", False, str(e))
-
-def test_seller_order_split():
-    """Test 3: Seller order split correctness"""
-    print("\n=== Test 3: Seller Order Split Correctness ===")
-    
-    try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Seller order split", False, "Login failed")
-        
-        resp = session.get(f"{API_BASE}/seller/orders")
-        if resp.status_code != 200:
-            return log_test("Seller order split", False, f"Failed to list orders: {resp.status_code}")
-        
-        data = resp.json()
-        orders = data.get('orders', [])
-        
-        # Find the order we just created
-        seller_order = None
-        for o in orders:
-            if o.get('status') == 'placed':
-                seller_order = o
-                break
-        
-        if not seller_order:
-            return log_test("Seller order split", False, "No placed seller order found")
-        
-        # Verify calculations (5 units × pricing)
-        checks = []
-        checks.append(seller_order.get('subtotal') == 180 * 5)  # payout total
-        checks.append(seller_order.get('retailerSubtotal') == 240 * 5)
-        checks.append(seller_order.get('commissionTotal') == 20 * 5)
-        checks.append(seller_order.get('itemCount') == 5)
-        checks.append(seller_order.get('commissionPct') == 10)
-        checks.append(seller_order.get('markupPct') == 20)
-        checks.append(seller_order.get('payoutStatus') == 'pending')
-        checks.append(seller_order.get('status') == 'placed')
-        
-        details = f"Order: {seller_order.get('sellerOrderNumber')}, Subtotal: ₹{seller_order.get('subtotal')} (expected 900), Retailer: ₹{seller_order.get('retailerSubtotal')} (expected 1200), Commission: ₹{seller_order.get('commissionTotal')} (expected 100)"
-        
-        # Store seller order ID for next test
-        global TEST_SELLER_ORDER_ID
-        TEST_SELLER_ORDER_ID = seller_order.get('id')
-        
-        return log_test("Seller order split", all(checks), details)
-    except Exception as e:
-        return log_test("Seller order split", False, str(e))
-
-def test_progress_order_to_delivered():
-    """Test 4: Progress order to delivered"""
-    print("\n=== Test 4: Progress Order to Delivered ===")
-    
-    try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Progress order to delivered", False, "Login failed")
-        
-        if not TEST_SELLER_ORDER_ID:
-            return log_test("Progress order to delivered", False, "No seller order ID from previous test")
-        
-        statuses = ['accepted', 'ready_for_dispatch', 'dispatched', 'delivered']
-        
-        for status in statuses:
-            resp = session.post(
-                f"{API_BASE}/seller/orders/{TEST_SELLER_ORDER_ID}/status",
-                json={"status": status}
-            )
-            
-            if resp.status_code != 200:
-                return log_test("Progress order to delivered", False, f"Failed at status {status}: {resp.status_code} {resp.text}")
-            
-            data = resp.json()
-            if not data.get('ok') or data.get('order', {}).get('status') != status:
-                return log_test("Progress order to delivered", False, f"Status not updated to {status}")
-        
-        return log_test("Progress order to delivered", True, "All transitions successful: placed → accepted → ready_for_dispatch → dispatched → delivered")
-    except Exception as e:
-        return log_test("Progress order to delivered", False, str(e))
-
-def test_payout_preview():
-    """Test 5: Payout preview"""
-    print("\n=== Test 5: Payout Preview ===")
-    
-    try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Payout preview", False, "Login failed")
-        
-        resp = session.get(f"{API_BASE}/seller/payouts")
-        if resp.status_code != 200:
-            return log_test("Payout preview", False, f"Failed to get payouts: {resp.status_code}")
-        
-        data = resp.json()
-        preview = data.get('preview', {})
-        stats = data.get('stats', {})
-        
-        # Verify payout date is Friday
-        payout_date = preview.get('payoutDate')
-        if payout_date:
-            date_obj = datetime.fromisoformat(payout_date)
-            is_friday = date_obj.weekday() == 4  # Monday=0, Friday=4
+        r = admin_session.post(f"{BASE_URL}/admin/auth/login", json=ADMIN_CREDS)
+        if r.status_code == 200 and r.json().get("ok"):
+            print_test("Admin login", True, f"Logged in as {r.json()['user']['username']}")
+            test_results.append(("Admin login", True))
         else:
-            is_friday = False
-        
-        checks = []
-        checks.append(preview.get('commissionPct') == 10)
-        checks.append(preview.get('markupPct') == 20)
-        checks.append(is_friday)
-        checks.append('cycleStart' in preview)
-        checks.append('cycleEnd' in preview)
-        checks.append('eligibleOrders' in preview)
-        checks.append('totals' in preview)
-        checks.append(stats.get('lifetime', 0) >= 900)
-        checks.append(stats.get('deliveredOrders', 0) >= 1)
-        
-        eligible_orders = preview.get('eligibleOrders', [])
-        totals = preview.get('totals', {})
-        
-        # Check if our delivered order is in eligible orders
-        has_our_order = any(o.get('id') == TEST_SELLER_ORDER_ID for o in eligible_orders)
-        
-        details = f"Payout date: {payout_date} (Friday: {is_friday}), Eligible orders: {len(eligible_orders)}, Net payout: ₹{totals.get('netPayout', 0)}, Commission: ₹{totals.get('commission', 0)}, Lifetime: ₹{stats.get('lifetime', 0)}"
-        
-        # Note: The order might not be in eligible orders if it's outside the current cycle window
-        # This is expected behavior, not a bug
-        
-        return log_test("Payout preview", all(checks), details)
+            print_test("Admin login", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
+            test_results.append(("Admin login", False))
+            return test_results
     except Exception as e:
-        return log_test("Payout preview", False, str(e))
+        print_test("Admin login", False, f"Exception: {str(e)}")
+        test_results.append(("Admin login", False))
+        return test_results
 
-def test_payout_preview_auth():
-    """Test 5b: Payout preview authentication"""
-    print("\n=== Test 5b: Payout Preview Authentication ===")
+    # ========== SCENARIO 1: Create throwaway manufacturer and delete ==========
+    print("SCENARIO 1: Create throwaway manufacturer and delete")
+    rand_id = random_string(6)
+    mfr_email = f"del-mfr-{rand_id}@test.com"
+    mfr_data = {
+        "email": mfr_email,
+        "password": "Test@2026",
+        "role": "manufacturer",
+        "name": "Del Test Mfr"
+    }
     
     try:
-        # Test unauthenticated
-        resp = requests.get(f"{API_BASE}/seller/payouts")
-        if resp.status_code != 401:
-            return log_test("Payout preview auth (401)", False, f"Expected 401, got {resp.status_code}")
-        
-        # Test as retailer (should be 403)
-        retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
-        if not retailer_session:
-            return log_test("Payout preview auth (403)", False, "Retailer login failed")
-        
-        resp = retailer_session.get(f"{API_BASE}/seller/payouts")
-        if resp.status_code != 403:
-            return log_test("Payout preview auth (403)", False, f"Expected 403, got {resp.status_code}")
-        
-        return log_test("Payout preview authentication", True, "401 for unauthenticated, 403 for retailer")
+        # Create manufacturer
+        r = admin_session.post(f"{BASE_URL}/admin/users", json=mfr_data)
+        if r.status_code == 201 and r.json().get("ok"):
+            mfr_id = r.json()["user"]["id"]
+            print_test("Create throwaway manufacturer", True, f"Created user {mfr_id} with email {mfr_email}")
+            test_results.append(("Create throwaway manufacturer", True))
+        else:
+            print_test("Create throwaway manufacturer", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
+            test_results.append(("Create throwaway manufacturer", False))
+            return test_results
     except Exception as e:
-        return log_test("Payout preview authentication", False, str(e))
+        print_test("Create throwaway manufacturer", False, f"Exception: {str(e)}")
+        test_results.append(("Create throwaway manufacturer", False))
+        return test_results
 
-def test_bank_details_get_initial():
-    """Test 6a: Bank details GET (initial null)"""
-    print("\n=== Test 6a: Bank Details GET (Initial) ===")
+    # ========== SCENARIO 2: Delete the manufacturer ==========
+    print("SCENARIO 2: Delete the manufacturer just created")
+    try:
+        r = admin_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
+        data = r.json()
+        
+        if r.status_code == 200 and data.get("ok"):
+            summary = data.get("summary", {})
+            expected_role = summary.get("role") == "manufacturer"
+            has_products_field = "productsUnpublished" in summary
+            has_orders_field = "ordersKept" in summary
+            
+            if expected_role and has_products_field and has_orders_field:
+                print_test("Delete manufacturer", True, 
+                          f"Status: 200, Summary: role={summary.get('role')}, productsUnpublished={summary.get('productsUnpublished')}, ordersKept={summary.get('ordersKept')}")
+                test_results.append(("Delete manufacturer", True))
+            else:
+                print_test("Delete manufacturer", False, 
+                          f"Missing expected fields. Summary: {summary}")
+                test_results.append(("Delete manufacturer", False))
+        else:
+            print_test("Delete manufacturer", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
+            test_results.append(("Delete manufacturer", False))
+    except Exception as e:
+        print_test("Delete manufacturer", False, f"Exception: {str(e)}")
+        test_results.append(("Delete manufacturer", False))
+
+    # ========== SCENARIO 2b: Verify deleted user NOT in list ==========
+    print("SCENARIO 2b: Verify deleted user NOT in users list")
+    try:
+        r = admin_session.get(f"{BASE_URL}/admin/users")
+        data = r.json()
+        
+        if r.status_code == 200 and data.get("ok"):
+            users = data.get("users", [])
+            deleted_user_in_list = any(u.get("id") == mfr_id for u in users)
+            
+            if not deleted_user_in_list:
+                print_test("Deleted user NOT in list", True, f"User {mfr_id} correctly absent from users list")
+                test_results.append(("Deleted user NOT in list", True))
+            else:
+                print_test("Deleted user NOT in list", False, f"User {mfr_id} still appears in users list")
+                test_results.append(("Deleted user NOT in list", False))
+        else:
+            print_test("Deleted user NOT in list", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
+            test_results.append(("Deleted user NOT in list", False))
+    except Exception as e:
+        print_test("Deleted user NOT in list", False, f"Exception: {str(e)}")
+        test_results.append(("Deleted user NOT in list", False))
+
+    # ========== SCENARIO 2c: Verify GET detail returns 404 ==========
+    print("SCENARIO 2c: Verify GET /admin/users/{id}/detail returns 404")
+    try:
+        r = admin_session.get(f"{BASE_URL}/admin/users/{mfr_id}/detail")
+        data = r.json()
+        
+        if r.status_code == 404 and not data.get("ok"):
+            error_msg = data.get("error", "")
+            if "not found" in error_msg.lower():
+                print_test("Deleted user detail 404", True, f"Status: 404, Error: {error_msg}")
+                test_results.append(("Deleted user detail 404", True))
+            else:
+                print_test("Deleted user detail 404", False, f"Got 404 but wrong error: {error_msg}")
+                test_results.append(("Deleted user detail 404", False))
+        else:
+            print_test("Deleted user detail 404", False, f"Status: {r.status_code}, Expected 404")
+            test_results.append(("Deleted user detail 404", False))
+    except Exception as e:
+        print_test("Deleted user detail 404", False, f"Exception: {str(e)}")
+        test_results.append(("Deleted user detail 404", False))
+
+    # ========== SCENARIO 3: Login attempt for deleted user must fail ==========
+    print("SCENARIO 3: Login attempt for deleted user must fail")
+    try:
+        deleted_session = requests.Session()
+        r = deleted_session.post(f"{BASE_URL}/auth/login", json={"email": mfr_email, "password": "Test@2026"})
+        data = r.json()
+        
+        if r.status_code == 401 and not data.get("ok"):
+            print_test("Deleted user login fails", True, f"Status: 401, Login correctly rejected")
+            test_results.append(("Deleted user login fails", True))
+        else:
+            print_test("Deleted user login fails", False, f"Status: {r.status_code}, Expected 401. Body: {r.text[:200]}")
+            test_results.append(("Deleted user login fails", False))
+    except Exception as e:
+        print_test("Deleted user login fails", False, f"Exception: {str(e)}")
+        test_results.append(("Deleted user login fails", False))
+
+    # ========== SCENARIO 4: Email can be reused after deletion ==========
+    print("SCENARIO 4: Email can be reused after deletion")
+    try:
+        # Try to create a new user with the same email
+        reuse_data = {
+            "email": mfr_email,
+            "password": "NewPass@2026",
+            "role": "manufacturer",
+            "name": "Reused Email Mfr"
+        }
+        r = admin_session.post(f"{BASE_URL}/admin/users", json=reuse_data)
+        data = r.json()
+        
+        if r.status_code == 201 and data.get("ok"):
+            new_user_id = data["user"]["id"]
+            print_test("Email reuse after deletion", True, f"Status: 201, Created new user {new_user_id} with same email")
+            test_results.append(("Email reuse after deletion", True))
+            
+            # Clean up the reused user
+            admin_session.delete(f"{BASE_URL}/admin/users/{new_user_id}")
+        else:
+            print_test("Email reuse after deletion", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
+            test_results.append(("Email reuse after deletion", False))
+    except Exception as e:
+        print_test("Email reuse after deletion", False, f"Exception: {str(e)}")
+        test_results.append(("Email reuse after deletion", False))
+
+    # ========== SCENARIO 5: Create throwaway retailer and delete ==========
+    print("SCENARIO 5: Create throwaway retailer and delete")
+    rand_id2 = random_string(6)
+    retailer_email = f"del-ret-{rand_id2}@test.com"
+    retailer_data = {
+        "email": retailer_email,
+        "password": "Test@2026",
+        "role": "retailer",
+        "name": "Del Test Retailer"
+    }
     
     try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Bank details GET (initial)", False, "Login failed")
-        
-        resp = session.get(f"{API_BASE}/account/bank-details")
-        if resp.status_code != 200:
-            return log_test("Bank details GET (initial)", False, f"Expected 200, got {resp.status_code}")
-        
-        data = resp.json()
-        # Bank details might exist from previous tests, so we just verify the response structure
-        passed = data.get('ok') == True and 'bankDetails' in data
-        
-        return log_test("Bank details GET (initial)", passed, f"Response: {data}")
+        # Create retailer
+        r = admin_session.post(f"{BASE_URL}/admin/users", json=retailer_data)
+        if r.status_code == 201 and r.json().get("ok"):
+            retailer_id = r.json()["user"]["id"]
+            print(f"   Created retailer {retailer_id} with email {retailer_email}")
+            
+            # Delete retailer
+            r = admin_session.delete(f"{BASE_URL}/admin/users/{retailer_id}")
+            data = r.json()
+            
+            if r.status_code == 200 and data.get("ok"):
+                summary = data.get("summary", {})
+                expected_role = summary.get("role") == "retailer"
+                has_orders_field = "ordersKept" in summary
+                
+                if expected_role and has_orders_field:
+                    print_test("Delete retailer", True, 
+                              f"Status: 200, Summary: role={summary.get('role')}, ordersKept={summary.get('ordersKept')}")
+                    test_results.append(("Delete retailer", True))
+                else:
+                    print_test("Delete retailer", False, f"Missing expected fields. Summary: {summary}")
+                    test_results.append(("Delete retailer", False))
+            else:
+                print_test("Delete retailer", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
+                test_results.append(("Delete retailer", False))
+        else:
+            print_test("Delete retailer", False, f"Failed to create retailer. Status: {r.status_code}")
+            test_results.append(("Delete retailer", False))
     except Exception as e:
-        return log_test("Bank details GET (initial)", False, str(e))
+        print_test("Delete retailer", False, f"Exception: {str(e)}")
+        test_results.append(("Delete retailer", False))
 
-def test_bank_details_bad_ifsc():
-    """Test 6b: Bank details POST with bad IFSC"""
-    print("\n=== Test 6b: Bank Details POST (Bad IFSC) ===")
-    
+    # ========== SCENARIO 6: Cannot delete admin ==========
+    print("SCENARIO 6: Cannot delete admin user")
     try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Bank details POST (bad IFSC)", False, "Login failed")
+        # Find admin user ID
+        r = admin_session.get(f"{BASE_URL}/admin/users?q=stupidsid")
+        data = r.json()
         
-        payload = {
-            "accountHolderName": "Test User",
-            "bankName": "Test Bank",
-            "accountNumber": "123456",
-            "ifsc": "BAD",
-            "upi": ""
+        if r.status_code == 200 and data.get("ok"):
+            users = data.get("users", [])
+            admin_user = next((u for u in users if u.get("username") == "stupidsid"), None)
+            
+            if admin_user:
+                admin_id = admin_user["id"]
+                print(f"   Found admin user ID: {admin_id}")
+                
+                # Try to delete admin
+                r = admin_session.delete(f"{BASE_URL}/admin/users/{admin_id}")
+                data = r.json()
+                
+                if r.status_code == 400 and not data.get("ok"):
+                    error_msg = data.get("error", "")
+                    if "admin" in error_msg.lower():
+                        print_test("Cannot delete admin", True, f"Status: 400, Error: {error_msg}")
+                        test_results.append(("Cannot delete admin", True))
+                    else:
+                        print_test("Cannot delete admin", False, f"Got 400 but wrong error: {error_msg}")
+                        test_results.append(("Cannot delete admin", False))
+                else:
+                    print_test("Cannot delete admin", False, f"Status: {r.status_code}, Expected 400")
+                    test_results.append(("Cannot delete admin", False))
+            else:
+                print_test("Cannot delete admin", False, "Admin user not found in list")
+                test_results.append(("Cannot delete admin", False))
+        else:
+            print_test("Cannot delete admin", False, f"Failed to get users list. Status: {r.status_code}")
+            test_results.append(("Cannot delete admin", False))
+    except Exception as e:
+        print_test("Cannot delete admin", False, f"Exception: {str(e)}")
+        test_results.append(("Cannot delete admin", False))
+
+    # ========== SCENARIO 7: Cannot delete non-existent user ==========
+    print("SCENARIO 7: Cannot delete non-existent user")
+    try:
+        fake_id = "00000000-0000-0000-0000-000000000000"
+        r = admin_session.delete(f"{BASE_URL}/admin/users/{fake_id}")
+        data = r.json()
+        
+        if r.status_code == 400 and not data.get("ok"):
+            error_msg = data.get("error", "")
+            if "not found" in error_msg.lower():
+                print_test("Cannot delete non-existent user", True, f"Status: 400, Error: {error_msg}")
+                test_results.append(("Cannot delete non-existent user", True))
+            else:
+                print_test("Cannot delete non-existent user", False, f"Got 400 but wrong error: {error_msg}")
+                test_results.append(("Cannot delete non-existent user", False))
+        else:
+            print_test("Cannot delete non-existent user", False, f"Status: {r.status_code}, Expected 400")
+            test_results.append(("Cannot delete non-existent user", False))
+    except Exception as e:
+        print_test("Cannot delete non-existent user", False, f"Exception: {str(e)}")
+        test_results.append(("Cannot delete non-existent user", False))
+
+    # ========== SCENARIO 8: Auth boundaries ==========
+    print("SCENARIO 8: Auth boundaries")
+    
+    # 8a: Unauthenticated
+    try:
+        r = unauth_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
+        if r.status_code == 403:
+            print_test("Delete user - unauthenticated", True, f"Status: 403 (correctly blocked)")
+            test_results.append(("Delete user - unauthenticated", True))
+        else:
+            print_test("Delete user - unauthenticated", False, f"Status: {r.status_code}, Expected 403")
+            test_results.append(("Delete user - unauthenticated", False))
+    except Exception as e:
+        print_test("Delete user - unauthenticated", False, f"Exception: {str(e)}")
+        test_results.append(("Delete user - unauthenticated", False))
+
+    # 8b: As retailer
+    try:
+        r = retailer_session.post(f"{BASE_URL}/auth/login", json=RETAILER_CREDS)
+        if r.status_code == 200:
+            r = retailer_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
+            if r.status_code == 403:
+                print_test("Delete user - as retailer", True, f"Status: 403 (correctly blocked)")
+                test_results.append(("Delete user - as retailer", True))
+            else:
+                print_test("Delete user - as retailer", False, f"Status: {r.status_code}, Expected 403")
+                test_results.append(("Delete user - as retailer", False))
+        else:
+            print_test("Delete user - as retailer", False, "Failed to login as retailer")
+            test_results.append(("Delete user - as retailer", False))
+    except Exception as e:
+        print_test("Delete user - as retailer", False, f"Exception: {str(e)}")
+        test_results.append(("Delete user - as retailer", False))
+
+    # 8c: As manufacturer
+    try:
+        r = manufacturer_session.post(f"{BASE_URL}/auth/login", json=MANUFACTURER_CREDS)
+        if r.status_code == 200:
+            r = manufacturer_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
+            if r.status_code == 403:
+                print_test("Delete user - as manufacturer", True, f"Status: 403 (correctly blocked)")
+                test_results.append(("Delete user - as manufacturer", True))
+            else:
+                print_test("Delete user - as manufacturer", False, f"Status: {r.status_code}, Expected 403")
+                test_results.append(("Delete user - as manufacturer", False))
+        else:
+            print_test("Delete user - as manufacturer", False, "Failed to login as manufacturer")
+            test_results.append(("Delete user - as manufacturer", False))
+    except Exception as e:
+        print_test("Delete user - as manufacturer", False, f"Exception: {str(e)}")
+        test_results.append(("Delete user - as manufacturer", False))
+
+    # ========== SCENARIO 9: Product cascade unpublish (bonus) ==========
+    print("SCENARIO 9: Product cascade unpublish (bonus)")
+    try:
+        # Create a new manufacturer
+        rand_id3 = random_string(6)
+        mfr_with_products_email = f"mfr-products-{rand_id3}@test.com"
+        mfr_with_products_data = {
+            "email": mfr_with_products_email,
+            "password": "Test@2026",
+            "role": "manufacturer",
+            "name": "Mfr With Products"
         }
         
-        resp = session.post(f"{API_BASE}/account/bank-details", json=payload)
-        if resp.status_code != 400:
-            return log_test("Bank details POST (bad IFSC)", False, f"Expected 400, got {resp.status_code}")
-        
-        data = resp.json()
-        passed = data.get('ok') == False and 'error' in data
-        
-        return log_test("Bank details POST (bad IFSC)", passed, f"Error: {data.get('error')}")
+        r = admin_session.post(f"{BASE_URL}/admin/users", json=mfr_with_products_data)
+        if r.status_code == 201 and r.json().get("ok"):
+            mfr_with_products_id = r.json()["user"]["id"]
+            print(f"   Created manufacturer {mfr_with_products_id}")
+            
+            # Login as this manufacturer
+            mfr_products_session = requests.Session()
+            r = mfr_products_session.post(f"{BASE_URL}/auth/login", 
+                                         json={"email": mfr_with_products_email, "password": "Test@2026"})
+            
+            if r.status_code == 200:
+                # Create products via bulk upload
+                products_data = {
+                    "rows": [
+                        {
+                            "name": f"Test Product 1 {rand_id3}",
+                            "sku": f"TST-{rand_id3}-001",
+                            "category": "Sports Shoes",
+                            "gender": "Men",
+                            "mrp": 500,
+                            "material": "Mesh",
+                            "colors": "White,Black",
+                            "sizes": "7,8,9",
+                            "dispatch": "3 days",
+                            "description": "Test product for deletion"
+                        },
+                        {
+                            "name": f"Test Product 2 {rand_id3}",
+                            "sku": f"TST-{rand_id3}-002",
+                            "category": "Casual Shoes",
+                            "gender": "Women",
+                            "mrp": 600,
+                            "material": "Leather",
+                            "colors": "Brown",
+                            "sizes": "6,7,8",
+                            "dispatch": "5 days",
+                            "description": "Another test product"
+                        }
+                    ]
+                }
+                
+                r = mfr_products_session.post(f"{BASE_URL}/products/bulk", json=products_data)
+                if r.status_code == 201:
+                    created_count = r.json().get("created", 0)
+                    print(f"   Created {created_count} products")
+                    
+                    # Now delete the manufacturer as admin
+                    r = admin_session.delete(f"{BASE_URL}/admin/users/{mfr_with_products_id}")
+                    data = r.json()
+                    
+                    if r.status_code == 200 and data.get("ok"):
+                        summary = data.get("summary", {})
+                        products_unpublished = summary.get("productsUnpublished", 0)
+                        
+                        if products_unpublished > 0:
+                            print_test("Product cascade unpublish", True, 
+                                      f"Status: 200, productsUnpublished={products_unpublished}")
+                            test_results.append(("Product cascade unpublish", True))
+                        else:
+                            print_test("Product cascade unpublish", False, 
+                                      f"productsUnpublished=0, expected > 0")
+                            test_results.append(("Product cascade unpublish", False))
+                    else:
+                        print_test("Product cascade unpublish", False, 
+                                  f"Failed to delete manufacturer. Status: {r.status_code}")
+                        test_results.append(("Product cascade unpublish", False))
+                else:
+                    print_test("Product cascade unpublish", False, 
+                              f"Failed to create products. Status: {r.status_code}")
+                    test_results.append(("Product cascade unpublish", False))
+            else:
+                print_test("Product cascade unpublish", False, 
+                          f"Failed to login as manufacturer. Status: {r.status_code}")
+                test_results.append(("Product cascade unpublish", False))
+        else:
+            print_test("Product cascade unpublish", False, 
+                      f"Failed to create manufacturer. Status: {r.status_code}")
+            test_results.append(("Product cascade unpublish", False))
     except Exception as e:
-        return log_test("Bank details POST (bad IFSC)", False, str(e))
+        print_test("Product cascade unpublish", False, f"Exception: {str(e)}")
+        test_results.append(("Product cascade unpublish", False))
 
-def test_bank_details_upi_only():
-    """Test 6c: Bank details POST with just UPI"""
-    print("\n=== Test 6c: Bank Details POST (UPI Only) ===")
-    
+    # ========== SCENARIO 10: Regression - users list still works ==========
+    print("SCENARIO 10: Regression - users list still works (no tombstones)")
     try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Bank details POST (UPI only)", False, "Login failed")
+        r = admin_session.get(f"{BASE_URL}/admin/users")
+        data = r.json()
         
-        payload = {
-            "upi": "testuser@paytm",
-            "accountHolderName": "",
-            "bankName": "",
-            "accountNumber": "",
-            "ifsc": ""
-        }
-        
-        resp = session.post(f"{API_BASE}/account/bank-details", json=payload)
-        if resp.status_code != 200:
-            return log_test("Bank details POST (UPI only)", False, f"Expected 200, got {resp.status_code}: {resp.text}")
-        
-        data = resp.json()
-        bank_details = data.get('bankDetails', {})
-        
-        checks = []
-        checks.append(data.get('ok') == True)
-        checks.append(bank_details.get('upi') == 'testuser@paytm')
-        checks.append(bank_details.get('accountNumberMasked') is None or bank_details.get('accountNumberMasked') == '')
-        
-        return log_test("Bank details POST (UPI only)", all(checks), f"UPI: {bank_details.get('upi')}")
+        if r.status_code == 200 and data.get("ok"):
+            users = data.get("users", [])
+            tombstone_users = [u for u in users if u.get("tombstone") == True]
+            
+            if len(users) > 0 and len(tombstone_users) == 0:
+                print_test("Users list regression", True, 
+                          f"Status: 200, {len(users)} users returned, 0 tombstones")
+                test_results.append(("Users list regression", True))
+            else:
+                print_test("Users list regression", False, 
+                          f"Found {len(tombstone_users)} tombstone users in list")
+                test_results.append(("Users list regression", False))
+        else:
+            print_test("Users list regression", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
+            test_results.append(("Users list regression", False))
     except Exception as e:
-        return log_test("Bank details POST (UPI only)", False, str(e))
+        print_test("Users list regression", False, f"Exception: {str(e)}")
+        test_results.append(("Users list regression", False))
 
-def test_bank_details_full_bank():
-    """Test 6d: Bank details POST with full bank details"""
-    print("\n=== Test 6d: Bank Details POST (Full Bank) ===")
-    
-    try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Bank details POST (full bank)", False, "Login failed")
-        
-        payload = {
-            "accountHolderName": "Test Manufacturer",
-            "bankName": "HDFC Bank",
-            "accountNumber": "1234567890",
-            "ifsc": "HDFC0001234",
-            "upi": ""
-        }
-        
-        resp = session.post(f"{API_BASE}/account/bank-details", json=payload)
-        if resp.status_code != 200:
-            return log_test("Bank details POST (full bank)", False, f"Expected 200, got {resp.status_code}: {resp.text}")
-        
-        data = resp.json()
-        bank_details = data.get('bankDetails', {})
-        masked = bank_details.get('accountNumberMasked', '')
-        
-        # Verify masking: should be ******7890 (6 stars + last 4 digits)
-        expected_masked = '******7890'
-        
-        checks = []
-        checks.append(data.get('ok') == True)
-        checks.append(masked == expected_masked)
-        checks.append(bank_details.get('accountHolderName') == 'Test Manufacturer')
-        checks.append(bank_details.get('ifsc') == 'HDFC0001234')
-        
-        return log_test("Bank details POST (full bank)", all(checks), f"Masked: {masked} (expected {expected_masked})")
-    except Exception as e:
-        return log_test("Bank details POST (full bank)", False, str(e))
-
-def test_bank_details_get_after_save():
-    """Test 6e: Bank details GET after save"""
-    print("\n=== Test 6e: Bank Details GET (After Save) ===")
-    
-    try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Bank details GET (after save)", False, "Login failed")
-        
-        resp = session.get(f"{API_BASE}/account/bank-details")
-        if resp.status_code != 200:
-            return log_test("Bank details GET (after save)", False, f"Expected 200, got {resp.status_code}")
-        
-        data = resp.json()
-        bank_details = data.get('bankDetails', {})
-        masked = bank_details.get('accountNumberMasked', '')
-        
-        # Should still be masked
-        expected_masked = '******7890'
-        passed = masked == expected_masked
-        
-        return log_test("Bank details GET (after save)", passed, f"Masked: {masked}")
-    except Exception as e:
-        return log_test("Bank details GET (after save)", False, str(e))
-
-def test_bank_details_empty_body():
-    """Test 6f: Bank details POST with empty body"""
-    print("\n=== Test 6f: Bank Details POST (Empty Body) ===")
-    
-    try:
-        session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not session:
-            return log_test("Bank details POST (empty body)", False, "Login failed")
-        
-        resp = session.post(f"{API_BASE}/account/bank-details", json={})
-        if resp.status_code != 400:
-            return log_test("Bank details POST (empty body)", False, f"Expected 400, got {resp.status_code}")
-        
-        data = resp.json()
-        passed = data.get('ok') == False and 'error' in data
-        
-        return log_test("Bank details POST (empty body)", passed, f"Error: {data.get('error')}")
-    except Exception as e:
-        return log_test("Bank details POST (empty body)", False, str(e))
-
-def test_admin_payout_cycle_auth():
-    """Test 7: Admin payout cycle authentication"""
-    print("\n=== Test 7: Admin Payout Cycle Authentication ===")
-    
-    try:
-        # Test as manufacturer (should be 403)
-        mfr_session = login(MANUFACTURER_EMAIL, MANUFACTURER_PASSWORD)
-        if not mfr_session:
-            return log_test("Admin payout cycle auth", False, "Manufacturer login failed")
-        
-        resp = mfr_session.post(f"{API_BASE}/admin/payouts/run-cycle", json={})
-        if resp.status_code != 403:
-            return log_test("Admin payout cycle auth (manufacturer)", False, f"Expected 403, got {resp.status_code}")
-        
-        # Test as retailer (should be 403)
-        retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
-        if not retailer_session:
-            return log_test("Admin payout cycle auth", False, "Retailer login failed")
-        
-        resp = retailer_session.post(f"{API_BASE}/admin/payouts/run-cycle", json={})
-        if resp.status_code != 403:
-            return log_test("Admin payout cycle auth (retailer)", False, f"Expected 403, got {resp.status_code}")
-        
-        return log_test("Admin payout cycle authentication", True, "403 for both manufacturer and retailer")
-    except Exception as e:
-        return log_test("Admin payout cycle authentication", False, str(e))
-
-# Global variables to store test data
-TEST_ORDER_ID = None
-TEST_SKU = None
-TEST_SELLER_ORDER_ID = None
-
-def main():
-    """Run all tests"""
+    # ========== SUMMARY ==========
     print("=" * 80)
-    print("Sprint 3.5 Backend Testing - Commission Engine, Payouts, and Bank Details")
-    print("=" * 80)
-    
-    results = []
-    
-    # Test 1: Product pricing
-    results.append(test_product_pricing_retailer_view())
-    results.append(test_product_pricing_manufacturer_view())
-    
-    # Test 2: Order flow pricing snapshot
-    results.append(test_order_flow_pricing_snapshot())
-    
-    # Test 3: Seller order split
-    results.append(test_seller_order_split())
-    
-    # Test 4: Progress order to delivered
-    results.append(test_progress_order_to_delivered())
-    
-    # Test 5: Payout preview
-    results.append(test_payout_preview())
-    results.append(test_payout_preview_auth())
-    
-    # Test 6: Bank details CRUD
-    results.append(test_bank_details_get_initial())
-    results.append(test_bank_details_bad_ifsc())
-    results.append(test_bank_details_upi_only())
-    results.append(test_bank_details_full_bank())
-    results.append(test_bank_details_get_after_save())
-    results.append(test_bank_details_empty_body())
-    
-    # Test 7: Admin endpoints
-    results.append(test_admin_payout_cycle_auth())
-    
-    # Summary
-    print("\n" + "=" * 80)
     print("TEST SUMMARY")
     print("=" * 80)
-    passed = sum(results)
-    total = len(results)
-    print(f"Passed: {passed}/{total} ({passed*100//total}%)")
     
-    if passed == total:
-        print("\n✅ ALL TESTS PASSED")
-        sys.exit(0)
-    else:
-        print(f"\n❌ {total - passed} TEST(S) FAILED")
-        sys.exit(1)
+    passed = sum(1 for _, result in test_results if result)
+    total = len(test_results)
+    
+    print(f"\nTotal Tests: {total}")
+    print(f"Passed: {passed}")
+    print(f"Failed: {total - passed}")
+    print(f"Success Rate: {(passed/total*100):.1f}%\n")
+    
+    print("Detailed Results:")
+    for name, result in test_results:
+        status = "✅" if result else "❌"
+        print(f"  {status} {name}")
+    
+    return test_results
+
 
 if __name__ == "__main__":
-    main()
+    test_delete_user_endpoint()

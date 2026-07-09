@@ -735,6 +735,12 @@ export async function DELETE(request, { params }) {
         const { deletePromoCode } = await import('@/lib/marketing/promo-service')
         return json(await deletePromoCode(id))
       }
+      if (path.startsWith('admin/users/')) {
+        const id = path.slice('admin/users/'.length)
+        const { adminDeleteUser } = await import('@/lib/admin/admin-service')
+        const r = await adminDeleteUser(id, s.userId)
+        return json(r, r.ok ? 200 : 400)
+      }
     }
     return json({ ok: false, error: 'Not found.' }, 404)
   } catch (e) {
