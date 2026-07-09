@@ -18,6 +18,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import CategorySection from '@/components/category-section'
 import LaunchEditionSection from '@/components/launch-edition-section'
+import Header from '@/components/nav/Header'
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid
 } from 'recharts'
@@ -1009,7 +1010,7 @@ function App() {
 
   return (
     <main className="min-h-screen bg-white text-slate-900 overflow-x-hidden">
-      <Navbar dark={dark} setDark={setDark} />
+      <Header />
       <Hero />
       <LaunchEditionSection />
       <WhyChoose />
