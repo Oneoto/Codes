@@ -11,7 +11,7 @@
  */
 import {
   ShoppingBag, Store, Factory, LayoutGrid, Warehouse, Rocket,
-  Sparkles, HelpCircle, LifeBuoy, PhoneCall, GraduationCap,
+  Sparkles, HelpCircle, LifeBuoy, PhoneCall, GraduationCap, Info,
 } from 'lucide-react'
 
 /* -------- Marketplace mega menu (grouped) -------- */
@@ -59,6 +59,8 @@ export const MARKETPLACE_ITEMS = MARKETPLACE_GROUPS.flatMap((g) => g.items)
 
 /* -------- Resources dropdown -------- */
 export const RESOURCE_ITEMS = [
+  { key: 'about', label: 'About Us', href: '/about', icon: Info,
+    description: 'Our vision, mission, and the team building Procur.' },
   { key: 'faq', label: 'FAQ', href: '#faq', icon: HelpCircle,
     description: 'Answers to the most common B2B questions.' },
   { key: 'help', label: 'Help Center', href: '#contact', icon: LifeBuoy,
