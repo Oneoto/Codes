@@ -321,13 +321,33 @@ export async function GET(request, { params }) {
     if (path.startsWith('uploads/')) {
       const key = path.slice('uploads/'.length)
       if (!key) return json({ ok: false, error: 'Missing key.' }, 400)
+      // SEC-003: reject path-traversal-ish keys.
+      if (key.includes('..') || key.startsWith('/') || key.includes('\\')) {
+        return json({ ok: false, error: 'Invalid key.' }, 400)
+      }
       try {
-        const { getObjectStream } = await import('@/lib/storage/r2')
+        const { getObjectStream, SAFE_IMAGE_MIME } = await import('@/lib/storage/r2')
         const { body, contentType, contentLength } = await getObjectStream(key)
+        // SEC-003 defense-in-depth:
+        //   * Normalise the served Content-Type to an allowlisted image mime,
+        //     or force application/octet-stream so browsers cannot render
+        //     HTML/SVG/JS uploaded before this fix.
+        //   * Always send X-Content-Type-Options: nosniff so browsers don't
+        //     "helpfully" re-sniff us into rendering active content.
+        //   * If the content is not a safe image, force download instead of
+        //     inline render.
+        const stored = String(contentType || '').toLowerCase()
+        const isSafeImage = SAFE_IMAGE_MIME.has(stored)
+        const safeType = isSafeImage ? stored : 'application/octet-stream'
+        const disposition = isSafeImage ? 'inline' : `attachment; filename="download.bin"`
         return new NextResponse(body, {
           status: 200,
           headers: {
-            'Content-Type': contentType,
+            'Content-Type': safeType,
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Disposition': disposition,
+            'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+            'Referrer-Policy': 'no-referrer',
             ...(contentLength ? { 'Content-Length': String(contentLength) } : {}),
             'Cache-Control': 'public, max-age=31536000, immutable',
           },
@@ -362,8 +382,16 @@ export async function POST(request, { params }) {
       for (const f of files) {
         if (f.size > 8 * 1024 * 1024) return json({ ok: false, error: `${f.name}: file too large (max 8 MB).` }, 400)
         const buffer = Buffer.from(await f.arrayBuffer())
-        const res = await uploadBuffer({ buffer, contentType: f.type, filename: f.name, prefix: 'products' })
-        uploaded.push({ key: res.key, url: res.url, name: f.name, size: f.size, contentType: f.type })
+        try {
+          const res = await uploadBuffer({ buffer, contentType: f.type, filename: f.name, prefix: 'products' })
+          uploaded.push({ key: res.key, url: res.url, name: f.name, size: f.size, contentType: res.contentType })
+        } catch (err) {
+          // SEC-003: uploadBuffer sniffs magic bytes and refuses anything but a safe image.
+          if (err?.code === 'UNSAFE_CONTENT') {
+            return json({ ok: false, code: 'UNSAFE_CONTENT', error: `${f.name}: ${err.message}` }, 400)
+          }
+          throw err
+        }
       }
       return json({ ok: true, files: uploaded }, 201)
     }
@@ -393,12 +421,14 @@ export async function POST(request, { params }) {
 
     /* -------------------- AUTH -------------------- */
     if (path === 'auth/register') {
-      const { createUser } = await import('@/lib/auth/users')
+      const { createUser, normalizeSelfServiceRole } = await import('@/lib/auth/users')
       const { issueSession } = await import('@/lib/auth/session')
       const { email, password, name, role, mobile } = body
       if (!email || !password || !name) return json({ ok: false, error: 'Email, password and name are required.' }, 400)
       if (String(password).length < 8) return json({ ok: false, error: 'Password must be at least 8 characters.' }, 400)
-      const r = await createUser({ email, password, name, role: role || 'retailer', mobile })
+      // SEC-001: coerce to safe self-service role. Client cannot escalate to admin.
+      const safeRole = normalizeSelfServiceRole(role)
+      const r = await createUser({ email, password, name, role: safeRole, mobile })
       if (!r.ok) return json({ ok: false, code: r.code, error: r.code === 'EMAIL_EXISTS' ? 'An account with this email already exists.' : 'Unable to create account.' }, 400)
       const res = json({ ok: true, user: r.user })
       return issueSession(res, r.user, { remember: true })
@@ -457,13 +487,15 @@ export async function POST(request, { params }) {
     if (path === 'auth/otp-verify') {
       // step 2: verify OTP + issue session (auto-create user if new)
       const { checkOtp } = await import('@/lib/otp/otp-service')
-      const { findUserByMobile, createUser } = await import('@/lib/auth/users')
+      const { findUserByMobile, createUser, normalizeSelfServiceRole } = await import('@/lib/auth/users')
       const { issueSession } = await import('@/lib/auth/session')
       const r = await checkOtp(body.mobile, body.otp, { requestedBy: 'login' })
       if (!r.ok) return json({ ok: false, code: r.code, error: r.message }, r.status || 400)
       let user = await findUserByMobile(r.phone)
       if (!user) {
-        const c = await createUser({ mobile: r.phone, role: body.role || 'retailer', provider: 'mobile', name: `User ${r.phone.slice(-4)}` })
+        // SEC-001: coerce role through allowlist so /auth/otp-verify cannot mint admins.
+        const safeRole = normalizeSelfServiceRole(body.role)
+        const c = await createUser({ mobile: r.phone, role: safeRole, provider: 'mobile', name: `User ${r.phone.slice(-4)}` })
         if (!c.ok) return json({ ok: false, error: 'Unable to create account.' }, 400)
         user = c.user
       } else {
