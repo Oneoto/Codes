@@ -8,14 +8,15 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { RETAILER_NAV, SELLER_NAV } from '@/lib/dashboard/nav'
+import { RETAILER_NAV, SELLER_NAV, ADMIN_NAV } from '@/lib/dashboard/nav'
 import { useCart } from '@/hooks/use-cart'
 
 function Breadcrumb({ pathname }) {
   const seg = (pathname || '').split('/').filter(Boolean)
   const isSeller = seg[0] === 'seller'
-  const nav = isSeller ? SELLER_NAV : RETAILER_NAV
-  const roleLabel = isSeller ? 'Manufacturer' : 'Retailer'
+  const isAdmin  = seg[0] === 'admin'
+  const nav = isAdmin ? ADMIN_NAV : isSeller ? SELLER_NAV : RETAILER_NAV
+  const roleLabel = isAdmin ? 'Super Admin' : isSeller ? 'Manufacturer' : 'Retailer'
   const current = nav.find((n) => pathname?.startsWith(n.href))
   return (
     <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-2 text-sm text-slate-500">

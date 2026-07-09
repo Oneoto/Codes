@@ -32,10 +32,10 @@ export async function middleware(request) {
   const { pathname, search } = request.nextUrl
   const session = await readSession(request)
 
-  const isAuthPage = pathname === '/login' || pathname === '/register'
+  const isAuthPage = pathname === '/login' || pathname === '/register' || pathname === '/admin/login'
   const isSeller = pathname.startsWith('/seller')
   const isBuyer = pathname.startsWith('/buyer') || pathname.startsWith('/retailer')
-  const isAdmin = pathname.startsWith('/admin')
+  const isAdmin = pathname.startsWith('/admin') && pathname !== '/admin/login'
   const needsAuth = isSeller || isBuyer || isAdmin
 
   // Redirect logged-in users away from /login
@@ -48,7 +48,7 @@ export async function middleware(request) {
 
   if (needsAuth && !session) {
     const url = request.nextUrl.clone()
-    url.pathname = '/login'
+    url.pathname = isAdmin ? '/admin/login' : '/login'
     url.searchParams.set('next', pathname + (search || ''))
     return NextResponse.redirect(url)
   }

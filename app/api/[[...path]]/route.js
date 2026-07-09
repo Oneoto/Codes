@@ -218,6 +218,48 @@ export async function GET(request, { params }) {
       return json({ ok: true, preview, stats, history, bankDetails: bank ? maskBank(bank) : null })
     }
 
+    /* -------------------- Admin routes -------------------- */
+    if (path.startsWith('admin/')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+
+      if (path === 'admin/dashboard') {
+        const { getDashboardStats } = await import('@/lib/admin/admin-service')
+        return json({ ok: true, stats: await getDashboardStats() })
+      }
+      if (path === 'admin/users') {
+        const url = new URL(request.url)
+        const { listUsers } = await import('@/lib/admin/admin-service')
+        return json({ ok: true, users: await listUsers({ role: url.searchParams.get('role'), q: url.searchParams.get('q') }) })
+      }
+      if (path === 'admin/products') {
+        const url = new URL(request.url)
+        const { listAllProductsAdmin } = await import('@/lib/admin/admin-service')
+        return json({ ok: true, products: await listAllProductsAdmin({ q: url.searchParams.get('q'), category: url.searchParams.get('category') }) })
+      }
+      if (path === 'admin/orders') {
+        const url = new URL(request.url)
+        const { listAllOrdersAdmin } = await import('@/lib/admin/admin-service')
+        return json({ ok: true, orders: await listAllOrdersAdmin({ q: url.searchParams.get('q'), status: url.searchParams.get('status') }) })
+      }
+      if (path === 'admin/reports') {
+        const url = new URL(request.url)
+        const days = Math.max(1, Math.min(365, Number(url.searchParams.get('days') || 30)))
+        const { getReportsData } = await import('@/lib/admin/admin-service')
+        return json({ ok: true, report: await getReportsData({ days }) })
+      }
+      if (path === 'admin/marketing/promos') {
+        const { listPromoCodes } = await import('@/lib/marketing/promo-service')
+        return json({ ok: true, promos: await listPromoCodes() })
+      }
+      if (path === 'admin/settings') {
+        const { getPlatformSettings } = await import('@/lib/platform/settings-service')
+        return json({ ok: true, settings: await getPlatformSettings() })
+      }
+      return json({ ok: false, error: 'Not found.' }, 404)
+    }
+
     /* -------------------- R2 upload proxy: GET /api/uploads/{key...} -------------------- */
     if (path.startsWith('uploads/')) {
       const key = path.slice('uploads/'.length)
@@ -308,14 +350,35 @@ export async function POST(request, { params }) {
     if (path === 'auth/login') {
       const { verifyCredentials, isLockedOut, recordLoginAttempt } = await import('@/lib/auth/users')
       const { issueSession } = await import('@/lib/auth/session')
-      const { email, password, remember } = body
-      if (!email || !password) return json({ ok: false, error: 'Email and password are required.' }, 400)
-      const key = `email:${String(email).toLowerCase()}`
+      const { email, username, password, remember } = body
+      const identifier = email || username
+      if (!identifier || !password) return json({ ok: false, error: 'Email/username and password are required.' }, 400)
+      const key = `id:${String(identifier).toLowerCase()}`
       if (await isLockedOut(key)) return json({ ok: false, code: 'LOCKED', error: 'Too many failed attempts. Try again in 15 minutes.' }, 429)
-      const user = await verifyCredentials(email, password)
+      const user = await verifyCredentials(identifier, password)
       if (!user) {
         const r = await recordLoginAttempt(key, false)
-        return json({ ok: false, error: r.locked ? 'Too many failed attempts. Try again in 15 minutes.' : 'Invalid email or password.' }, r.locked ? 429 : 401)
+        return json({ ok: false, error: r.locked ? 'Too many failed attempts. Try again in 15 minutes.' : 'Invalid credentials.' }, r.locked ? 429 : 401)
+      }
+      await recordLoginAttempt(key, true)
+      const res = json({ ok: true, user })
+      return issueSession(res, user, { remember: !!remember })
+    }
+
+    /* -------------------- Admin auth (username-first) -------------------- */
+    if (path === 'admin/auth/login') {
+      const { ensureSuperAdmin } = await import('@/lib/auth/seed-admin')
+      await ensureSuperAdmin()  // self-heal on first attempt
+      const { verifyCredentials, isLockedOut, recordLoginAttempt } = await import('@/lib/auth/users')
+      const { issueSession } = await import('@/lib/auth/session')
+      const { username, password, remember } = body
+      if (!username || !password) return json({ ok: false, error: 'Username and password are required.' }, 400)
+      const key = `admin:${String(username).toLowerCase()}`
+      if (await isLockedOut(key)) return json({ ok: false, code: 'LOCKED', error: 'Too many failed attempts. Try again in 15 minutes.' }, 429)
+      const user = await verifyCredentials(username, password)
+      if (!user || user.role !== 'admin') {
+        const r = await recordLoginAttempt(key, false)
+        return json({ ok: false, error: r.locked ? 'Too many failed attempts. Try again in 15 minutes.' : 'Invalid admin credentials.' }, r.locked ? 429 : 401)
       }
       await recordLoginAttempt(key, true)
       const res = json({ ok: true, user })
@@ -590,6 +653,38 @@ export async function POST(request, { params }) {
       return json(r, r.ok ? 200 : 400)
     }
 
+    /* -------------------- Admin mutations -------------------- */
+    if (path.startsWith('admin/')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+
+      if (path.startsWith('admin/users/') && path.endsWith('/status')) {
+        const id = path.slice('admin/users/'.length, -('/status'.length))
+        const { setUserStatus } = await import('@/lib/admin/admin-service')
+        return json(await setUserStatus(id, String(body?.status || '')))
+      }
+      if (path.startsWith('admin/products/') && path.endsWith('/publish')) {
+        const id = path.slice('admin/products/'.length, -('/publish'.length))
+        const { setProductStatus } = await import('@/lib/admin/admin-service')
+        return json(await setProductStatus(id, !!body?.published))
+      }
+      if (path === 'admin/marketing/promos') {
+        const { createPromoCode } = await import('@/lib/marketing/promo-service')
+        return json(await createPromoCode(body || {}, s.userId))
+      }
+      if (path.startsWith('admin/marketing/promos/') && path.endsWith('/toggle')) {
+        const id = path.slice('admin/marketing/promos/'.length, -('/toggle'.length))
+        const { togglePromoCode } = await import('@/lib/marketing/promo-service')
+        return json(await togglePromoCode(id))
+      }
+      if (path === 'admin/settings') {
+        const { updatePlatformSettings } = await import('@/lib/platform/settings-service')
+        return json(await updatePlatformSettings(body || {}))
+      }
+      return json({ ok: false, error: 'Not found.' }, 404)
+    }
+
     return json({ ok: true, received: body })
   } catch (e) {
     return json({ ok: false, error: e.message }, 500)
@@ -602,3 +697,25 @@ export async function POST(request, { params }) {
 // correct verb from the client.
 export const PUT = POST
 export const PATCH = POST
+
+/* -------------------- DELETE -------------------- */
+export async function DELETE(request, { params }) {
+  const p = await params
+  const path = (p?.path || []).join('/')
+  try {
+    if (path.startsWith('admin/')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+
+      if (path.startsWith('admin/marketing/promos/')) {
+        const id = path.slice('admin/marketing/promos/'.length)
+        const { deletePromoCode } = await import('@/lib/marketing/promo-service')
+        return json(await deletePromoCode(id))
+      }
+    }
+    return json({ ok: false, error: 'Not found.' }, 404)
+  } catch (e) {
+    return json({ ok: false, error: e.message }, 500)
+  }
+}

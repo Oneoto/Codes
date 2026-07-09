@@ -6,11 +6,12 @@ import MobileSidebar from './MobileSidebar'
 import TopNavbar from './TopNavbar'
 import { usePersistedState } from '@/hooks/use-persisted-state'
 import { useAuthUser } from '@/hooks/use-auth-user'
-import { RETAILER_NAV, SELLER_NAV } from '@/lib/dashboard/nav'
+import { RETAILER_NAV, SELLER_NAV, ADMIN_NAV } from '@/lib/dashboard/nav'
 
 const NAV_BY_ROLE = {
   retailer: { nav: RETAILER_NAV, label: 'Retailer',     showCart: true  },
   seller:   { nav: SELLER_NAV,   label: 'Manufacturer', showCart: false },
+  admin:    { nav: ADMIN_NAV,    label: 'Super Admin',  showCart: false },
 }
 
 export default function DashboardLayout({ children, role = 'retailer' }) {
