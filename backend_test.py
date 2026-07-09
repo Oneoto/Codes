@@ -1,440 +1,595 @@
 #!/usr/bin/env python3
 """
-Backend test for admin product CRUD and bulk actions.
-Tests POST /api/admin/products/{id}, DELETE /api/admin/products/{id}, and POST /api/admin/products/bulk
+Backend Testing Script for Admin Reports & Export Endpoints
+============================================================
+Tests the enhanced Admin Reports endpoint and new Export endpoint.
 """
-import requests
+
 import os
-import random
-import string
+import sys
+import requests
+from datetime import datetime
 
+# Base URL from environment
 BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
-API_URL = f"{BASE_URL}/api"
+API_BASE = f"{BASE_URL}/api"
 
-def random_suffix():
-    """Generate random suffix for unique product names/SKUs"""
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+# Test credentials
+ADMIN_CREDS = {'username': 'stupidsid', 'password': 'NYE@2022'}
+RETAILER_CREDS = {'email': 'demo@procur.in', 'password': 'Demo@2026'}
+MANUFACTURER_CREDS = {'email': 'seller@procur.in', 'password': 'Seller@2026'}
 
-def test_admin_product_crud_and_bulk():
-    """Test admin product CRUD and bulk actions"""
+def print_test(name, passed, details=''):
+    """Print test result"""
+    status = '✅ PASS' if passed else '❌ FAIL'
+    print(f"{status}: {name}")
+    if details:
+        print(f"   {details}")
+    print()
+
+def login_admin():
+    """Login as admin and return session"""
+    session = requests.Session()
+    resp = session.post(f"{API_BASE}/admin/auth/login", json=ADMIN_CREDS)
+    if resp.status_code == 200:
+        print("✅ Admin login successful")
+        return session
+    else:
+        print(f"❌ Admin login failed: {resp.status_code} {resp.text}")
+        return None
+
+def login_user(creds):
+    """Login as regular user and return session"""
+    session = requests.Session()
+    resp = session.post(f"{API_BASE}/auth/login", json=creds)
+    if resp.status_code == 200:
+        return session
+    return None
+
+def test_enhanced_reports_payload(session):
+    """SCENARIO 1: Enhanced reports payload"""
     print("\n" + "="*80)
-    print("ADMIN PRODUCT CRUD & BULK ACTIONS TEST")
-    print("="*80)
+    print("SCENARIO 1: Enhanced Admin Reports Payload")
+    print("="*80 + "\n")
     
-    # Step 1: Login as admin
-    print("\n[1] Login as admin (stupidsid / NYE@2022)...")
-    admin_session = requests.Session()
-    r = admin_session.post(f"{API_URL}/admin/auth/login", json={
-        "username": "stupidsid",
-        "password": "NYE@2022"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code != 200:
-        print(f"    ❌ FAILED: Admin login failed: {r.text}")
-        return
-    print(f"    ✅ Admin login successful")
-    
-    # Step 2: Login as manufacturer to create test products
-    print("\n[2] Login as manufacturer (seller@procur.in / Seller@2026)...")
-    mfr_session = requests.Session()
-    r = mfr_session.post(f"{API_URL}/auth/login", json={
-        "email": "seller@procur.in",
-        "password": "Seller@2026"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code != 200:
-        print(f"    ❌ FAILED: Manufacturer login failed: {r.text}")
-        return
-    print(f"    ✅ Manufacturer login successful")
-    
-    # Step 3: Create 3 test products
-    print("\n[3] Creating 3 test products as manufacturer...")
-    rand = random_suffix()
-    products_data = [
-        {"name": f"AdmProd-A-{rand}", "sku": f"ADM-A-{rand}", "category": "Sports Shoes", "mrp": 200},
-        {"name": f"AdmProd-B-{rand}", "sku": f"ADM-B-{rand}", "category": "Formal", "mrp": 300},
-        {"name": f"AdmProd-C-{rand}", "sku": f"ADM-C-{rand}", "category": "Casual", "mrp": 150}
-    ]
-    
-    r = mfr_session.post(f"{API_URL}/products/bulk", json={"rows": products_data})
-    print(f"    Status: {r.status_code}")
-    if r.status_code != 201:
-        print(f"    ❌ FAILED: Product creation failed: {r.text}")
-        return
-    
-    result = r.json()
-    print(f"    ✅ Created {result.get('created', 0)} products")
-    
-    # Get the created product IDs
-    r = mfr_session.get(f"{API_URL}/products/mine")
-    if r.status_code != 200:
-        print(f"    ❌ FAILED: Could not fetch products: {r.text}")
-        return
-    
-    all_products = r.json().get('products', [])
-    test_products = [p for p in all_products if p['name'].startswith(f"AdmProd-") and rand in p['name']]
-    
-    if len(test_products) < 3:
-        print(f"    ❌ FAILED: Expected 3 test products, found {len(test_products)}")
-        return
-    
-    product_ids = [p['id'] for p in test_products]
-    print(f"    Product IDs: {product_ids}")
-    
-    # Test 1: Update product - mrp only
-    print("\n[TEST 1] POST /api/admin/products/{id} - Update mrp only")
-    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"mrp": 250})
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok') and data.get('product', {}).get('mrp') == 250:
-            print(f"    ✅ PASS: MRP updated to 250")
-        else:
-            print(f"    ❌ FAIL: Response: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Verify via GET
-    r = admin_session.get(f"{API_URL}/admin/products")
-    if r.status_code == 200:
-        products = r.json().get('products', [])
-        updated_product = next((p for p in products if p['id'] == product_ids[0]), None)
-        if updated_product and updated_product.get('mrp') == 250:
-            print(f"    ✅ Verified: GET /api/admin/products shows mrp=250")
-        else:
-            print(f"    ⚠️  Warning: Could not verify mrp update via GET")
-    
-    # Test 2: Update stock to 0 (should set outOfStock=true)
-    print("\n[TEST 2] POST /api/admin/products/{id} - Update stock to 0")
-    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"stock": 0})
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        product = data.get('product', {})
-        if data.get('ok') and product.get('stock') == 0 and product.get('outOfStock') == True:
-            print(f"    ✅ PASS: Stock=0, outOfStock=true")
-        else:
-            print(f"    ❌ FAIL: Expected stock=0 and outOfStock=true, got: {product}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Test 3: Update stock back to 20 (should set outOfStock=false)
-    print("\n[TEST 3] POST /api/admin/products/{id} - Update stock to 20")
-    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"stock": 20})
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        product = data.get('product', {})
-        if data.get('ok') and product.get('stock') == 20 and product.get('outOfStock') == False:
-            print(f"    ✅ PASS: Stock=20, outOfStock=false")
-        else:
-            print(f"    ❌ FAIL: Expected stock=20 and outOfStock=false, got: {product}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Test 4: Invalid mrp (negative)
-    print("\n[TEST 4] POST /api/admin/products/{id} - Invalid mrp (-10)")
-    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"mrp": -10})
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 400:
-        data = r.json()
-        if 'Invalid value for mrp' in data.get('error', ''):
-            print(f"    ✅ PASS: Rejected with 400 'Invalid value for mrp'")
-        else:
-            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
-    else:
-        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
-    
-    # Test 5: Update name
-    print("\n[TEST 5] POST /api/admin/products/{id} - Update name")
-    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"name": "Renamed Product X"})
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok') and data.get('product', {}).get('name') == "Renamed Product X":
-            print(f"    ✅ PASS: Name updated to 'Renamed Product X'")
-        else:
-            print(f"    ❌ FAIL: Response: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Test 6: Empty body
-    print("\n[TEST 6] POST /api/admin/products/{id} - Empty body")
-    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={})
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 400:
-        data = r.json()
-        if 'Nothing to update' in data.get('error', ''):
-            print(f"    ✅ PASS: Rejected with 400 'Nothing to update'")
-        else:
-            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
-    else:
-        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
-    
-    # Test 7: Unknown product ID
-    print("\n[TEST 7] POST /api/admin/products/{id} - Unknown ID")
-    fake_id = "00000000-0000-0000-0000-000000000000"
-    r = admin_session.post(f"{API_URL}/admin/products/{fake_id}", json={"mrp": 100})
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 400:
-        data = r.json()
-        if 'Product not found' in data.get('error', ''):
-            print(f"    ✅ PASS: Rejected with 400 'Product not found'")
-        else:
-            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
-    else:
-        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
-    
-    # Test 8: Delete single product
-    print("\n[TEST 8] DELETE /api/admin/products/{id} - Delete single")
-    r = admin_session.delete(f"{API_URL}/admin/products/{product_ids[0]}")
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok'):
-            print(f"    ✅ PASS: Product deleted successfully")
-        else:
-            print(f"    ❌ FAIL: Response: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Test 9: Try to delete same product again (should fail)
-    print("\n[TEST 9] DELETE /api/admin/products/{id} - Delete same ID again")
-    r = admin_session.delete(f"{API_URL}/admin/products/{product_ids[0]}")
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 400:
-        data = r.json()
-        if 'Product not found' in data.get('error', ''):
-            print(f"    ✅ PASS: Rejected with 400 'Product not found'")
-        else:
-            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
-    else:
-        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
-    
-    # Now use the remaining 2 products for bulk actions
-    remaining_ids = product_ids[1:]  # product_ids[1] and product_ids[2]
-    
-    # Test 10: Bulk publish
-    print("\n[TEST 10] POST /api/admin/products/bulk - Bulk publish")
-    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
-        "ids": remaining_ids,
-        "action": "publish"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok') and data.get('affected', 0) >= 1:
-            print(f"    ✅ PASS: Bulk publish affected {data.get('affected')} products")
-        else:
-            print(f"    ❌ FAIL: Response: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Verify published=true
-    r = admin_session.get(f"{API_URL}/admin/products")
-    if r.status_code == 200:
-        products = r.json().get('products', [])
-        published_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('published') == True)
-        if published_count == len(remaining_ids):
-            print(f"    ✅ Verified: Both products have published=true")
-        else:
-            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} published, found {published_count}")
-    
-    # Test 11: Bulk unpublish
-    print("\n[TEST 11] POST /api/admin/products/bulk - Bulk unpublish")
-    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
-        "ids": remaining_ids,
-        "action": "unpublish"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok'):
-            print(f"    ✅ PASS: Bulk unpublish affected {data.get('affected')} products")
-        else:
-            print(f"    ❌ FAIL: Response: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Verify published=false
-    r = admin_session.get(f"{API_URL}/admin/products")
-    if r.status_code == 200:
-        products = r.json().get('products', [])
-        unpublished_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('published') == False)
-        if unpublished_count == len(remaining_ids):
-            print(f"    ✅ Verified: Both products have published=false")
-        else:
-            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} unpublished, found {unpublished_count}")
-    
-    # Test 12: Bulk out_of_stock
-    print("\n[TEST 12] POST /api/admin/products/bulk - Bulk out_of_stock")
-    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
-        "ids": remaining_ids,
-        "action": "out_of_stock"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok'):
-            print(f"    ✅ PASS: Bulk out_of_stock affected {data.get('affected')} products")
-        else:
-            print(f"    ❌ FAIL: Response: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Verify stock=0 and outOfStock=true
-    r = admin_session.get(f"{API_URL}/admin/products")
-    if r.status_code == 200:
-        products = r.json().get('products', [])
-        oos_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('stock') == 0 and p.get('outOfStock') == True)
-        if oos_count == len(remaining_ids):
-            print(f"    ✅ Verified: Both products have stock=0 and outOfStock=true")
-        else:
-            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} out of stock, found {oos_count}")
-    
-    # Test 13: Bulk in_stock
-    print("\n[TEST 13] POST /api/admin/products/bulk - Bulk in_stock")
-    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
-        "ids": remaining_ids,
-        "action": "in_stock"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok'):
-            print(f"    ✅ PASS: Bulk in_stock affected {data.get('affected')} products")
-        else:
-            print(f"    ❌ FAIL: Response: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Verify outOfStock=false
-    r = admin_session.get(f"{API_URL}/admin/products")
-    if r.status_code == 200:
-        products = r.json().get('products', [])
-        in_stock_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('outOfStock') == False)
-        if in_stock_count == len(remaining_ids):
-            print(f"    ✅ Verified: Both products have outOfStock=false")
-        else:
-            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} in stock, found {in_stock_count}")
-    
-    # Test 14: Bulk delete
-    print("\n[TEST 14] POST /api/admin/products/bulk - Bulk delete")
-    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
-        "ids": remaining_ids,
-        "action": "delete"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 200:
-        data = r.json()
-        if data.get('ok') and data.get('affected') == 2:
-            print(f"    ✅ PASS: Bulk delete affected 2 products")
-        else:
-            print(f"    ❌ FAIL: Expected affected=2, got: {data}")
-    else:
-        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-    
-    # Verify products no longer in list
-    r = admin_session.get(f"{API_URL}/admin/products")
-    if r.status_code == 200:
-        products = r.json().get('products', [])
-        deleted_count = sum(1 for p in products if p['id'] in remaining_ids)
-        if deleted_count == 0:
-            print(f"    ✅ Verified: Deleted products no longer in GET /api/admin/products")
-        else:
-            print(f"    ⚠️  Warning: Found {deleted_count} deleted products still in list")
-    
-    # Test 15: Empty ids array
-    print("\n[TEST 15] POST /api/admin/products/bulk - Empty ids array")
-    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
-        "ids": [],
-        "action": "delete"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 400:
-        data = r.json()
-        if 'No products selected' in data.get('error', ''):
-            print(f"    ✅ PASS: Rejected with 400 'No products selected'")
-        else:
-            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
-    else:
-        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
-    
-    # Test 16: Unknown action
-    print("\n[TEST 16] POST /api/admin/products/bulk - Unknown action")
-    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
-        "ids": [fake_id],
-        "action": "nuke"
-    })
-    print(f"    Status: {r.status_code}")
-    if r.status_code == 400:
-        data = r.json()
-        if 'Unknown action' in data.get('error', ''):
-            print(f"    ✅ PASS: Rejected with 400 'Unknown action'")
-        else:
-            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
-    else:
-        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
-    
-    # Test 17: Non-admin session (retailer)
-    print("\n[TEST 17] Non-admin session - Retailer attempting admin endpoint")
-    retailer_session = requests.Session()
-    r = retailer_session.post(f"{API_URL}/auth/login", json={
-        "email": "demo@procur.in",
-        "password": "Demo@2026"
-    })
-    if r.status_code == 200:
-        r = retailer_session.post(f"{API_URL}/admin/products/bulk", json={
-            "ids": [fake_id],
-            "action": "delete"
-        })
-        print(f"    Status: {r.status_code}")
-        if r.status_code == 403:
-            print(f"    ✅ PASS: Retailer rejected with 403")
-        else:
-            print(f"    ❌ FAIL: Expected 403, got {r.status_code}: {r.text}")
-    else:
-        print(f"    ⚠️  Warning: Could not login as retailer")
-    
-    # Test 18: Regression - old publish toggle endpoint still works
-    print("\n[TEST 18] Regression - POST /api/admin/products/{id}/publish still works")
-    # Create one more product for this test
-    rand2 = random_suffix()
-    r = mfr_session.post(f"{API_URL}/products/bulk", json={
-        "rows": [{"name": f"RegTest-{rand2}", "sku": f"REG-{rand2}", "category": "Sports Shoes", "mrp": 100}]
-    })
-    if r.status_code == 201:
-        r = mfr_session.get(f"{API_URL}/products/mine")
-        if r.status_code == 200:
-            products = r.json().get('products', [])
-            reg_product = next((p for p in products if p['name'].startswith(f"RegTest-{rand2}")), None)
-            if reg_product:
-                reg_id = reg_product['id']
-                r = admin_session.post(f"{API_URL}/admin/products/{reg_id}/publish", json={"published": True})
-                print(f"    Status: {r.status_code}")
-                if r.status_code == 200:
-                    data = r.json()
-                    if data.get('ok'):
-                        print(f"    ✅ PASS: Old publish toggle endpoint still works")
-                    else:
-                        print(f"    ❌ FAIL: Response: {data}")
-                else:
-                    print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
-            else:
-                print(f"    ⚠️  Warning: Could not find regression test product")
-        else:
-            print(f"    ⚠️  Warning: Could not fetch products for regression test")
-    else:
-        print(f"    ⚠️  Warning: Could not create product for regression test")
-    
-    print("\n" + "="*80)
-    print("ADMIN PRODUCT CRUD & BULK ACTIONS TEST COMPLETE")
-    print("="*80)
-
-if __name__ == "__main__":
     try:
-        test_admin_product_crud_and_bulk()
+        resp = session.get(f"{API_BASE}/admin/reports?days=90")
+        
+        # Check status
+        if resp.status_code != 200:
+            print_test("GET /admin/reports?days=90", False, f"Expected 200, got {resp.status_code}")
+            return False
+        
+        data = resp.json()
+        
+        # Check top-level structure
+        if not data.get('ok'):
+            print_test("Response ok field", False, f"ok={data.get('ok')}")
+            return False
+        
+        report = data.get('report')
+        if not report:
+            print_test("Report object present", False, "report field missing")
+            return False
+        
+        print_test("GET /admin/reports?days=90 - Status 200", True, f"Response: {resp.status_code}")
+        
+        # Check windowDays
+        if report.get('windowDays') != 90:
+            print_test("windowDays field", False, f"Expected 90, got {report.get('windowDays')}")
+            return False
+        print_test("windowDays field", True, f"windowDays={report.get('windowDays')}")
+        
+        # Check totals structure
+        totals = report.get('totals', {})
+        required_totals = ['gmv', 'gst', 'platformFee', 'handlingFee', 'commission', 'payout', 'orders', 'sellerOrders', 'items']
+        missing_totals = [f for f in required_totals if f not in totals]
+        
+        if missing_totals:
+            print_test("totals fields", False, f"Missing fields: {missing_totals}")
+            return False
+        print_test("totals fields", True, f"All required fields present: {required_totals}")
+        
+        # Check topRetailers structure
+        top_retailers = report.get('topRetailers')
+        if not isinstance(top_retailers, list):
+            print_test("topRetailers is array", False, f"Expected array, got {type(top_retailers)}")
+            return False
+        print_test("topRetailers is array", True, f"Length: {len(top_retailers)}")
+        
+        # If non-empty, check structure
+        if len(top_retailers) > 0:
+            retailer = top_retailers[0]
+            required_retailer_fields = ['retailerId', 'name', 'email', 'city', 'orders', 'items', 'spend']
+            missing_retailer_fields = [f for f in required_retailer_fields if f not in retailer]
+            if missing_retailer_fields:
+                print_test("topRetailers structure", False, f"Missing fields: {missing_retailer_fields}")
+                return False
+            print_test("topRetailers structure", True, f"Sample: {retailer.get('name')} - {retailer.get('orders')} orders")
+        else:
+            print_test("topRetailers structure", True, "Empty array (no data yet)")
+        
+        # Check cities structure
+        cities = report.get('cities')
+        if not isinstance(cities, list):
+            print_test("cities is array", False, f"Expected array, got {type(cities)}")
+            return False
+        print_test("cities is array", True, f"Length: {len(cities)}")
+        
+        # If non-empty, check structure
+        if len(cities) > 0:
+            city = cities[0]
+            required_city_fields = ['city', 'state', 'orders', 'gmv', 'retailers']
+            missing_city_fields = [f for f in required_city_fields if f not in city]
+            if missing_city_fields:
+                print_test("cities structure", False, f"Missing fields: {missing_city_fields}")
+                return False
+            print_test("cities structure", True, f"Sample: {city.get('city')}, {city.get('state')} - {city.get('retailers')} retailers")
+        else:
+            print_test("cities structure", True, "Empty array (no data yet)")
+        
+        # Check topSellers structure (should still be present)
+        top_sellers = report.get('topSellers')
+        if not isinstance(top_sellers, list):
+            print_test("topSellers is array", False, f"Expected array, got {type(top_sellers)}")
+            return False
+        
+        if len(top_sellers) > 0:
+            seller = top_sellers[0]
+            required_seller_fields = ['manufacturerId', 'name', 'code', 'orders', 'items', 'retailerRevenue', 'payout', 'commission']
+            missing_seller_fields = [f for f in required_seller_fields if f not in seller]
+            if missing_seller_fields:
+                print_test("topSellers structure", False, f"Missing fields: {missing_seller_fields}")
+                return False
+            print_test("topSellers structure", True, f"Sample: {seller.get('name')} ({seller.get('code')}) - {seller.get('orders')} orders")
+        else:
+            print_test("topSellers structure", True, "Empty array (no data yet)")
+        
+        # Check trend
+        trend = report.get('trend')
+        if not isinstance(trend, list):
+            print_test("trend is array", False, f"Expected array, got {type(trend)}")
+            return False
+        print_test("trend is array", True, f"Length: {len(trend)}")
+        
+        print("\n✅ SCENARIO 1 PASSED: Enhanced reports payload structure correct\n")
+        return True
+        
     except Exception as e:
-        print(f"\n❌ TEST FAILED WITH EXCEPTION: {e}")
-        import traceback
-        traceback.print_exc()
+        print_test("Enhanced reports test", False, f"Exception: {str(e)}")
+        return False
+
+def test_403_boundaries(admin_session):
+    """SCENARIO 2: 403 boundaries on /admin/reports"""
+    print("\n" + "="*80)
+    print("SCENARIO 2: 403 Boundaries on /admin/reports")
+    print("="*80 + "\n")
+    
+    all_passed = True
+    
+    # Test retailer
+    retailer_session = login_user(RETAILER_CREDS)
+    if retailer_session:
+        resp = retailer_session.get(f"{API_BASE}/admin/reports?days=30")
+        if resp.status_code == 403:
+            print_test("Retailer access to /admin/reports", True, f"Correctly rejected with 403")
+        else:
+            print_test("Retailer access to /admin/reports", False, f"Expected 403, got {resp.status_code}")
+            all_passed = False
+    else:
+        print_test("Retailer login", False, "Could not login as retailer")
+        all_passed = False
+    
+    # Test manufacturer
+    mfr_session = login_user(MANUFACTURER_CREDS)
+    if mfr_session:
+        resp = mfr_session.get(f"{API_BASE}/admin/reports?days=30")
+        if resp.status_code == 403:
+            print_test("Manufacturer access to /admin/reports", True, f"Correctly rejected with 403")
+        else:
+            print_test("Manufacturer access to /admin/reports", False, f"Expected 403, got {resp.status_code}")
+            all_passed = False
+    else:
+        print_test("Manufacturer login", False, "Could not login as manufacturer")
+        all_passed = False
+    
+    # Test unauthenticated
+    unauth_session = requests.Session()
+    resp = unauth_session.get(f"{API_BASE}/admin/reports?days=30")
+    if resp.status_code == 403:
+        print_test("Unauthenticated access to /admin/reports", True, f"Correctly rejected with 403")
+    else:
+        print_test("Unauthenticated access to /admin/reports", False, f"Expected 403, got {resp.status_code}")
+        all_passed = False
+    
+    if all_passed:
+        print("\n✅ SCENARIO 2 PASSED: All 403 boundaries working correctly\n")
+    else:
+        print("\n❌ SCENARIO 2 FAILED: Some boundaries not working\n")
+    
+    return all_passed
+
+def test_export_csv(session):
+    """SCENARIO 3: Export CSV"""
+    print("\n" + "="*80)
+    print("SCENARIO 3: Export CSV")
+    print("="*80 + "\n")
+    
+    all_passed = True
+    
+    # Test manufacturers CSV
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=csv")
+    
+    if resp.status_code != 200:
+        print_test("Export manufacturers CSV - Status", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    else:
+        print_test("Export manufacturers CSV - Status", True, "200 OK")
+    
+    # Check Content-Type
+    content_type = resp.headers.get('Content-Type', '')
+    if 'text/csv' in content_type:
+        print_test("Export manufacturers CSV - Content-Type", True, f"{content_type}")
+    else:
+        print_test("Export manufacturers CSV - Content-Type", False, f"Expected text/csv, got {content_type}")
+        all_passed = False
+    
+    # Check Content-Disposition
+    content_disp = resp.headers.get('Content-Disposition', '')
+    if content_disp.startswith('attachment; filename="procur-manufacturers-'):
+        print_test("Export manufacturers CSV - Content-Disposition", True, f"{content_disp[:60]}...")
+    else:
+        print_test("Export manufacturers CSV - Content-Disposition", False, f"Unexpected: {content_disp}")
+        all_passed = False
+    
+    # Check body
+    body = resp.text
+    if len(body) > 0:
+        lines = body.split('\n')
+        header = lines[0] if len(lines) > 0 else ''
+        expected_header = 'Rank,Manufacturer,Code,Sub-orders,Items,Retailer Revenue (₹),Payout (₹),Commission (₹)'
+        if header == expected_header:
+            print_test("Export manufacturers CSV - Header", True, f"Correct header row")
+        else:
+            print_test("Export manufacturers CSV - Header", False, f"Expected: {expected_header}\nGot: {header}")
+            all_passed = False
+        print_test("Export manufacturers CSV - Body", True, f"Non-empty body ({len(body)} bytes, {len(lines)} lines)")
+    else:
+        print_test("Export manufacturers CSV - Body", False, "Empty body")
+        all_passed = False
+    
+    # Test retailers CSV
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=retailers&days=30&format=csv")
+    
+    if resp.status_code == 200:
+        body = resp.text
+        lines = body.split('\n')
+        header = lines[0] if len(lines) > 0 else ''
+        expected_header = 'Rank,Retailer,Email,City,Orders,Items,Total Spend (₹)'
+        if header == expected_header:
+            print_test("Export retailers CSV - Header", True, f"Correct header row")
+        else:
+            print_test("Export retailers CSV - Header", False, f"Expected: {expected_header}\nGot: {header}")
+            all_passed = False
+    else:
+        print_test("Export retailers CSV", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    
+    # Test cities CSV
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=cities&days=30&format=csv")
+    
+    if resp.status_code == 200:
+        body = resp.text
+        lines = body.split('\n')
+        header = lines[0] if len(lines) > 0 else ''
+        expected_header = 'Rank,City,State,Orders,GMV (₹),Unique Retailers'
+        if header == expected_header:
+            print_test("Export cities CSV - Header", True, f"Correct header row")
+        else:
+            print_test("Export cities CSV - Header", False, f"Expected: {expected_header}\nGot: {header}")
+            all_passed = False
+    else:
+        print_test("Export cities CSV", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    
+    if all_passed:
+        print("\n✅ SCENARIO 3 PASSED: CSV export working correctly\n")
+    else:
+        print("\n❌ SCENARIO 3 FAILED: Some CSV exports not working\n")
+    
+    return all_passed
+
+def test_export_xlsx(session):
+    """SCENARIO 4: Export XLSX"""
+    print("\n" + "="*80)
+    print("SCENARIO 4: Export XLSX")
+    print("="*80 + "\n")
+    
+    all_passed = True
+    
+    # Test retailers XLSX
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=retailers&days=30&format=xlsx")
+    
+    if resp.status_code != 200:
+        print_test("Export retailers XLSX - Status", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    else:
+        print_test("Export retailers XLSX - Status", True, "200 OK")
+    
+    # Check Content-Type
+    content_type = resp.headers.get('Content-Type', '')
+    if 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' in content_type:
+        print_test("Export retailers XLSX - Content-Type", True, f"Correct XLSX content type")
+    else:
+        print_test("Export retailers XLSX - Content-Type", False, f"Expected XLSX content type, got {content_type}")
+        all_passed = False
+    
+    # Check Content-Disposition
+    content_disp = resp.headers.get('Content-Disposition', '')
+    if '.xlsx' in content_disp:
+        print_test("Export retailers XLSX - Content-Disposition", True, f"Contains .xlsx extension")
+    else:
+        print_test("Export retailers XLSX - Content-Disposition", False, f"Missing .xlsx: {content_disp}")
+        all_passed = False
+    
+    # Check body is binary and has ZIP magic (XLSX is a ZIP file)
+    body = resp.content
+    if len(body) > 100:
+        print_test("Export retailers XLSX - Body size", True, f"{len(body)} bytes")
+        # Check for ZIP magic bytes (PK\x03\x04)
+        if body[:4] == b'PK\x03\x04':
+            print_test("Export retailers XLSX - ZIP magic", True, "First 4 bytes = PK\\x03\\x04 (ZIP)")
+        else:
+            print_test("Export retailers XLSX - ZIP magic", False, f"First 4 bytes: {body[:4].hex()}")
+            all_passed = False
+    else:
+        print_test("Export retailers XLSX - Body size", False, f"Too small: {len(body)} bytes")
+        all_passed = False
+    
+    # Test format=excel (should behave same as xlsx)
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=excel")
+    
+    if resp.status_code == 200:
+        content_type = resp.headers.get('Content-Type', '')
+        if 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' in content_type:
+            print_test("Export format=excel", True, "Behaves same as xlsx")
+        else:
+            print_test("Export format=excel", False, f"Expected XLSX content type, got {content_type}")
+            all_passed = False
+    else:
+        print_test("Export format=excel", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    
+    if all_passed:
+        print("\n✅ SCENARIO 4 PASSED: XLSX export working correctly\n")
+    else:
+        print("\n❌ SCENARIO 4 FAILED: Some XLSX exports not working\n")
+    
+    return all_passed
+
+def test_export_pdf(session):
+    """SCENARIO 5: Export PDF"""
+    print("\n" + "="*80)
+    print("SCENARIO 5: Export PDF")
+    print("="*80 + "\n")
+    
+    all_passed = True
+    
+    # Test summary PDF
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=summary&days=30&format=pdf")
+    
+    if resp.status_code != 200:
+        print_test("Export summary PDF - Status", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    else:
+        print_test("Export summary PDF - Status", True, "200 OK")
+    
+    # Check Content-Type
+    content_type = resp.headers.get('Content-Type', '')
+    if 'application/pdf' in content_type:
+        print_test("Export summary PDF - Content-Type", True, f"{content_type}")
+    else:
+        print_test("Export summary PDF - Content-Type", False, f"Expected application/pdf, got {content_type}")
+        all_passed = False
+    
+    # Check Content-Disposition
+    content_disp = resp.headers.get('Content-Disposition', '')
+    if '.pdf' in content_disp:
+        print_test("Export summary PDF - Content-Disposition", True, f"Contains .pdf extension")
+    else:
+        print_test("Export summary PDF - Content-Disposition", False, f"Missing .pdf: {content_disp}")
+        all_passed = False
+    
+    # Check body is binary and has PDF magic
+    body = resp.content
+    if len(body) > 500:
+        print_test("Export summary PDF - Body size", True, f"{len(body)} bytes")
+        # Check for PDF magic bytes (%PDF)
+        if body[:4] == b'%PDF':
+            print_test("Export summary PDF - PDF magic", True, "First 4 bytes = %PDF")
+        else:
+            print_test("Export summary PDF - PDF magic", False, f"First 4 bytes: {body[:4]}")
+            all_passed = False
+    else:
+        print_test("Export summary PDF - Body size", False, f"Too small: {len(body)} bytes")
+        all_passed = False
+    
+    if all_passed:
+        print("\n✅ SCENARIO 5 PASSED: PDF export working correctly\n")
+    else:
+        print("\n❌ SCENARIO 5 FAILED: PDF export not working\n")
+    
+    return all_passed
+
+def test_export_auth_boundaries(admin_session):
+    """SCENARIO 6: Export auth boundaries"""
+    print("\n" + "="*80)
+    print("SCENARIO 6: Export Auth Boundaries")
+    print("="*80 + "\n")
+    
+    all_passed = True
+    
+    # Test retailer
+    retailer_session = login_user(RETAILER_CREDS)
+    if retailer_session:
+        resp = retailer_session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=csv")
+        if resp.status_code == 403:
+            print_test("Retailer access to export", True, f"Correctly rejected with 403")
+        else:
+            print_test("Retailer access to export", False, f"Expected 403, got {resp.status_code}")
+            all_passed = False
+    else:
+        print_test("Retailer login", False, "Could not login as retailer")
+        all_passed = False
+    
+    # Test manufacturer
+    mfr_session = login_user(MANUFACTURER_CREDS)
+    if mfr_session:
+        resp = mfr_session.get(f"{API_BASE}/admin/reports/export?type=retailers&days=30&format=xlsx")
+        if resp.status_code == 403:
+            print_test("Manufacturer access to export", True, f"Correctly rejected with 403")
+        else:
+            print_test("Manufacturer access to export", False, f"Expected 403, got {resp.status_code}")
+            all_passed = False
+    else:
+        print_test("Manufacturer login", False, "Could not login as manufacturer")
+        all_passed = False
+    
+    # Test unauthenticated
+    unauth_session = requests.Session()
+    resp = unauth_session.get(f"{API_BASE}/admin/reports/export?type=summary&days=30&format=pdf")
+    if resp.status_code == 403:
+        print_test("Unauthenticated access to export", True, f"Correctly rejected with 403")
+    else:
+        print_test("Unauthenticated access to export", False, f"Expected 403, got {resp.status_code}")
+        all_passed = False
+    
+    if all_passed:
+        print("\n✅ SCENARIO 6 PASSED: All export auth boundaries working correctly\n")
+    else:
+        print("\n❌ SCENARIO 6 FAILED: Some export boundaries not working\n")
+    
+    return all_passed
+
+def test_bad_params(session):
+    """SCENARIO 7: Bad params"""
+    print("\n" + "="*80)
+    print("SCENARIO 7: Bad Params Handling")
+    print("="*80 + "\n")
+    
+    all_passed = True
+    
+    # Test format=unknown (should default to CSV)
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=unknown")
+    if resp.status_code == 200:
+        content_type = resp.headers.get('Content-Type', '')
+        if 'text/csv' in content_type:
+            print_test("format=unknown defaults to CSV", True, f"Content-Type: {content_type}")
+        else:
+            print_test("format=unknown defaults to CSV", False, f"Expected text/csv, got {content_type}")
+            all_passed = False
+    else:
+        print_test("format=unknown", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    
+    # Test type=unknown (should default to summary)
+    resp = session.get(f"{API_BASE}/admin/reports/export?type=unknown&days=30&format=csv")
+    if resp.status_code == 200:
+        body = resp.text
+        lines = body.split('\n')
+        header = lines[0] if len(lines) > 0 else ''
+        if header == 'Metric,Value':
+            print_test("type=unknown defaults to summary", True, f"Header: {header}")
+        else:
+            print_test("type=unknown defaults to summary", False, f"Expected 'Metric,Value', got {header}")
+            all_passed = False
+    else:
+        print_test("type=unknown", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    
+    # Test days=9999 (should be clamped to 365)
+    resp = session.get(f"{API_BASE}/admin/reports?days=9999")
+    if resp.status_code == 200:
+        data = resp.json()
+        window_days = data.get('report', {}).get('windowDays')
+        if window_days == 365:
+            print_test("days=9999 clamped to 365", True, f"windowDays={window_days}")
+        else:
+            print_test("days=9999 clamped to 365", False, f"Expected 365, got {window_days}")
+            all_passed = False
+    else:
+        print_test("days=9999", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    
+    # Test days=0 (should be clamped to 1)
+    resp = session.get(f"{API_BASE}/admin/reports?days=0")
+    if resp.status_code == 200:
+        data = resp.json()
+        window_days = data.get('report', {}).get('windowDays')
+        if window_days == 1:
+            print_test("days=0 clamped to 1", True, f"windowDays={window_days}")
+        else:
+            print_test("days=0 clamped to 1", False, f"Expected 1, got {window_days}")
+            all_passed = False
+    else:
+        print_test("days=0", False, f"Expected 200, got {resp.status_code}")
+        all_passed = False
+    
+    if all_passed:
+        print("\n✅ SCENARIO 7 PASSED: Bad params handled correctly\n")
+    else:
+        print("\n❌ SCENARIO 7 FAILED: Some param handling not working\n")
+    
+    return all_passed
+
+def main():
+    """Main test runner"""
+    print("\n" + "="*80)
+    print("ADMIN REPORTS & EXPORT BACKEND TESTING")
+    print("="*80)
+    print(f"Base URL: {BASE_URL}")
+    print(f"API Base: {API_BASE}")
+    print("="*80 + "\n")
+    
+    # Login as admin
+    admin_session = login_admin()
+    if not admin_session:
+        print("❌ FATAL: Could not login as admin. Aborting tests.")
+        sys.exit(1)
+    
+    results = []
+    
+    # Run all scenarios
+    results.append(("SCENARIO 1: Enhanced Reports Payload", test_enhanced_reports_payload(admin_session)))
+    results.append(("SCENARIO 2: 403 Boundaries", test_403_boundaries(admin_session)))
+    results.append(("SCENARIO 3: Export CSV", test_export_csv(admin_session)))
+    results.append(("SCENARIO 4: Export XLSX", test_export_xlsx(admin_session)))
+    results.append(("SCENARIO 5: Export PDF", test_export_pdf(admin_session)))
+    results.append(("SCENARIO 6: Export Auth Boundaries", test_export_auth_boundaries(admin_session)))
+    results.append(("SCENARIO 7: Bad Params", test_bad_params(admin_session)))
+    
+    # Summary
+    print("\n" + "="*80)
+    print("TEST SUMMARY")
+    print("="*80 + "\n")
+    
+    passed = sum(1 for _, result in results if result)
+    total = len(results)
+    
+    for name, result in results:
+        status = "✅ PASS" if result else "❌ FAIL"
+        print(f"{status}: {name}")
+    
+    print(f"\n{'='*80}")
+    print(f"TOTAL: {passed}/{total} scenarios passed ({passed*100//total}%)")
+    print(f"{'='*80}\n")
+    
+    if passed == total:
+        print("✅ ALL TESTS PASSED - Admin Reports & Export endpoints working correctly\n")
+        sys.exit(0)
+    else:
+        print(f"❌ {total - passed} SCENARIO(S) FAILED - See details above\n")
+        sys.exit(1)
+
+if __name__ == '__main__':
+    main()

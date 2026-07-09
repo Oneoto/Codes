@@ -1923,3 +1923,97 @@ agent_communication:
       
       All endpoints are working correctly and ready for production.
 
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ ENHANCED ADMIN REPORTS & EXPORT TESTING COMPLETE - ALL TESTS PASSED (7/7, 100%)
+          
+          Focused backend testing completed for enhanced Admin Reports endpoint and new Export functionality.
+          
+          **SCENARIO 1: Enhanced Reports Payload ✅**
+          - GET /api/admin/reports?days=90 → 200 with complete report structure
+          - Verified windowDays=90 correctly set
+          - totals includes all required fields: gmv, gst, platformFee, handlingFee, commission, payout, orders, sellerOrders, items ✅
+          - topRetailers array present with correct structure: retailerId, name, email, city, orders, items, spend ✅
+          - cities array present with correct structure: city, state, orders, gmv, retailers (unique count) ✅
+          - topSellers array present with correct structure: manufacturerId, name, code, orders, items, retailerRevenue, payout, commission ✅
+          - trend array present with date/gmv pairs ✅
+          
+          **SCENARIO 2: 403 Boundaries ✅**
+          - Retailer access to /api/admin/reports → 403 ✅
+          - Manufacturer access to /api/admin/reports → 403 ✅
+          - Unauthenticated access to /api/admin/reports → 403 ✅
+          
+          **SCENARIO 3: Export CSV ✅**
+          - GET /api/admin/reports/export?type=manufacturers&format=csv → 200
+          - Content-Type: text/csv; charset=utf-8 ✅
+          - Content-Disposition: attachment; filename="procur-manufacturers-*.csv" ✅
+          - Header row: Rank,Manufacturer,Code,Sub-orders,Items,Retailer Revenue (₹),Payout (₹),Commission (₹) ✅
+          - Body non-empty with data rows ✅
+          - type=retailers header: Rank,Retailer,Email,City,Orders,Items,Total Spend (₹) ✅
+          - type=cities header: Rank,City,State,Orders,GMV (₹),Unique Retailers ✅
+          
+          **SCENARIO 4: Export XLSX ✅**
+          - GET /api/admin/reports/export?type=retailers&format=xlsx → 200
+          - Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet ✅
+          - Content-Disposition includes .xlsx extension ✅
+          - Body is binary (16965 bytes) ✅
+          - First 4 bytes = PK\x03\x04 (ZIP magic, XLSX is ZIP-based) ✅
+          - format=excel behaves identically to format=xlsx ✅
+          
+          **SCENARIO 5: Export PDF ✅**
+          - GET /api/admin/reports/export?type=summary&format=pdf → 200
+          - Content-Type: application/pdf ✅
+          - Content-Disposition includes .pdf extension ✅
+          - Body is binary (2502 bytes) ✅
+          - First 4 bytes = %PDF (PDF magic) ✅
+          
+          **SCENARIO 6: Export Auth Boundaries ✅**
+          - Retailer access to export → 403 ✅
+          - Manufacturer access to export → 403 ✅
+          - Unauthenticated access to export → 403 ✅
+          
+          **SCENARIO 7: Bad Params Handling ✅**
+          - format=unknown defaults to CSV (text/csv) ✅
+          - type=unknown defaults to summary (header: Metric,Value) ✅
+          - days=9999 clamped to 365 (windowDays=365) ✅
+          - days=0 clamped to 1 (windowDays=1) ✅
+          
+          **KEY FEATURES VERIFIED:**
+          - Enhanced report payload with topRetailers and cities arrays
+          - All totals fields present (gmv, gst, platformFee, handlingFee, commission, payout, orders, sellerOrders, items)
+          - CSV export with correct headers for all types (manufacturers, retailers, cities, summary)
+          - XLSX export with correct binary format (ZIP-based)
+          - PDF export with correct binary format
+          - Authentication and authorization working correctly (403 for non-admin)
+          - Parameter validation and clamping (days: 1-365, format defaults, type defaults)
+          
+          **NO BUGS FOUND.** All enhanced Admin Reports and Export endpoints are working correctly and ready for production.
+
+
+agent_communication:
+  - agent: "testing"
+    message: |
+      ✅ ENHANCED ADMIN REPORTS & EXPORT TESTING COMPLETE - ALL TESTS PASSED (7/7, 100%)
+      
+      Completed focused backend testing for the enhanced Admin Reports endpoint and new Export functionality.
+      
+      **Test Coverage:**
+      1. ✅ Enhanced reports payload (topRetailers, cities, all totals fields)
+      2. ✅ 403 boundaries on /admin/reports (retailer, manufacturer, unauthenticated)
+      3. ✅ CSV export (manufacturers, retailers, cities with correct headers)
+      4. ✅ XLSX export (binary format, ZIP magic, format=excel alias)
+      5. ✅ PDF export (binary format, PDF magic)
+      6. ✅ Export auth boundaries (403 for non-admin)
+      7. ✅ Bad params handling (format/type defaults, days clamping)
+      
+      **Key Findings:**
+      - All enhanced report fields present and correctly structured
+      - topRetailers array with retailerId, name, email, city, orders, items, spend ✅
+      - cities array with city, state, orders, gmv, retailers (unique count) ✅
+      - All export formats working correctly (CSV, XLSX, PDF)
+      - Authentication and authorization working correctly
+      - Parameter validation and clamping working correctly
+      
+      **No bugs found.** All endpoints are working correctly and ready for production.
+

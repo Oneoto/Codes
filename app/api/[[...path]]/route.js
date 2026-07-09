@@ -255,6 +255,27 @@ export async function GET(request, { params }) {
         const { getReportsData } = await import('@/lib/admin/admin-service')
         return json({ ok: true, report: await getReportsData({ days }) })
       }
+      if (path === 'admin/reports/export') {
+        const url = new URL(request.url)
+        const days = Math.max(1, Math.min(365, Number(url.searchParams.get('days') || 30)))
+        const format = String(url.searchParams.get('format') || 'csv').toLowerCase()
+        const type = String(url.searchParams.get('type') || 'summary').toLowerCase()
+        const { getReportsData } = await import('@/lib/admin/admin-service')
+        const { exportCsv, exportXlsx, exportPdf } = await import('@/lib/admin/report-exporter')
+        const report = await getReportsData({ days })
+        let out
+        if (format === 'xlsx' || format === 'excel') out = exportXlsx(report, type)
+        else if (format === 'pdf')                   out = await exportPdf(report, type)
+        else                                          out = exportCsv(report, type)
+        return new Response(out.body, {
+          status: 200,
+          headers: {
+            'Content-Type': out.contentType,
+            'Content-Disposition': `attachment; filename="${out.filename}"`,
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
       if (path === 'admin/marketing/promos') {
         const { listPromoCodes } = await import('@/lib/marketing/promo-service')
         return json({ ok: true, promos: await listPromoCodes() })
