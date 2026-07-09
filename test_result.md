@@ -1545,6 +1545,63 @@ agent_communication:
           - Fix 2: All validation errors now return proper HTTP status codes (400 for validation errors, 404 for not found, 201 for creation)
           
           No regressions detected. All 21 previously passing scenarios remain working.
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ USER MANAGEMENT ENDPOINTS TESTING COMPLETE - ALL TESTS PASSED (18/18, 100%)
+          
+          Comprehensive testing completed for newly-added User Management admin endpoints:
+          - POST /api/admin/users (create user)
+          - POST /api/admin/users/{id}/reset-password (reset password)
+          - GET /api/admin/users/{id}/detail (user detail)
+          
+          **TEST RESULTS:**
+          
+          1. ✅ ENDPOINT 1: POST /api/admin/users (6/6 PASSED)
+             - Valid manufacturer creation: 201 with role='manufacturer', status='active', onboardingCompleted=false, no password_hash in response ✅
+             - Short password (< 6 chars): 400 "Password must be at least 6 characters." ✅
+             - Invalid email: 400 "Please enter a valid email." ✅
+             - Invalid role ('ceo'): 400 "Role must be manufacturer or retailer." ✅
+             - Duplicate email: 400 "A user with this email already exists." ✅
+             - Valid retailer creation: 201 with role='retailer' ✅
+          
+          2. ✅ ENDPOINT 2: POST /api/admin/users/{id}/reset-password (5/5 PASSED)
+             - Valid password reset: 200 with ok:true ✅
+             - Verify login with new password: User can successfully login with new password ✅
+             - Admin password reset blocked: 400 "Admin passwords cannot be reset from this panel." ✅
+             - Unknown user ID: 400 "User not found." ✅
+             - Short password (< 6 chars): 400 "Password must be at least 6 characters." ✅
+          
+          3. ✅ ENDPOINT 3: GET /api/admin/users/{id}/detail (3/3 PASSED)
+             - Manufacturer detail: 200 with user, stats (productsTotal, ordersTotal, revenue), products[], sellerOrders[] ✅
+               • Verified: seller@procur.in has 8 products, 3 orders, ₹13,177 revenue
+             - Retailer detail: 200 with user, stats (ordersTotal, spend, delivered), orders[] ✅
+               • Verified: demo@procur.in has 7 orders, ₹0 spend, 0 delivered
+             - Unknown user ID: 404 "User not found." ✅
+          
+          4. ✅ AUTH BOUNDARIES (3/3 PASSED)
+             - Unauthenticated access: All 3 endpoints return 403 ✅
+             - Retailer session: All 3 endpoints return 403 ✅
+             - Manufacturer session: All 3 endpoints return 403 ✅
+          
+          5. ✅ REGRESSION TEST (1/1 PASSED)
+             - POST /api/admin/users/{id}/status: Suspend/activate still works correctly ✅
+          
+          **KEY VALIDATIONS VERIFIED:**
+          - Email format validation (must contain @ and valid format)
+          - Password length validation (minimum 6 characters)
+          - Role validation (only 'manufacturer' or 'retailer' allowed)
+          - Duplicate email detection
+          - Admin password reset protection (admins cannot be reset via this endpoint)
+          - User not found handling (proper 400/404 responses)
+          - Authentication required (403 for unauthenticated)
+          - Authorization required (403 for non-admin roles)
+          - Password_hash never exposed in API responses
+          - New users created with status='active', onboardingCompleted=false
+          - User detail returns role-specific data (products for manufacturers, orders for retailers)
+          
+          **NO BUGS FOUND.** All User Management endpoints working correctly and ready for production.
+
 
 
          password : NYE@2022
@@ -1635,4 +1692,43 @@ agent_communication:
 
       Do NOT re-run bulk / seller-orders / payouts tests unless a regression is
       spotted. Report each scenario with status + response summary.
+
+  - agent: "testing"
+    message: |
+      ✅ USER MANAGEMENT ENDPOINTS TESTING COMPLETE - ALL TESTS PASSED (18/18, 100%)
+      
+      Completed comprehensive testing of newly-added User Management admin endpoints as requested.
+      
+      **ENDPOINTS TESTED:**
+      1. POST /api/admin/users (create user) - 6 tests
+      2. POST /api/admin/users/{id}/reset-password - 5 tests
+      3. GET /api/admin/users/{id}/detail - 3 tests
+      4. Auth boundaries (unauthenticated, retailer, manufacturer) - 3 tests
+      5. Regression test (status endpoint) - 1 test
+      
+      **KEY FINDINGS:**
+      
+      ✅ ALL ENDPOINTS WORKING CORRECTLY:
+      - Create user: Validates email, password (min 6 chars), role (manufacturer/retailer only), duplicate detection
+      - Reset password: Works for non-admin users, blocks admin password resets, validates password length
+      - User detail: Returns role-specific data (products for manufacturers, orders for retailers) with stats
+      - Auth boundaries: All endpoints correctly return 403 for non-admin users
+      - Regression: Status endpoint (suspend/activate) still works correctly
+      
+      ✅ VALIDATION WORKING:
+      - Email format validation ✅
+      - Password length (min 6 chars) ✅
+      - Role validation (only manufacturer/retailer) ✅
+      - Duplicate email detection ✅
+      - Admin password reset protection ✅
+      - User not found handling (400/404) ✅
+      - Authentication required (403) ✅
+      - Authorization required (403 for non-admin) ✅
+      
+      ✅ DATA INTEGRITY:
+      - password_hash never exposed in responses ✅
+      - New users created with status='active', onboardingCompleted=false ✅
+      - User detail returns correct stats and role-specific data ✅
+      
+      **NO BUGS FOUND.** All User Management endpoints are production-ready.
 

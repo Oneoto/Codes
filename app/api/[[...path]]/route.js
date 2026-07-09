@@ -233,6 +233,12 @@ export async function GET(request, { params }) {
         const { listUsers } = await import('@/lib/admin/admin-service')
         return json({ ok: true, users: await listUsers({ role: url.searchParams.get('role'), q: url.searchParams.get('q') }) })
       }
+      if (path.startsWith('admin/users/') && path.endsWith('/detail')) {
+        const id = path.slice('admin/users/'.length, -('/detail'.length))
+        const { getUserDetail } = await import('@/lib/admin/admin-service')
+        const r = await getUserDetail(id)
+        return json(r, r.ok ? 200 : 404)
+      }
       if (path === 'admin/products') {
         const url = new URL(request.url)
         const { listAllProductsAdmin } = await import('@/lib/admin/admin-service')
@@ -664,6 +670,17 @@ export async function POST(request, { params }) {
         const { setUserStatus } = await import('@/lib/admin/admin-service')
         const r = await setUserStatus(id, String(body?.status || ''))
         return json(r, r.ok ? 200 : 400)
+      }
+      if (path.startsWith('admin/users/') && path.endsWith('/reset-password')) {
+        const id = path.slice('admin/users/'.length, -('/reset-password'.length))
+        const { adminResetPassword } = await import('@/lib/admin/admin-service')
+        const r = await adminResetPassword(id, String(body?.password || ''))
+        return json(r, r.ok ? 200 : 400)
+      }
+      if (path === 'admin/users') {
+        const { adminCreateUser } = await import('@/lib/admin/admin-service')
+        const r = await adminCreateUser(body || {})
+        return json(r, r.ok ? 201 : 400)
       }
       if (path.startsWith('admin/products/') && path.endsWith('/publish')) {
         const id = path.slice('admin/products/'.length, -('/publish'.length))
