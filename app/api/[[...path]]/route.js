@@ -259,6 +259,22 @@ export async function GET(request, { params }) {
         const { listAllOrdersAdmin } = await import('@/lib/admin/admin-service')
         return json({ ok: true, orders: await listAllOrdersAdmin({ q: url.searchParams.get('q'), status: url.searchParams.get('status') }) })
       }
+      if (path === 'admin/seller-orders') {
+        const url = new URL(request.url)
+        const { listAllSellerOrdersAdmin, getSellerOrdersCountsAdmin } = await import('@/lib/logistics/logistics-service')
+        const [orders, counts] = await Promise.all([
+          listAllSellerOrdersAdmin({ q: url.searchParams.get('q'), status: url.searchParams.get('status') }),
+          getSellerOrdersCountsAdmin(),
+        ])
+        return json({ ok: true, orders, counts })
+      }
+      if (path.startsWith('admin/seller-orders/') && path.split('/').length === 3) {
+        const id = path.slice('admin/seller-orders/'.length)
+        const { getSellerOrderAdmin } = await import('@/lib/logistics/logistics-service')
+        const order = await getSellerOrderAdmin(id)
+        if (!order) return json({ ok: false, error: 'Not found.' }, 404)
+        return json({ ok: true, order })
+      }
       if (path === 'admin/reports') {
         const url = new URL(request.url)
         const days = Math.max(1, Math.min(365, Number(url.searchParams.get('days') || 30)))
@@ -772,6 +788,17 @@ export async function POST(request, { params }) {
         const { updatePlatformSettings } = await import('@/lib/platform/settings-service')
         const r = await updatePlatformSettings(body || {})
         return json(r, r.ok ? 200 : 400)
+      }
+      if (path.startsWith('admin/seller-orders/') && path.endsWith('/assign-logistics')) {
+        const id = path.slice('admin/seller-orders/'.length, -('/assign-logistics'.length))
+        const { assignLogistics } = await import('@/lib/logistics/logistics-service')
+        const r = await assignLogistics({
+          subOrderId: id,
+          courierName: body?.courierName,
+          adminId: s.userId,
+          notes: body?.notes,
+        })
+        return json(r, r.ok ? 200 : (r.code === 'NOT_FOUND' ? 404 : 400))
       }
       return json({ ok: false, error: 'Not found.' }, 404)
     }

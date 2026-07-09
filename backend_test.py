@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Backend API Testing Script for Procur B2B Marketplace
-Focused test: In-app Notifications feature under Marketing
+Backend Test Suite for Sprint 3.7 - Super Admin Order Management & Logistics Assignment
+========================================================================================
+Tests the new admin endpoints for seller-orders listing and logistics assignment.
 """
+
 import requests
-import sys
+import json
 import os
-import random
-import string
 from datetime import datetime
 
 # Base URL from environment
@@ -15,749 +15,707 @@ BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.pre
 API_BASE = f"{BASE_URL}/api"
 
 # Test credentials
-ADMIN_CREDS = {'username': 'stupidsid', 'password': 'NYE@2022'}
-RETAILER_CREDS = {'email': 'demo@procur.in', 'password': 'Demo@2026'}
-MANUFACTURER_CREDS = {'email': 'seller@procur.in', 'password': 'Seller@2026'}
+RETAILER_EMAIL = "demo@procur.in"
+RETAILER_PASSWORD = "Demo@2026"
 
-# Test state
-notification_ids = {}
-test_results = []
+MANUFACTURER_EMAIL = "seller@procur.in"
+MANUFACTURER_PASSWORD = "Seller@2026"
 
-def log_test(name, passed, details=""):
-    """Log test result"""
-    status = "✅ PASS" if passed else "❌ FAIL"
-    print(f"{status}: {name}")
-    if details:
-        print(f"   {details}")
-    test_results.append({'name': name, 'passed': passed, 'details': details})
+ADMIN_USERNAME = "stupidsid"
+ADMIN_PASSWORD = "NYE@2022"
 
-def random_string(length=8):
-    """Generate random string"""
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=length))
+# Global state
+retailer_session = requests.Session()
+manufacturer_session = requests.Session()
+admin_session = requests.Session()
 
-def login_admin():
-    """Login as admin and return session"""
-    session = requests.Session()
+parent_order_id = None
+sord_id = None
+sord_number = None
+test_product_sku = None
+
+def log(msg):
+    """Print timestamped log message"""
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+
+def test_retailer_login():
+    """Test 1: Retailer login"""
+    log("TEST 1: Retailer login")
     try:
-        resp = session.post(f"{API_BASE}/admin/auth/login", json=ADMIN_CREDS, timeout=10)
-        if resp.status_code == 200:
-            log_test("Admin login", True, f"Logged in as {ADMIN_CREDS['username']}")
-            return session
-        else:
-            log_test("Admin login", False, f"Status {resp.status_code}: {resp.text[:200]}")
-            return None
+        resp = retailer_session.post(
+            f"{API_BASE}/auth/login",
+            json={"email": RETAILER_EMAIL, "password": RETAILER_PASSWORD}
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Login failed: {data}"
+        log("✅ PASS: Retailer login successful")
+        return True
     except Exception as e:
-        log_test("Admin login", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Retailer login - {e}")
+        return False
+
+def test_manufacturer_login():
+    """Test 2: Manufacturer login"""
+    log("TEST 2: Manufacturer login")
+    try:
+        resp = manufacturer_session.post(
+            f"{API_BASE}/auth/login",
+            json={"email": MANUFACTURER_EMAIL, "password": MANUFACTURER_PASSWORD}
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Login failed: {data}"
+        log("✅ PASS: Manufacturer login successful")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Manufacturer login - {e}")
+        return False
+
+def test_admin_login():
+    """Test 3: Admin login via /api/admin/auth/login"""
+    log("TEST 3: Admin login")
+    try:
+        resp = admin_session.post(
+            f"{API_BASE}/admin/auth/login",
+            json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD}
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Admin login failed: {data}"
+        log("✅ PASS: Admin login successful")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Admin login - {e}")
+        return False
+
+def test_get_manufacturer_product():
+    """Test 4: Get a product from manufacturer's catalog"""
+    global test_product_sku
+    log("TEST 4: Get manufacturer product for order")
+    try:
+        # First get manufacturer's user ID
+        resp = manufacturer_session.get(f"{API_BASE}/auth/me")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
+        me_data = resp.json()
+        manufacturer_id = me_data.get('user', {}).get('id')
+        log(f"   Manufacturer ID: {manufacturer_id}")
+        
+        # Get public products and find one from this manufacturer
+        resp = retailer_session.get(f"{API_BASE}/products")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
+        data = resp.json()
+        products = data.get('products', [])
+        
+        # Find a product from seller@procur.in
+        manufacturer_product = None
+        for p in products:
+            if p.get('manufacturer', {}).get('id') == manufacturer_id:
+                manufacturer_product = p
+                break
+        
+        assert manufacturer_product is not None, "No products found from seller@procur.in"
+        test_product_sku = manufacturer_product['sku']
+        log(f"   Found product: {manufacturer_product['name']} (SKU: {test_product_sku})")
+        log("✅ PASS: Found manufacturer product")
+        return manufacturer_product
+    except Exception as e:
+        log(f"❌ FAIL: Get manufacturer product - {e}")
         return None
 
-def login_retailer():
-    """Login as retailer and return session"""
-    session = requests.Session()
+def test_place_order(product):
+    """Test 5: Retailer places order with manufacturer's product"""
+    global parent_order_id
+    log("TEST 5: Place order as retailer")
     try:
-        resp = session.post(f"{API_BASE}/auth/login", json=RETAILER_CREDS, timeout=10)
-        if resp.status_code == 200:
-            log_test("Retailer login", True, f"Logged in as {RETAILER_CREDS['email']}")
-            return session
-        else:
-            log_test("Retailer login", False, f"Status {resp.status_code}: {resp.text[:200]}")
-            return None
-    except Exception as e:
-        log_test("Retailer login", False, f"Exception: {str(e)}")
-        return None
-
-def login_manufacturer():
-    """Login as manufacturer and return session"""
-    session = requests.Session()
-    try:
-        resp = session.post(f"{API_BASE}/auth/login", json=MANUFACTURER_CREDS, timeout=10)
-        if resp.status_code == 200:
-            log_test("Manufacturer login", True, f"Logged in as {MANUFACTURER_CREDS['email']}")
-            return session
-        else:
-            log_test("Manufacturer login", False, f"Status {resp.status_code}: {resp.text[:200]}")
-            return None
-    except Exception as e:
-        log_test("Manufacturer login", False, f"Exception: {str(e)}")
-        return None
-
-def test_admin_send_notification_retailers(admin_session):
-    """Test 1: Send notification to retailers audience"""
-    try:
-        rand = random_string(6)
-        payload = {
-            'title': f'Test Retailer Announce-{rand}',
-            'message': 'Hi retailers, welcome to Procur!',
-            'audience': 'retailers',
-            'tone': 'info',
-            'ctaLabel': 'Explore',
-            'ctaHref': '/retailer/explore'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        # Get first image or use null
+        image = None
+        if product.get('images') and len(product['images']) > 0:
+            image = product['images'][0]
         
-        if resp.status_code == 201:
-            data = resp.json()
-            if data.get('ok') and 'notification' in data:
-                notif = data['notification']
-                if (notif.get('id') and notif.get('title') == payload['title'] and 
-                    notif.get('audience') == 'retailers' and notif.get('tone') == 'info' and
-                    'deliveredCount' in notif and 'sentAt' in notif and
-                    notif.get('ctaLabel') == 'Explore' and notif.get('ctaHref') == '/retailer/explore'):
-                    notification_ids['N1'] = notif['id']
-                    log_test("Send notification (retailers audience)", True, 
-                            f"Created notification {notif['id']}, deliveredCount: {notif.get('deliveredCount')}")
-                    return True
-                else:
-                    log_test("Send notification (retailers audience)", False, 
-                            f"Missing or incorrect fields in response: {data}")
-                    return False
-            else:
-                log_test("Send notification (retailers audience)", False, f"Invalid response structure: {data}")
-                return False
-        else:
-            log_test("Send notification (retailers audience)", False, 
-                    f"Expected 201, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        order_payload = {
+            "paymentMethod": "cod",
+            "address": {
+                "fullName": "Test Retailer",
+                "email": RETAILER_EMAIL,
+                "mobile": "9876543210",
+                "address": "123 Test Street, Building A",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pincode": "400001",
+                "country": "India"
+            },
+            "items": [
+                {
+                    "sku": product['sku'],
+                    "name": product['name'],
+                    "mrp": product['mrp'],
+                    "quantity": 5,
+                    "image": image
+                }
+            ]
+        }
+        
+        resp = retailer_session.post(f"{API_BASE}/orders", json=order_payload)
+        assert resp.status_code == 201, f"Expected 201, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Order creation failed: {data}"
+        
+        order = data.get('order', {})
+        parent_order_id = order.get('id')
+        order_number = order.get('orderNumber')
+        
+        assert parent_order_id, "No order ID returned"
+        log(f"   Order created: {order_number} (ID: {parent_order_id})")
+        log("✅ PASS: Order placed successfully")
+        return True
     except Exception as e:
-        log_test("Send notification (retailers audience)", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Place order - {e}")
         return False
 
-def test_admin_send_notification_manufacturers(admin_session):
-    """Test 2: Send notification to manufacturers audience"""
+def test_get_seller_order():
+    """Test 6: Manufacturer gets their seller order"""
+    global sord_id, sord_number
+    log("TEST 6: Get seller order as manufacturer")
     try:
-        rand = random_string(6)
-        payload = {
-            'title': f'Test Manufacturer Announce-{rand}',
-            'message': 'Hi manufacturers, welcome to Procur!',
-            'audience': 'manufacturers',
-            'tone': 'info',
-            'ctaLabel': 'Dashboard',
-            'ctaHref': '/seller/dashboard'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        resp = manufacturer_session.get(f"{API_BASE}/seller/orders")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to get seller orders: {data}"
         
-        if resp.status_code == 201:
-            data = resp.json()
-            if data.get('ok') and 'notification' in data:
-                notif = data['notification']
-                if notif.get('id') and notif.get('audience') == 'manufacturers':
-                    notification_ids['N2'] = notif['id']
-                    log_test("Send notification (manufacturers audience)", True, 
-                            f"Created notification {notif['id']}")
-                    return True
-                else:
-                    log_test("Send notification (manufacturers audience)", False, 
-                            f"Missing or incorrect fields: {data}")
-                    return False
-            else:
-                log_test("Send notification (manufacturers audience)", False, f"Invalid response: {data}")
-                return False
-        else:
-            log_test("Send notification (manufacturers audience)", False, 
-                    f"Expected 201, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        orders = data.get('orders', [])
+        assert len(orders) > 0, "No seller orders found"
+        
+        # Find the order we just created
+        seller_order = None
+        for order in orders:
+            if order.get('parentOrderId') == parent_order_id:
+                seller_order = order
+                break
+        
+        assert seller_order is not None, f"Seller order not found for parent {parent_order_id}"
+        sord_id = seller_order.get('id')
+        sord_number = seller_order.get('sellerOrderNumber')
+        
+        assert seller_order.get('status') == 'placed', f"Expected status 'placed', got {seller_order.get('status')}"
+        log(f"   Seller order: {sord_number} (ID: {sord_id})")
+        log(f"   Status: {seller_order.get('status')}")
+        log("✅ PASS: Seller order retrieved")
+        return True
     except Exception as e:
-        log_test("Send notification (manufacturers audience)", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Get seller order - {e}")
         return False
 
-def test_admin_send_notification_all(admin_session):
-    """Test 3: Send notification to everyone (audience: all, tone: promo)"""
+def test_accept_seller_order():
+    """Test 7: Manufacturer accepts the seller order"""
+    log("TEST 7: Accept seller order as manufacturer")
     try:
-        rand = random_string(6)
-        payload = {
-            'title': f'Test Promo All-{rand}',
-            'message': 'Special offer for all users!',
-            'audience': 'all',
-            'tone': 'promo',
-            'ctaLabel': 'View Offer',
-            'ctaHref': '/offers'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        resp = manufacturer_session.post(
+            f"{API_BASE}/seller/orders/{sord_id}/status",
+            json={"status": "accepted"}
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to accept order: {data}"
         
-        if resp.status_code == 201:
-            data = resp.json()
-            if data.get('ok') and 'notification' in data:
-                notif = data['notification']
-                if notif.get('id') and notif.get('audience') == 'all' and notif.get('tone') == 'promo':
-                    notification_ids['N3'] = notif['id']
-                    log_test("Send notification (audience: all, tone: promo)", True, 
-                            f"Created notification {notif['id']}")
-                    return True
-                else:
-                    log_test("Send notification (audience: all, tone: promo)", False, 
-                            f"Missing or incorrect fields: {data}")
-                    return False
-            else:
-                log_test("Send notification (audience: all, tone: promo)", False, f"Invalid response: {data}")
-                return False
-        else:
-            log_test("Send notification (audience: all, tone: promo)", False, 
-                    f"Expected 201, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        order = data.get('order', {})
+        assert order.get('status') == 'accepted', f"Expected status 'accepted', got {order.get('status')}"
+        log(f"   Order {sord_number} accepted")
+        log("✅ PASS: Seller order accepted")
+        return True
     except Exception as e:
-        log_test("Send notification (audience: all, tone: promo)", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Accept seller order - {e}")
         return False
 
-def test_validation_missing_title(admin_session):
-    """Test 4a: Validation - Missing title"""
+def test_admin_list_all_seller_orders():
+    """Test 8: Admin lists all seller orders"""
+    log("TEST 8: Admin lists all seller orders")
     try:
-        payload = {
-            'title': '',
-            'message': 'Test message',
-            'audience': 'retailers',
-            'tone': 'info'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        resp = admin_session.get(f"{API_BASE}/admin/seller-orders")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to list seller orders: {data}"
         
+        orders = data.get('orders', [])
+        counts = data.get('counts', {})
+        
+        assert counts.get('total', 0) >= 1, f"Expected at least 1 order, got {counts.get('total')}"
+        log(f"   Total orders: {counts.get('total')}")
+        log(f"   Counts: {counts}")
+        
+        # Verify our order is in the list
+        found = any(o.get('id') == sord_id for o in orders)
+        assert found, f"Our seller order {sord_id} not found in admin list"
+        log("✅ PASS: Admin can list all seller orders")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Admin list all seller orders - {e}")
+        return False
+
+def test_admin_list_accepted_orders():
+    """Test 9: Admin filters seller orders by status=accepted"""
+    log("TEST 9: Admin filters by status=accepted")
+    try:
+        resp = admin_session.get(f"{API_BASE}/admin/seller-orders?status=accepted")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to filter orders: {data}"
+        
+        orders = data.get('orders', [])
+        # Verify our accepted order is present
+        found = any(o.get('id') == sord_id for o in orders)
+        assert found, f"Our accepted order {sord_id} not found in filtered list"
+        
+        # Verify all returned orders have status=accepted
+        for order in orders:
+            assert order.get('status') == 'accepted', f"Found order with status {order.get('status')} in accepted filter"
+        
+        log(f"   Found {len(orders)} accepted orders")
+        log("✅ PASS: Admin can filter by status=accepted")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Admin filter by status - {e}")
+        return False
+
+def test_admin_search_orders():
+    """Test 10: Admin searches orders by query"""
+    log("TEST 10: Admin searches orders by query")
+    try:
+        # Search by first 8 chars of seller order number (SORD-YYMMDD-####)
+        search_query = sord_number[:12] if sord_number else sord_id[:8]  # Use SORD-YYMMDD
+        resp = admin_session.get(f"{API_BASE}/admin/seller-orders?q={search_query}")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to search orders: {data}"
+        
+        orders = data.get('orders', [])
+        found = any(o.get('id') == sord_id for o in orders)
+        assert found, f"Our order {sord_id} not found in search results for '{search_query}'"
+        
+        log(f"   Search query '{search_query}' found {len(orders)} orders")
+        log("✅ PASS: Admin search works")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Admin search orders - {e}")
+        return False
+
+def test_admin_get_single_seller_order():
+    """Test 11: Admin gets single seller order by ID"""
+    log("TEST 11: Admin gets single seller order")
+    try:
+        resp = admin_session.get(f"{API_BASE}/admin/seller-orders/{sord_id}")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to get order: {data}"
+        
+        order = data.get('order', {})
+        assert order.get('id') == sord_id, f"Expected order ID {sord_id}, got {order.get('id')}"
+        assert order.get('status') == 'accepted', f"Expected status 'accepted', got {order.get('status')}"
+        
+        log(f"   Retrieved order: {order.get('sellerOrderNumber')}")
+        log("✅ PASS: Admin can get single seller order")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Admin get single seller order - {e}")
+        return False
+
+def test_retailer_403_on_admin_endpoint():
+    """Test 12: Retailer gets 403 on admin seller-orders endpoint"""
+    log("TEST 12: Retailer access to admin endpoint (expect 403)")
+    try:
+        resp = retailer_session.get(f"{API_BASE}/admin/seller-orders")
+        assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
+        log("✅ PASS: Retailer correctly blocked with 403")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Retailer 403 check - {e}")
+        return False
+
+def test_manufacturer_403_on_admin_endpoint():
+    """Test 13: Manufacturer gets 403 on admin seller-orders endpoint"""
+    log("TEST 13: Manufacturer access to admin endpoint (expect 403)")
+    try:
+        resp = manufacturer_session.get(f"{API_BASE}/admin/seller-orders")
+        assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
+        log("✅ PASS: Manufacturer correctly blocked with 403")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Manufacturer 403 check - {e}")
+        return False
+
+def test_assign_logistics_success():
+    """Test 14: Admin assigns logistics to accepted order"""
+    log("TEST 14: Admin assigns logistics (Delhivery)")
+    try:
+        resp = admin_session.post(
+            f"{API_BASE}/admin/seller-orders/{sord_id}/assign-logistics",
+            json={"courierName": "Delhivery"}
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to assign logistics: {data}"
+        
+        order = data.get('order', {})
+        emails = data.get('emails', {})
+        
+        # Verify status transition
+        assert order.get('status') == 'ready_for_dispatch', f"Expected status 'ready_for_dispatch', got {order.get('status')}"
+        
+        # Verify logistics object
+        logistics = order.get('logistics', {})
+        assert logistics.get('courierName') == 'Delhivery', f"Expected courierName 'Delhivery', got {logistics.get('courierName')}"
+        assert logistics.get('assignedAt'), "Missing assignedAt"
+        assert logistics.get('assignedBy'), "Missing assignedBy"
+        assert logistics.get('pickupDueBy'), "Missing pickupDueBy"
+        assert logistics.get('shipEta'), "Missing shipEta"
+        
+        # Verify history entry
+        history = order.get('history', [])
+        assert len(history) > 0, "No history entries"
+        last_event = history[-1]
+        assert last_event.get('event') == 'logistics_assigned', f"Expected event 'logistics_assigned', got {last_event.get('event')}"
+        assert last_event.get('courierName') == 'Delhivery', "Courier name not in history"
+        
+        # Verify emails object (best-effort, don't fail if email sending failed)
+        log(f"   Status: {order.get('status')}")
+        log(f"   Courier: {logistics.get('courierName')}")
+        log(f"   Pickup due: {logistics.get('pickupDueBy')}")
+        log(f"   Ship ETA: {logistics.get('shipEta')}")
+        log(f"   Emails: retailer={emails.get('retailer', {}).get('ok')}, manufacturer={emails.get('manufacturer', {}).get('ok') if emails.get('manufacturer') else 'null'}")
+        
+        if emails.get('retailer') and not emails['retailer'].get('ok'):
+            log(f"   ⚠️  Retailer email failed: {emails['retailer'].get('error')}")
+        if emails.get('manufacturer') and not emails['manufacturer'].get('ok'):
+            log(f"   ⚠️  Manufacturer email failed: {emails['manufacturer'].get('error')}")
+        
+        log("✅ PASS: Logistics assigned successfully")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Assign logistics - {e}")
+        return False
+
+def test_assign_logistics_already_dispatched():
+    """Test 15: Admin tries to assign logistics again (expect 400 INVALID_STATUS)"""
+    log("TEST 15: Assign logistics again (expect 400 INVALID_STATUS)")
+    try:
+        resp = admin_session.post(
+            f"{API_BASE}/admin/seller-orders/{sord_id}/assign-logistics",
+            json={"courierName": "BlueDart"}
+        )
+        assert resp.status_code == 400, f"Expected 400, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('code') == 'INVALID_STATUS', f"Expected code INVALID_STATUS, got {data.get('code')}"
+        log(f"   Error message: {data.get('error')}")
+        log("✅ PASS: Correctly rejected with INVALID_STATUS")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Assign logistics already dispatched - {e}")
+        return False
+
+def test_assign_logistics_missing_courier():
+    """Test 16: Admin assigns logistics with empty body (expect 400 VALIDATION)"""
+    log("TEST 16: Assign logistics with empty body (expect 400 VALIDATION)")
+    try:
+        # Create a new order for this test
+        # First, place a new order
+        product = test_get_manufacturer_product()
+        if not product:
+            log("   ⚠️  Skipping test - couldn't get product")
+            return False
+        
+        # Get first image or use null
+        image = None
+        if product.get('images') and len(product['images']) > 0:
+            image = product['images'][0]
+        
+        order_payload = {
+            "paymentMethod": "cod",
+            "address": {
+                "fullName": "Test Retailer 2",
+                "email": RETAILER_EMAIL,
+                "mobile": "9876543211",
+                "address": "456 Test Avenue",
+                "city": "Delhi",
+                "state": "Delhi",
+                "pincode": "110001",
+                "country": "India"
+            },
+            "items": [
+                {
+                    "sku": product['sku'],
+                    "name": product['name'],
+                    "mrp": product['mrp'],
+                    "quantity": 5,
+                    "image": image
+                }
+            ]
+        }
+        
+        resp = retailer_session.post(f"{API_BASE}/orders", json=order_payload)
+        assert resp.status_code == 201, f"Failed to create test order: {resp.status_code}"
+        new_parent_id = resp.json().get('order', {}).get('id')
+        
+        # Get the seller order
+        resp = manufacturer_session.get(f"{API_BASE}/seller/orders")
+        orders = resp.json().get('orders', [])
+        new_sord = None
+        for o in orders:
+            if o.get('parentOrderId') == new_parent_id:
+                new_sord = o
+                break
+        
+        assert new_sord, "Couldn't find new seller order"
+        new_sord_id = new_sord['id']
+        
+        # Accept it
+        resp = manufacturer_session.post(
+            f"{API_BASE}/seller/orders/{new_sord_id}/status",
+            json={"status": "accepted"}
+        )
+        assert resp.status_code == 200, "Failed to accept new order"
+        
+        # Now try to assign logistics with empty body
+        resp = admin_session.post(
+            f"{API_BASE}/admin/seller-orders/{new_sord_id}/assign-logistics",
+            json={}
+        )
+        assert resp.status_code == 400, f"Expected 400, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('code') == 'VALIDATION', f"Expected code VALIDATION, got {data.get('code')}"
+        log(f"   Error message: {data.get('error')}")
+        log("✅ PASS: Correctly rejected with VALIDATION")
+        return True
+    except Exception as e:
+        log(f"❌ FAIL: Assign logistics missing courier - {e}")
+        return False
+
+def test_assign_logistics_not_found():
+    """Test 17: Admin assigns logistics to non-existent order (expect 404)"""
+    log("TEST 17: Assign logistics to non-existent order (expect 404)")
+    try:
+        fake_id = "00000000-0000-0000-0000-000000000000"
+        resp = admin_session.post(
+            f"{API_BASE}/admin/seller-orders/{fake_id}/assign-logistics",
+            json={"courierName": "FedEx"}
+        )
+        # Could be 404 or 400 with NOT_FOUND code
+        assert resp.status_code in [400, 404], f"Expected 400 or 404, got {resp.status_code}: {resp.text}"
+        data = resp.json()
         if resp.status_code == 400:
-            data = resp.json()
-            if not data.get('ok') and 'error' in data:
-                log_test("Validation - Missing title", True, f"Correctly rejected with error: {data['error']}")
-                return True
-            else:
-                log_test("Validation - Missing title", False, f"400 but no error message: {data}")
-                return False
-        else:
-            log_test("Validation - Missing title", False, 
-                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
-            return False
+            assert data.get('code') == 'NOT_FOUND', f"Expected code NOT_FOUND, got {data.get('code')}"
+        log(f"   Status: {resp.status_code}, Error: {data.get('error')}")
+        log("✅ PASS: Correctly rejected with NOT_FOUND")
+        return True
     except Exception as e:
-        log_test("Validation - Missing title", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Assign logistics not found - {e}")
         return False
 
-def test_validation_missing_message(admin_session):
-    """Test 4b: Validation - Missing message"""
+def test_retailer_403_on_assign_logistics():
+    """Test 18: Retailer tries to assign logistics (expect 403)"""
+    log("TEST 18: Retailer tries to assign logistics (expect 403)")
     try:
-        payload = {
-            'title': 'Test Title',
-            'message': '',
-            'audience': 'retailers',
-            'tone': 'info'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
-        
-        if resp.status_code == 400:
-            data = resp.json()
-            if not data.get('ok') and 'error' in data:
-                log_test("Validation - Missing message", True, f"Correctly rejected with error: {data['error']}")
-                return True
-            else:
-                log_test("Validation - Missing message", False, f"400 but no error message: {data}")
-                return False
-        else:
-            log_test("Validation - Missing message", False, 
-                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        resp = retailer_session.post(
+            f"{API_BASE}/admin/seller-orders/{sord_id}/assign-logistics",
+            json={"courierName": "DHL"}
+        )
+        assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
+        log("✅ PASS: Retailer correctly blocked with 403")
+        return True
     except Exception as e:
-        log_test("Validation - Missing message", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Retailer 403 on assign logistics - {e}")
         return False
 
-def test_validation_invalid_audience(admin_session):
-    """Test 4c: Validation - Invalid audience"""
+def test_manufacturer_403_on_assign_logistics():
+    """Test 19: Manufacturer tries to assign logistics (expect 403)"""
+    log("TEST 19: Manufacturer tries to assign logistics (expect 403)")
     try:
-        payload = {
-            'title': 'Test Title',
-            'message': 'Test message',
-            'audience': 'ceo',
-            'tone': 'info'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
-        
-        if resp.status_code == 400:
-            data = resp.json()
-            if not data.get('ok') and 'error' in data:
-                log_test("Validation - Invalid audience", True, f"Correctly rejected with error: {data['error']}")
-                return True
-            else:
-                log_test("Validation - Invalid audience", False, f"400 but no error message: {data}")
-                return False
-        else:
-            log_test("Validation - Invalid audience", False, 
-                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        resp = manufacturer_session.post(
+            f"{API_BASE}/admin/seller-orders/{sord_id}/assign-logistics",
+            json={"courierName": "DHL"}
+        )
+        assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
+        log("✅ PASS: Manufacturer correctly blocked with 403")
+        return True
     except Exception as e:
-        log_test("Validation - Invalid audience", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Manufacturer 403 on assign logistics - {e}")
         return False
 
-def test_validation_title_too_long(admin_session):
-    """Test 4d: Validation - Title over 120 chars"""
+def test_regression_admin_orders():
+    """Test 20: Regression - GET /api/admin/orders (parent orders)"""
+    log("TEST 20: Regression - Admin lists parent orders")
     try:
-        payload = {
-            'title': 'A' * 121,
-            'message': 'Test message',
-            'audience': 'retailers',
-            'tone': 'info'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
-        
-        if resp.status_code == 400:
-            data = resp.json()
-            if not data.get('ok') and 'error' in data:
-                log_test("Validation - Title over 120 chars", True, f"Correctly rejected with error: {data['error']}")
-                return True
-            else:
-                log_test("Validation - Title over 120 chars", False, f"400 but no error message: {data}")
-                return False
-        else:
-            log_test("Validation - Title over 120 chars", False, 
-                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        resp = admin_session.get(f"{API_BASE}/admin/orders")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to list parent orders: {data}"
+        assert 'orders' in data, "Missing 'orders' field"
+        log(f"   Found {len(data.get('orders', []))} parent orders")
+        log("✅ PASS: Admin parent orders endpoint working")
+        return True
     except Exception as e:
-        log_test("Validation - Title over 120 chars", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Regression admin orders - {e}")
         return False
 
-def test_validation_message_too_long(admin_session):
-    """Test 4e: Validation - Message over 500 chars"""
+def test_regression_admin_dashboard():
+    """Test 21: Regression - GET /api/admin/dashboard"""
+    log("TEST 21: Regression - Admin dashboard")
     try:
-        payload = {
-            'title': 'Test Title',
-            'message': 'A' * 501,
-            'audience': 'retailers',
-            'tone': 'info'
-        }
-        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
-        
-        if resp.status_code == 400:
-            data = resp.json()
-            if not data.get('ok') and 'error' in data:
-                log_test("Validation - Message over 500 chars", True, f"Correctly rejected with error: {data['error']}")
-                return True
-            else:
-                log_test("Validation - Message over 500 chars", False, f"400 but no error message: {data}")
-                return False
-        else:
-            log_test("Validation - Message over 500 chars", False, 
-                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        resp = admin_session.get(f"{API_BASE}/admin/dashboard")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to get dashboard: {data}"
+        assert 'stats' in data, "Missing 'stats' field"
+        log("✅ PASS: Admin dashboard endpoint working")
+        return True
     except Exception as e:
-        log_test("Validation - Message over 500 chars", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Regression admin dashboard - {e}")
         return False
 
-def test_admin_list_notifications(admin_session):
-    """Test 5: List all notifications (sorted by sentAt DESC)"""
+def test_regression_seller_orders_updated():
+    """Test 22: Regression - Manufacturer sees updated status"""
+    log("TEST 22: Regression - Manufacturer sees updated seller order")
     try:
-        resp = admin_session.get(f"{API_BASE}/admin/marketing/notifications", timeout=10)
+        resp = manufacturer_session.get(f"{API_BASE}/seller/orders")
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        data = resp.json()
+        assert data.get('ok') is True, f"Failed to get seller orders: {data}"
         
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok') and 'notifications' in data:
-                notifications = data['notifications']
-                # Check if N1, N2, N3 are in the list
-                ids_in_list = [n.get('id') for n in notifications]
-                n1_found = notification_ids.get('N1') in ids_in_list
-                n2_found = notification_ids.get('N2') in ids_in_list
-                n3_found = notification_ids.get('N3') in ids_in_list
-                
-                # Check if sorted by sentAt DESC
-                sent_at_list = [n.get('sentAt') for n in notifications if n.get('sentAt')]
-                is_sorted = sent_at_list == sorted(sent_at_list, reverse=True)
-                
-                if n1_found and n2_found and n3_found and is_sorted:
-                    log_test("List all notifications", True, 
-                            f"Found {len(notifications)} notifications, N1/N2/N3 present, sorted by sentAt DESC")
-                    return True
-                else:
-                    log_test("List all notifications", False, 
-                            f"N1:{n1_found}, N2:{n2_found}, N3:{n3_found}, sorted:{is_sorted}")
-                    return False
-            else:
-                log_test("List all notifications", False, f"Invalid response structure: {data}")
-                return False
-        else:
-            log_test("List all notifications", False, 
-                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
-            return False
+        orders = data.get('orders', [])
+        our_order = None
+        for o in orders:
+            if o.get('id') == sord_id:
+                our_order = o
+                break
+        
+        assert our_order is not None, f"Our order {sord_id} not found"
+        assert our_order.get('status') == 'ready_for_dispatch', f"Expected status 'ready_for_dispatch', got {our_order.get('status')}"
+        
+        logistics = our_order.get('logistics', {})
+        assert logistics.get('courierName') == 'Delhivery', f"Expected courierName 'Delhivery', got {logistics.get('courierName')}"
+        
+        log(f"   Order status: {our_order.get('status')}")
+        log(f"   Courier: {logistics.get('courierName')}")
+        log("✅ PASS: Manufacturer sees updated status and logistics")
+        return True
     except Exception as e:
-        log_test("List all notifications", False, f"Exception: {str(e)}")
-        return False
-
-def test_admin_delete_notification(admin_session):
-    """Test 6: Delete notification N3"""
-    try:
-        n3_id = notification_ids.get('N3')
-        if not n3_id:
-            log_test("Delete notification N3", False, "N3 ID not found in state")
-            return False
-        
-        resp = admin_session.delete(f"{API_BASE}/admin/marketing/notifications/{n3_id}", timeout=10)
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                # Verify it's gone
-                list_resp = admin_session.get(f"{API_BASE}/admin/marketing/notifications", timeout=10)
-                if list_resp.status_code == 200:
-                    list_data = list_resp.json()
-                    ids_in_list = [n.get('id') for n in list_data.get('notifications', [])]
-                    if n3_id not in ids_in_list:
-                        log_test("Delete notification N3", True, f"Successfully deleted {n3_id} and verified removal")
-                        return True
-                    else:
-                        log_test("Delete notification N3", False, f"Deleted but still in list")
-                        return False
-                else:
-                    log_test("Delete notification N3", False, f"Deleted but couldn't verify (list failed)")
-                    return False
-            else:
-                log_test("Delete notification N3", False, f"Response not ok: {data}")
-                return False
-        else:
-            log_test("Delete notification N3", False, 
-                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Delete notification N3", False, f"Exception: {str(e)}")
-        return False
-
-def test_admin_delete_unknown_id(admin_session):
-    """Test 7: Delete unknown notification ID (should return 404)"""
-    try:
-        fake_id = 'unknown-notification-id-12345'
-        resp = admin_session.delete(f"{API_BASE}/admin/marketing/notifications/{fake_id}", timeout=10)
-        
-        if resp.status_code == 404:
-            data = resp.json()
-            if not data.get('ok') and 'error' in data:
-                log_test("Delete unknown notification ID", True, f"Correctly returned 404 with error: {data['error']}")
-                return True
-            else:
-                log_test("Delete unknown notification ID", False, f"404 but no error message: {data}")
-                return False
-        else:
-            log_test("Delete unknown notification ID", False, 
-                    f"Expected 404, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Delete unknown notification ID", False, f"Exception: {str(e)}")
-        return False
-
-def test_retailer_feed(retailer_session):
-    """Test 8: Retailer feed - should include N1 (retailers), NOT N2 (manufacturers)"""
-    try:
-        resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok') and 'items' in data and 'unread' in data:
-                items = data['items']
-                ids_in_feed = [item.get('id') for item in items]
-                
-                n1_id = notification_ids.get('N1')
-                n2_id = notification_ids.get('N2')
-                
-                n1_found = n1_id in ids_in_feed
-                n2_not_found = n2_id not in ids_in_feed
-                
-                # Check all items have read field
-                all_have_read = all('read' in item for item in items)
-                
-                # Check unread count
-                unread_count = data.get('unread')
-                actual_unread = sum(1 for item in items if not item.get('read'))
-                unread_matches = unread_count == actual_unread
-                
-                if n1_found and n2_not_found and all_have_read and unread_matches:
-                    log_test("Retailer feed - audience filtering", True, 
-                            f"N1 (retailers) found, N2 (manufacturers) NOT found, unread count: {unread_count}")
-                    return True
-                else:
-                    log_test("Retailer feed - audience filtering", False, 
-                            f"N1:{n1_found}, N2 not found:{n2_not_found}, all have read:{all_have_read}, unread matches:{unread_matches}")
-                    return False
-            else:
-                log_test("Retailer feed - audience filtering", False, f"Invalid response structure: {data}")
-                return False
-        else:
-            log_test("Retailer feed - audience filtering", False, 
-                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Retailer feed - audience filtering", False, f"Exception: {str(e)}")
-        return False
-
-def test_manufacturer_feed(manufacturer_session):
-    """Test 9: Manufacturer feed - should include N2 (manufacturers), NOT N1 (retailers)"""
-    try:
-        resp = manufacturer_session.get(f"{API_BASE}/notifications", timeout=10)
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok') and 'items' in data and 'unread' in data:
-                items = data['items']
-                ids_in_feed = [item.get('id') for item in items]
-                
-                n1_id = notification_ids.get('N1')
-                n2_id = notification_ids.get('N2')
-                
-                n1_not_found = n1_id not in ids_in_feed
-                n2_found = n2_id in ids_in_feed
-                
-                if n1_not_found and n2_found:
-                    log_test("Manufacturer feed - audience filtering", True, 
-                            f"N2 (manufacturers) found, N1 (retailers) NOT found")
-                    return True
-                else:
-                    log_test("Manufacturer feed - audience filtering", False, 
-                            f"N1 not found:{n1_not_found}, N2:{n2_found}")
-                    return False
-            else:
-                log_test("Manufacturer feed - audience filtering", False, f"Invalid response structure: {data}")
-                return False
-        else:
-            log_test("Manufacturer feed - audience filtering", False, 
-                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Manufacturer feed - audience filtering", False, f"Exception: {str(e)}")
-        return False
-
-def test_mark_single_read(retailer_session):
-    """Test 10: Mark single notification as read"""
-    try:
-        n1_id = notification_ids.get('N1')
-        if not n1_id:
-            log_test("Mark single notification as read", False, "N1 ID not found in state")
-            return False
-        
-        # First, get current state
-        before_resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
-        if before_resp.status_code != 200:
-            log_test("Mark single notification as read", False, "Failed to get notifications before marking read")
-            return False
-        
-        before_data = before_resp.json()
-        before_unread = before_data.get('unread', 0)
-        
-        # Mark as read
-        resp = retailer_session.post(f"{API_BASE}/notifications/{n1_id}/read", timeout=10)
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                # Verify it's marked as read
-                after_resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
-                if after_resp.status_code == 200:
-                    after_data = after_resp.json()
-                    items = after_data.get('items', [])
-                    n1_item = next((item for item in items if item.get('id') == n1_id), None)
-                    
-                    if n1_item and n1_item.get('read') == True:
-                        after_unread = after_data.get('unread', 0)
-                        unread_decreased = after_unread < before_unread
-                        log_test("Mark single notification as read", True, 
-                                f"N1 marked as read, unread count: {before_unread} → {after_unread}")
-                        return True
-                    else:
-                        log_test("Mark single notification as read", False, 
-                                f"N1 not marked as read or not found in feed")
-                        return False
-                else:
-                    log_test("Mark single notification as read", False, "Failed to verify after marking read")
-                    return False
-            else:
-                log_test("Mark single notification as read", False, f"Response not ok: {data}")
-                return False
-        else:
-            log_test("Mark single notification as read", False, 
-                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Mark single notification as read", False, f"Exception: {str(e)}")
-        return False
-
-def test_mark_all_read(retailer_session):
-    """Test 11: Mark all notifications as read"""
-    try:
-        resp = retailer_session.post(f"{API_BASE}/notifications/read-all", timeout=10)
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                # Verify unread count is 0
-                after_resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
-                if after_resp.status_code == 200:
-                    after_data = after_resp.json()
-                    unread_count = after_data.get('unread', -1)
-                    
-                    if unread_count == 0:
-                        log_test("Mark all notifications as read", True, f"All marked as read, unread count: {unread_count}")
-                        return True
-                    else:
-                        log_test("Mark all notifications as read", False, f"Unread count not 0: {unread_count}")
-                        return False
-                else:
-                    log_test("Mark all notifications as read", False, "Failed to verify after marking all read")
-                    return False
-            else:
-                log_test("Mark all notifications as read", False, f"Response not ok: {data}")
-                return False
-        else:
-            log_test("Mark all notifications as read", False, 
-                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Mark all notifications as read", False, f"Exception: {str(e)}")
-        return False
-
-def test_auth_unauthenticated_feed():
-    """Test 12a: Unauthenticated GET /api/notifications should return 401"""
-    try:
-        session = requests.Session()  # No login
-        resp = session.get(f"{API_BASE}/notifications", timeout=10)
-        
-        if resp.status_code == 401:
-            log_test("Auth - Unauthenticated feed access", True, "Correctly returned 401")
-            return True
-        else:
-            log_test("Auth - Unauthenticated feed access", False, 
-                    f"Expected 401, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Auth - Unauthenticated feed access", False, f"Exception: {str(e)}")
-        return False
-
-def test_auth_retailer_admin_send(retailer_session):
-    """Test 12b: Retailer trying admin send should return 403"""
-    try:
-        payload = {
-            'title': 'Test',
-            'message': 'Test message',
-            'audience': 'retailers',
-            'tone': 'info'
-        }
-        resp = retailer_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
-        
-        if resp.status_code == 403:
-            log_test("Auth - Retailer trying admin send", True, "Correctly returned 403")
-            return True
-        else:
-            log_test("Auth - Retailer trying admin send", False, 
-                    f"Expected 403, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Auth - Retailer trying admin send", False, f"Exception: {str(e)}")
-        return False
-
-def test_auth_manufacturer_admin_list(manufacturer_session):
-    """Test 12c: Manufacturer trying admin list should return 403"""
-    try:
-        resp = manufacturer_session.get(f"{API_BASE}/admin/marketing/notifications", timeout=10)
-        
-        if resp.status_code == 403:
-            log_test("Auth - Manufacturer trying admin list", True, "Correctly returned 403")
-            return True
-        else:
-            log_test("Auth - Manufacturer trying admin list", False, 
-                    f"Expected 403, got {resp.status_code}: {resp.text[:200]}")
-            return False
-    except Exception as e:
-        log_test("Auth - Manufacturer trying admin list", False, f"Exception: {str(e)}")
+        log(f"❌ FAIL: Regression seller orders - {e}")
         return False
 
 def main():
-    """Main test runner"""
-    print("=" * 80)
-    print("BACKEND API TESTING - IN-APP NOTIFICATIONS FEATURE")
-    print("=" * 80)
-    print(f"Base URL: {API_BASE}")
-    print(f"Test started at: {datetime.now().isoformat()}")
-    print("=" * 80)
-    print()
+    """Run all tests"""
+    print("\n" + "="*80)
+    print("Sprint 3.7 - Super Admin Order Management & Logistics Assignment")
+    print("Backend Test Suite")
+    print("="*80 + "\n")
     
-    # Login sessions
-    print("🔐 Setting up test sessions...")
-    admin_session = login_admin()
-    retailer_session = login_retailer()
-    manufacturer_session = login_manufacturer()
-    print()
+    results = []
+    passed = 0
+    failed = 0
     
-    if not admin_session:
-        print("❌ CRITICAL: Admin login failed. Cannot proceed with admin tests.")
-        sys.exit(1)
-    
-    if not retailer_session:
-        print("❌ CRITICAL: Retailer login failed. Cannot proceed with retailer tests.")
-        sys.exit(1)
-    
-    if not manufacturer_session:
-        print("❌ CRITICAL: Manufacturer login failed. Cannot proceed with manufacturer tests.")
-        sys.exit(1)
-    
-    print("=" * 80)
-    print("📤 ADMIN ENDPOINTS - SEND NOTIFICATIONS")
-    print("=" * 80)
-    test_admin_send_notification_retailers(admin_session)
-    test_admin_send_notification_manufacturers(admin_session)
-    test_admin_send_notification_all(admin_session)
-    print()
-    
-    print("=" * 80)
-    print("✅ ADMIN ENDPOINTS - VALIDATION ERRORS")
-    print("=" * 80)
-    test_validation_missing_title(admin_session)
-    test_validation_missing_message(admin_session)
-    test_validation_invalid_audience(admin_session)
-    test_validation_title_too_long(admin_session)
-    test_validation_message_too_long(admin_session)
-    print()
-    
-    print("=" * 80)
-    print("📋 ADMIN ENDPOINTS - LIST & DELETE")
-    print("=" * 80)
-    test_admin_list_notifications(admin_session)
-    test_admin_delete_notification(admin_session)
-    test_admin_delete_unknown_id(admin_session)
-    print()
-    
-    print("=" * 80)
-    print("👥 USER ENDPOINTS - AUDIENCE-FILTERED FEED")
-    print("=" * 80)
-    test_retailer_feed(retailer_session)
-    test_manufacturer_feed(manufacturer_session)
-    print()
-    
-    print("=" * 80)
-    print("✔️ USER ENDPOINTS - MARK AS READ")
-    print("=" * 80)
-    test_mark_single_read(retailer_session)
-    test_mark_all_read(retailer_session)
-    print()
-    
-    print("=" * 80)
-    print("🔒 AUTH BOUNDARIES")
-    print("=" * 80)
-    test_auth_unauthenticated_feed()
-    test_auth_retailer_admin_send(retailer_session)
-    test_auth_manufacturer_admin_list(manufacturer_session)
-    print()
-    
-    # Summary
-    print("=" * 80)
-    print("📊 TEST SUMMARY")
-    print("=" * 80)
-    total = len(test_results)
-    passed = sum(1 for r in test_results if r['passed'])
-    failed = total - passed
-    
-    print(f"Total tests: {total}")
-    print(f"Passed: {passed} ✅")
-    print(f"Failed: {failed} ❌")
-    print(f"Success rate: {(passed/total*100):.1f}%")
-    print()
-    
-    if failed > 0:
-        print("Failed tests:")
-        for r in test_results:
-            if not r['passed']:
-                print(f"  ❌ {r['name']}")
-                if r['details']:
-                    print(f"     {r['details']}")
+    # Phase 1: Login
+    for name, test_func in [
+        ("Retailer Login", test_retailer_login),
+        ("Manufacturer Login", test_manufacturer_login),
+        ("Admin Login", test_admin_login),
+    ]:
+        try:
+            result = test_func()
+            results.append((name, result))
+            if result:
+                passed += 1
+            else:
+                failed += 1
+        except Exception as e:
+            log(f"❌ EXCEPTION in {name}: {e}")
+            results.append((name, False))
+            failed += 1
         print()
     
-    print("=" * 80)
-    print(f"Test completed at: {datetime.now().isoformat()}")
-    print("=" * 80)
+    # Phase 2: Setup order
+    product = test_get_manufacturer_product()
+    results.append(("Get Manufacturer Product", product is not None))
+    if product:
+        passed += 1
+    else:
+        failed += 1
+    print()
     
-    sys.exit(0 if failed == 0 else 1)
+    if product:
+        result = test_place_order(product)
+        results.append(("Place Order", result))
+        if result:
+            passed += 1
+        else:
+            failed += 1
+        print()
+        
+        result = test_get_seller_order()
+        results.append(("Get Seller Order", result))
+        if result:
+            passed += 1
+        else:
+            failed += 1
+        print()
+        
+        result = test_accept_seller_order()
+        results.append(("Accept Seller Order", result))
+        if result:
+            passed += 1
+        else:
+            failed += 1
+        print()
+    else:
+        results.append(("Place Order", False))
+        results.append(("Get Seller Order", False))
+        results.append(("Accept Seller Order", False))
+        failed += 3
+    
+    # Phase 3: Admin listing and logistics
+    for name, test_func in [
+        ("Admin List All Seller Orders", test_admin_list_all_seller_orders),
+        ("Admin Filter by Status", test_admin_list_accepted_orders),
+        ("Admin Search Orders", test_admin_search_orders),
+        ("Admin Get Single Order", test_admin_get_single_seller_order),
+        ("Retailer 403 on Admin Endpoint", test_retailer_403_on_admin_endpoint),
+        ("Manufacturer 403 on Admin Endpoint", test_manufacturer_403_on_admin_endpoint),
+        ("Assign Logistics Success", test_assign_logistics_success),
+        ("Assign Logistics Already Dispatched", test_assign_logistics_already_dispatched),
+        ("Assign Logistics Missing Courier", test_assign_logistics_missing_courier),
+        ("Assign Logistics Not Found", test_assign_logistics_not_found),
+        ("Retailer 403 on Assign Logistics", test_retailer_403_on_assign_logistics),
+        ("Manufacturer 403 on Assign Logistics", test_manufacturer_403_on_assign_logistics),
+        ("Regression: Admin Orders", test_regression_admin_orders),
+        ("Regression: Admin Dashboard", test_regression_admin_dashboard),
+        ("Regression: Seller Orders Updated", test_regression_seller_orders_updated),
+    ]:
+        try:
+            result = test_func()
+            results.append((name, result))
+            if result:
+                passed += 1
+            else:
+                failed += 1
+        except Exception as e:
+            log(f"❌ EXCEPTION in {name}: {e}")
+            results.append((name, False))
+            failed += 1
+        print()
+    
+    # Summary
+    print("\n" + "="*80)
+    print("TEST SUMMARY")
+    print("="*80)
+    print(f"Total: {len(results)} | Passed: {passed} | Failed: {failed}")
+    print()
+    
+    for name, result in results:
+        status = "✅ PASS" if result else "❌ FAIL"
+        print(f"{status}: {name}")
+    
+    print("\n" + "="*80 + "\n")
+    
+    return failed == 0
 
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    success = main()
+    exit(0 if success else 1)
