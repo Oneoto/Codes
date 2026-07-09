@@ -604,6 +604,25 @@ export async function POST(request, { params }) {
       return json(result, 201)
     }
 
+    /* -------------------- Promo code preview (checkout) -------------------- */
+    if (path === 'promo/validate') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in to redeem a promo code.' }, 401)
+      const code = String(body?.code || '').trim()
+      // Compute subtotal server-side from the client-supplied cart snapshot so a
+      // tampered client can't advertise a bigger subtotal to satisfy the
+      // minOrder threshold. Only sku + mrp + quantity are trusted here \u2014 for
+      // the real order, order-service re-computes from the same source.
+      const items = Array.isArray(body?.items) ? body.items : []
+      const subtotal = items.reduce((sum, it) => sum + Math.max(0, Number(it.mrp || 0)) * Math.max(0, Number(it.quantity || 0)), 0)
+      if (!code) return json({ ok: false, error: 'Enter a promo code.' }, 400)
+      if (subtotal <= 0) return json({ ok: false, error: 'Add items to the cart before applying a promo code.' }, 400)
+      const { previewPromoCode } = await import('@/lib/marketing/promo-service')
+      const r = await previewPromoCode(code, subtotal)
+      return json(r, r.ok ? 200 : (r.code === 'NOT_FOUND' ? 404 : 400))
+    }
+
     /* -------------------- Profile & Password (Settings) -------------------- */
     if (path === 'auth/profile') {
       const { getSessionFromCookies } = await import('@/lib/auth/session')

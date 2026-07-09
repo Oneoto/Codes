@@ -14,7 +14,7 @@ import Image from 'next/image'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ChevronRight, Wallet, Banknote, ShieldCheck, Truck, ArrowRight,
-  AlertCircle, Loader2, User, Mail, Phone, MapPin, Info,
+  AlertCircle, Loader2, User, Mail, Phone, MapPin, Info, Tag, X, CheckCircle2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -48,6 +48,46 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState({})
   const [flash, setFlash] = useState('')
+
+  // Promo code state
+  const [promoInput, setPromoInput]   = useState('')
+  const [promoBusy, setPromoBusy]     = useState(false)
+  const [promoError, setPromoError]   = useState('')
+  const [appliedPromo, setAppliedPromo] = useState(null)  // { code, kind, value, description, discount, id }
+
+  const discount = appliedPromo ? Math.min(Number(appliedPromo.discount || 0), total) : 0
+  const payable  = Math.max(0, total - discount)
+
+  // If the cart changes materially, silently re-validate the applied promo so
+  // the retailer doesn't submit an order at a stale discount.
+  useMemo(() => {
+    if (!appliedPromo) return
+    if (items.length === 0) { setAppliedPromo(null); return }
+    // Debounced re-check without disturbing the UI: call /api/promo/validate
+    // in the background. If the promo becomes ineligible, drop it and warn.
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/promo/validate', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: appliedPromo.code,
+            items: items.map((it) => ({ sku: it.sku, mrp: it.mrp, quantity: it.quantity })),
+          }),
+        })
+        const d = await res.json().catch(() => ({}))
+        if (!res.ok || !d.ok) {
+          setAppliedPromo(null)
+          setPromoError(d.error || 'Promo no longer applies to this cart.')
+          return
+        }
+        if (Number(d.discount) !== Number(appliedPromo.discount)) {
+          setAppliedPromo({ ...appliedPromo, ...d.promo, discount: d.discount })
+        }
+      } catch { /* silent */ }
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [subtotal, totalCount])
 
   // Prefill from user once auth is loaded
   useMemo(() => {
@@ -84,6 +124,41 @@ export default function CheckoutPage() {
     return Object.keys(e).length === 0
   }
 
+  async function applyPromo() {
+    setPromoError('')
+    const code = promoInput.trim().toUpperCase()
+    if (!code) { setPromoError('Enter a promo code first.'); return }
+    if (items.length === 0) { setPromoError('Add items before applying a code.'); return }
+    setPromoBusy(true)
+    try {
+      const res = await fetch('/api/promo/validate', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          items: items.map((it) => ({ sku: it.sku, mrp: it.mrp, quantity: it.quantity })),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        setPromoError(data.error || 'Promo not applicable.')
+        return
+      }
+      setAppliedPromo({ ...data.promo, discount: data.discount })
+      setPromoInput('')
+    } catch {
+      setPromoError('Network error while validating the code.')
+    } finally {
+      setPromoBusy(false)
+    }
+  }
+
+  function removePromo() {
+    setAppliedPromo(null)
+    setPromoError('')
+    setPromoInput('')
+  }
+
   async function placeOrder() {
     setFlash('')
     if (method !== 'cod') {
@@ -111,11 +186,18 @@ export default function CheckoutPage() {
             ...addr,
             mobile: addr.mobile.replace(/\D/g, '').slice(-10),
           },
+          promoCode: appliedPromo?.code || null,
         }),
       })
       const data = await res.json()
       if (!res.ok || !data.ok) {
-        setFlash(data.error || 'Something went wrong. Please try again.')
+        // Special handling: promo became invalid at insert time. Drop it and let the user retry.
+        if (data.code === 'PROMO_INVALID' || data.code === 'INELIGIBLE' || data.code === 'RACE') {
+          setAppliedPromo(null)
+          setFlash(data.error || 'The promo code is no longer valid. Please review the total and try again.')
+        } else {
+          setFlash(data.error || 'Something went wrong. Please try again.')
+        }
       } else {
         // Success — clear cart and go to order confirmation
         clear()
@@ -333,15 +415,89 @@ export default function CheckoutPage() {
               <SummaryRow label="Platform Fee" value={currency(platformFee)} />
               <SummaryRow label="Handling Fee" value={currency(handlingFee)} />
               <SummaryRow label="Shipping" value="FREE" free />
+
+              {/* Promo code input / applied state */}
+              <div className="mt-3">
+                {appliedPromo ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="inline-flex items-center gap-1.5">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                          <span className="font-mono text-xs font-bold text-emerald-800 truncate">{appliedPromo.code}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold uppercase tracking-widest">
+                            {appliedPromo.kind === 'percent' ? `${appliedPromo.value}% off` : `Flat ₹${appliedPromo.value}`}
+                          </span>
+                        </div>
+                        {appliedPromo.description && (
+                          <div className="mt-1 text-[11px] text-emerald-800/80 line-clamp-2">{appliedPromo.description}</div>
+                        )}
+                        <div className="mt-1 text-[11px] text-emerald-800 font-semibold">You save {currency(discount)}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={removePromo}
+                        aria-label="Remove promo code"
+                        className="shrink-0 h-7 w-7 grid place-items-center rounded-md text-emerald-700 hover:bg-emerald-100 focus-visible:ring-2 focus-visible:ring-emerald-500 outline-none"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-slate-600">
+                      <Tag className="h-3 w-3 text-blue-600" /> Have a promo code?
+                    </label>
+                    <form onSubmit={(e) => { e.preventDefault(); applyPromo() }} className="mt-1.5 flex gap-2">
+                      <input
+                        type="text"
+                        value={promoInput}
+                        onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoError('') }}
+                        placeholder="Enter code"
+                        maxLength={24}
+                        className={cn(
+                          'flex-1 h-10 rounded-xl border px-3 text-sm font-mono uppercase tracking-wider outline-none transition',
+                          promoError
+                            ? 'border-red-300 bg-red-50 focus:ring-4 focus:ring-red-100'
+                            : 'border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-100',
+                        )}
+                      />
+                      <Button
+                        type="submit"
+                        disabled={promoBusy || !promoInput.trim() || items.length === 0}
+                        className="rounded-xl h-10 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-60"
+                      >
+                        {promoBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Apply'}
+                      </Button>
+                    </form>
+                    {promoError && (
+                      <div className="mt-1.5 text-[11px] text-red-600 inline-flex items-center gap-1">
+                        <AlertCircle className="h-3 w-3 shrink-0" /> {promoError}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {discount > 0 && (
+                <div className="mt-3 flex items-baseline justify-between py-1.5">
+                  <span className="text-sm text-emerald-700 font-semibold inline-flex items-center gap-1">
+                    <Tag className="h-3.5 w-3.5" /> Discount ({appliedPromo?.code})
+                  </span>
+                  <span className="font-bold text-emerald-700">- {currency(discount)}</span>
+                </div>
+              )}
+
               <div className="my-2 h-px bg-slate-100" />
               <div className="flex items-baseline justify-between">
                 <span className="font-bold text-slate-900">Total</span>
-                <span className="text-2xl font-bold text-slate-900">{currency(total)}</span>
+                <span className="text-2xl font-bold text-slate-900">{currency(payable)}</span>
               </div>
 
               <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-100 p-3 text-xs text-emerald-800 inline-flex items-start gap-2">
                 <Banknote className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>Keep <strong>{currency(total)}</strong> ready in cash for the courier partner.</span>
+                <span>Keep <strong>{currency(payable)}</strong> ready in cash for the courier partner.</span>
               </div>
 
               {flash && (
@@ -365,7 +521,7 @@ export default function CheckoutPage() {
                 {submitting ? (
                   <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Placing order…</>
                 ) : (
-                  <>Place Order · {currency(total)} <ArrowRight className="h-4 w-4 ml-2" /></>
+                  <>Place Order · {currency(payable)} <ArrowRight className="h-4 w-4 ml-2" /></>
                 )}
               </Button>
 
