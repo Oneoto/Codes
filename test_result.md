@@ -1896,6 +1896,93 @@ agent_communication:
           
           **No bugs found.** All admin product CRUD and bulk action endpoints are working correctly.
 
+  - task: "In-app Notifications (admin send/list/delete, user feed, mark read)"
+    implemented: true
+    working: true
+    file: "/app/lib/marketing/notification-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ ALL BACKEND TESTS PASSED (21/21, 100%)
+          
+          Comprehensive end-to-end testing completed for In-app Notifications feature under Marketing.
+          
+          **Test Coverage:**
+          
+          **ADMIN ENDPOINTS (8 tests):**
+          1. ✅ POST /api/admin/marketing/notifications (retailers audience) → 201 with notification object
+             - Created notification with deliveredCount: 4
+             - Verified id, title, audience, tone, ctaLabel, ctaHref, sentAt fields
+          
+          2. ✅ POST /api/admin/marketing/notifications (manufacturers audience) → 201
+             - Successfully created manufacturer-targeted notification
+          
+          3. ✅ POST /api/admin/marketing/notifications (audience: all, tone: promo) → 201
+             - Successfully created notification for all users with promo tone
+          
+          4. ✅ Validation errors (5 tests, all returned 400 with clear error messages):
+             - Missing title: "Title is required."
+             - Missing message: "Message is required."
+             - Invalid audience (ceo): "Invalid audience."
+             - Title over 120 chars: "Title must be ≤ 120 characters."
+             - Message over 500 chars: "Message must be ≤ 500 characters."
+          
+          5. ✅ GET /api/admin/marketing/notifications → 200 with notifications array
+             - Found all 3 created notifications (N1, N2, N3)
+             - Correctly sorted by sentAt DESC
+          
+          6. ✅ DELETE /api/admin/marketing/notifications/{id} → 200
+             - Successfully deleted notification N3
+             - Verified removal from list
+          
+          7. ✅ DELETE /api/admin/marketing/notifications/{unknown-id} → 404
+             - Correctly returned "Notification not found."
+          
+          **USER ENDPOINTS (8 tests):**
+          8. ✅ GET /api/notifications (retailer session) → 200 with audience-filtered feed
+             - Includes N1 (retailers audience) ✅
+             - Does NOT include N2 (manufacturers-only) ✅
+             - All items have read:false initially
+             - Unread count matches actual unread items
+          
+          9. ✅ GET /api/notifications (manufacturer session) → 200 with audience-filtered feed
+             - Includes N2 (manufacturers audience) ✅
+             - Does NOT include N1 (retailers-only) ✅
+          
+          10. ✅ POST /api/notifications/{id}/read → 200
+              - Successfully marked N1 as read
+              - Verified read:true in subsequent GET
+              - Unread count decreased by 1
+          
+          11. ✅ POST /api/notifications/read-all → 200
+              - Successfully marked all notifications as read
+              - Verified unread count = 0
+          
+          **AUTH BOUNDARIES (5 tests):**
+          12. ✅ GET /api/notifications (unauthenticated) → 401
+          13. ✅ POST /api/admin/marketing/notifications (retailer session) → 403
+          14. ✅ GET /api/admin/marketing/notifications (manufacturer session) → 403
+          
+          **Key Features Verified:**
+          - Admin can send notifications to specific audiences (retailers, manufacturers, all)
+          - Tone support (info, success, warning, promo)
+          - CTA button support (ctaLabel, ctaHref)
+          - deliveredCount calculated based on audience
+          - Audience filtering works correctly (retailers see only retailers/all, manufacturers see only manufacturers/all)
+          - Read/unread tracking per user (readBy array)
+          - Mark single notification as read
+          - Mark all notifications as read
+          - Validation: title ≤ 120 chars, message ≤ 500 chars, audience in [all, retailers, manufacturers]
+          - Authentication: 401 for unauthenticated, 403 for wrong role
+          - List sorted by sentAt DESC
+          - Delete notification with verification
+          
+          **No bugs found.** All In-app Notifications endpoints are working correctly and ready for production.
+
 agent_communication:
   - agent: "testing"
     message: |
@@ -2016,4 +2103,74 @@ agent_communication:
       - Parameter validation and clamping working correctly
       
       **No bugs found.** All endpoints are working correctly and ready for production.
+
+  - agent: "testing"
+    message: |
+      ✅ IN-APP NOTIFICATIONS BACKEND TESTING COMPLETE - ALL TESTS PASSED (21/21, 100%)
+      
+      Completed comprehensive backend testing for the new In-app Notifications feature under Marketing.
+      
+      **Test Summary:**
+      - Admin endpoints: ✅ PASS (8/8) - send, list, delete with validation
+      - User endpoints: ✅ PASS (8/8) - audience-filtered feed, mark read
+      - Auth boundaries: ✅ PASS (5/5) - 401/403 checks
+      
+      **Admin Endpoints Tested:**
+      1. ✅ POST /api/admin/marketing/notifications (retailers audience) → 201
+         - Created notification with deliveredCount: 4
+         - Verified all fields: id, title, message, audience, tone, ctaLabel, ctaHref, sentAt
+      
+      2. ✅ POST /api/admin/marketing/notifications (manufacturers audience) → 201
+      
+      3. ✅ POST /api/admin/marketing/notifications (audience: all, tone: promo) → 201
+      
+      4. ✅ Validation errors (5 tests, all returned 400):
+         - Missing title: "Title is required."
+         - Missing message: "Message is required."
+         - Invalid audience (ceo): "Invalid audience."
+         - Title over 120 chars: "Title must be ≤ 120 characters."
+         - Message over 500 chars: "Message must be ≤ 500 characters."
+      
+      5. ✅ GET /api/admin/marketing/notifications → 200
+         - Found all 3 notifications, sorted by sentAt DESC
+      
+      6. ✅ DELETE /api/admin/marketing/notifications/{id} → 200
+         - Successfully deleted and verified removal
+      
+      7. ✅ DELETE /api/admin/marketing/notifications/{unknown-id} → 404
+      
+      **User Endpoints Tested:**
+      8. ✅ GET /api/notifications (retailer) → 200
+         - Includes retailers-audience notifications ✅
+         - Does NOT include manufacturers-only notifications ✅
+         - Unread count matches actual unread items
+      
+      9. ✅ GET /api/notifications (manufacturer) → 200
+         - Includes manufacturers-audience notifications ✅
+         - Does NOT include retailers-only notifications ✅
+      
+      10. ✅ POST /api/notifications/{id}/read → 200
+          - Marked notification as read
+          - Verified read:true and unread count decreased
+      
+      11. ✅ POST /api/notifications/read-all → 200
+          - All notifications marked as read
+          - Verified unread count = 0
+      
+      **Auth Boundaries Tested:**
+      12. ✅ GET /api/notifications (unauthenticated) → 401
+      13. ✅ POST /api/admin/marketing/notifications (retailer) → 403
+      14. ✅ GET /api/admin/marketing/notifications (manufacturer) → 403
+      
+      **Key Features Verified:**
+      - Audience filtering: retailers see only retailers/all, manufacturers see only manufacturers/all
+      - Read/unread tracking per user (readBy array)
+      - deliveredCount calculated based on audience
+      - Tone support (info, success, warning, promo)
+      - CTA button support (ctaLabel, ctaHref)
+      - Validation: title ≤ 120 chars, message ≤ 500 chars
+      - List sorted by sentAt DESC
+      - Authentication: 401 for unauthenticated, 403 for wrong role
+      
+      **No bugs found.** All In-app Notifications endpoints are working correctly and ready for production.
 

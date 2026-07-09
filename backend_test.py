@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Backend Testing Script for Admin Reports & Export Endpoints
-============================================================
-Tests the enhanced Admin Reports endpoint and new Export endpoint.
+Backend API Testing Script for Procur B2B Marketplace
+Focused test: In-app Notifications feature under Marketing
 """
-
-import os
-import sys
 import requests
+import sys
+import os
+import random
+import string
 from datetime import datetime
 
 # Base URL from environment
@@ -19,577 +19,745 @@ ADMIN_CREDS = {'username': 'stupidsid', 'password': 'NYE@2022'}
 RETAILER_CREDS = {'email': 'demo@procur.in', 'password': 'Demo@2026'}
 MANUFACTURER_CREDS = {'email': 'seller@procur.in', 'password': 'Seller@2026'}
 
-def print_test(name, passed, details=''):
-    """Print test result"""
-    status = '✅ PASS' if passed else '❌ FAIL'
+# Test state
+notification_ids = {}
+test_results = []
+
+def log_test(name, passed, details=""):
+    """Log test result"""
+    status = "✅ PASS" if passed else "❌ FAIL"
     print(f"{status}: {name}")
     if details:
         print(f"   {details}")
-    print()
+    test_results.append({'name': name, 'passed': passed, 'details': details})
+
+def random_string(length=8):
+    """Generate random string"""
+    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=length))
 
 def login_admin():
     """Login as admin and return session"""
     session = requests.Session()
-    resp = session.post(f"{API_BASE}/admin/auth/login", json=ADMIN_CREDS)
-    if resp.status_code == 200:
-        print("✅ Admin login successful")
-        return session
-    else:
-        print(f"❌ Admin login failed: {resp.status_code} {resp.text}")
+    try:
+        resp = session.post(f"{API_BASE}/admin/auth/login", json=ADMIN_CREDS, timeout=10)
+        if resp.status_code == 200:
+            log_test("Admin login", True, f"Logged in as {ADMIN_CREDS['username']}")
+            return session
+        else:
+            log_test("Admin login", False, f"Status {resp.status_code}: {resp.text[:200]}")
+            return None
+    except Exception as e:
+        log_test("Admin login", False, f"Exception: {str(e)}")
         return None
 
-def login_user(creds):
-    """Login as regular user and return session"""
+def login_retailer():
+    """Login as retailer and return session"""
     session = requests.Session()
-    resp = session.post(f"{API_BASE}/auth/login", json=creds)
-    if resp.status_code == 200:
-        return session
-    return None
-
-def test_enhanced_reports_payload(session):
-    """SCENARIO 1: Enhanced reports payload"""
-    print("\n" + "="*80)
-    print("SCENARIO 1: Enhanced Admin Reports Payload")
-    print("="*80 + "\n")
-    
     try:
-        resp = session.get(f"{API_BASE}/admin/reports?days=90")
-        
-        # Check status
-        if resp.status_code != 200:
-            print_test("GET /admin/reports?days=90", False, f"Expected 200, got {resp.status_code}")
-            return False
-        
-        data = resp.json()
-        
-        # Check top-level structure
-        if not data.get('ok'):
-            print_test("Response ok field", False, f"ok={data.get('ok')}")
-            return False
-        
-        report = data.get('report')
-        if not report:
-            print_test("Report object present", False, "report field missing")
-            return False
-        
-        print_test("GET /admin/reports?days=90 - Status 200", True, f"Response: {resp.status_code}")
-        
-        # Check windowDays
-        if report.get('windowDays') != 90:
-            print_test("windowDays field", False, f"Expected 90, got {report.get('windowDays')}")
-            return False
-        print_test("windowDays field", True, f"windowDays={report.get('windowDays')}")
-        
-        # Check totals structure
-        totals = report.get('totals', {})
-        required_totals = ['gmv', 'gst', 'platformFee', 'handlingFee', 'commission', 'payout', 'orders', 'sellerOrders', 'items']
-        missing_totals = [f for f in required_totals if f not in totals]
-        
-        if missing_totals:
-            print_test("totals fields", False, f"Missing fields: {missing_totals}")
-            return False
-        print_test("totals fields", True, f"All required fields present: {required_totals}")
-        
-        # Check topRetailers structure
-        top_retailers = report.get('topRetailers')
-        if not isinstance(top_retailers, list):
-            print_test("topRetailers is array", False, f"Expected array, got {type(top_retailers)}")
-            return False
-        print_test("topRetailers is array", True, f"Length: {len(top_retailers)}")
-        
-        # If non-empty, check structure
-        if len(top_retailers) > 0:
-            retailer = top_retailers[0]
-            required_retailer_fields = ['retailerId', 'name', 'email', 'city', 'orders', 'items', 'spend']
-            missing_retailer_fields = [f for f in required_retailer_fields if f not in retailer]
-            if missing_retailer_fields:
-                print_test("topRetailers structure", False, f"Missing fields: {missing_retailer_fields}")
-                return False
-            print_test("topRetailers structure", True, f"Sample: {retailer.get('name')} - {retailer.get('orders')} orders")
+        resp = session.post(f"{API_BASE}/auth/login", json=RETAILER_CREDS, timeout=10)
+        if resp.status_code == 200:
+            log_test("Retailer login", True, f"Logged in as {RETAILER_CREDS['email']}")
+            return session
         else:
-            print_test("topRetailers structure", True, "Empty array (no data yet)")
-        
-        # Check cities structure
-        cities = report.get('cities')
-        if not isinstance(cities, list):
-            print_test("cities is array", False, f"Expected array, got {type(cities)}")
-            return False
-        print_test("cities is array", True, f"Length: {len(cities)}")
-        
-        # If non-empty, check structure
-        if len(cities) > 0:
-            city = cities[0]
-            required_city_fields = ['city', 'state', 'orders', 'gmv', 'retailers']
-            missing_city_fields = [f for f in required_city_fields if f not in city]
-            if missing_city_fields:
-                print_test("cities structure", False, f"Missing fields: {missing_city_fields}")
-                return False
-            print_test("cities structure", True, f"Sample: {city.get('city')}, {city.get('state')} - {city.get('retailers')} retailers")
-        else:
-            print_test("cities structure", True, "Empty array (no data yet)")
-        
-        # Check topSellers structure (should still be present)
-        top_sellers = report.get('topSellers')
-        if not isinstance(top_sellers, list):
-            print_test("topSellers is array", False, f"Expected array, got {type(top_sellers)}")
-            return False
-        
-        if len(top_sellers) > 0:
-            seller = top_sellers[0]
-            required_seller_fields = ['manufacturerId', 'name', 'code', 'orders', 'items', 'retailerRevenue', 'payout', 'commission']
-            missing_seller_fields = [f for f in required_seller_fields if f not in seller]
-            if missing_seller_fields:
-                print_test("topSellers structure", False, f"Missing fields: {missing_seller_fields}")
-                return False
-            print_test("topSellers structure", True, f"Sample: {seller.get('name')} ({seller.get('code')}) - {seller.get('orders')} orders")
-        else:
-            print_test("topSellers structure", True, "Empty array (no data yet)")
-        
-        # Check trend
-        trend = report.get('trend')
-        if not isinstance(trend, list):
-            print_test("trend is array", False, f"Expected array, got {type(trend)}")
-            return False
-        print_test("trend is array", True, f"Length: {len(trend)}")
-        
-        print("\n✅ SCENARIO 1 PASSED: Enhanced reports payload structure correct\n")
-        return True
-        
+            log_test("Retailer login", False, f"Status {resp.status_code}: {resp.text[:200]}")
+            return None
     except Exception as e:
-        print_test("Enhanced reports test", False, f"Exception: {str(e)}")
+        log_test("Retailer login", False, f"Exception: {str(e)}")
+        return None
+
+def login_manufacturer():
+    """Login as manufacturer and return session"""
+    session = requests.Session()
+    try:
+        resp = session.post(f"{API_BASE}/auth/login", json=MANUFACTURER_CREDS, timeout=10)
+        if resp.status_code == 200:
+            log_test("Manufacturer login", True, f"Logged in as {MANUFACTURER_CREDS['email']}")
+            return session
+        else:
+            log_test("Manufacturer login", False, f"Status {resp.status_code}: {resp.text[:200]}")
+            return None
+    except Exception as e:
+        log_test("Manufacturer login", False, f"Exception: {str(e)}")
+        return None
+
+def test_admin_send_notification_retailers(admin_session):
+    """Test 1: Send notification to retailers audience"""
+    try:
+        rand = random_string(6)
+        payload = {
+            'title': f'Test Retailer Announce-{rand}',
+            'message': 'Hi retailers, welcome to Procur!',
+            'audience': 'retailers',
+            'tone': 'info',
+            'ctaLabel': 'Explore',
+            'ctaHref': '/retailer/explore'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 201:
+            data = resp.json()
+            if data.get('ok') and 'notification' in data:
+                notif = data['notification']
+                if (notif.get('id') and notif.get('title') == payload['title'] and 
+                    notif.get('audience') == 'retailers' and notif.get('tone') == 'info' and
+                    'deliveredCount' in notif and 'sentAt' in notif and
+                    notif.get('ctaLabel') == 'Explore' and notif.get('ctaHref') == '/retailer/explore'):
+                    notification_ids['N1'] = notif['id']
+                    log_test("Send notification (retailers audience)", True, 
+                            f"Created notification {notif['id']}, deliveredCount: {notif.get('deliveredCount')}")
+                    return True
+                else:
+                    log_test("Send notification (retailers audience)", False, 
+                            f"Missing or incorrect fields in response: {data}")
+                    return False
+            else:
+                log_test("Send notification (retailers audience)", False, f"Invalid response structure: {data}")
+                return False
+        else:
+            log_test("Send notification (retailers audience)", False, 
+                    f"Expected 201, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Send notification (retailers audience)", False, f"Exception: {str(e)}")
         return False
 
-def test_403_boundaries(admin_session):
-    """SCENARIO 2: 403 boundaries on /admin/reports"""
-    print("\n" + "="*80)
-    print("SCENARIO 2: 403 Boundaries on /admin/reports")
-    print("="*80 + "\n")
-    
-    all_passed = True
-    
-    # Test retailer
-    retailer_session = login_user(RETAILER_CREDS)
-    if retailer_session:
-        resp = retailer_session.get(f"{API_BASE}/admin/reports?days=30")
+def test_admin_send_notification_manufacturers(admin_session):
+    """Test 2: Send notification to manufacturers audience"""
+    try:
+        rand = random_string(6)
+        payload = {
+            'title': f'Test Manufacturer Announce-{rand}',
+            'message': 'Hi manufacturers, welcome to Procur!',
+            'audience': 'manufacturers',
+            'tone': 'info',
+            'ctaLabel': 'Dashboard',
+            'ctaHref': '/seller/dashboard'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 201:
+            data = resp.json()
+            if data.get('ok') and 'notification' in data:
+                notif = data['notification']
+                if notif.get('id') and notif.get('audience') == 'manufacturers':
+                    notification_ids['N2'] = notif['id']
+                    log_test("Send notification (manufacturers audience)", True, 
+                            f"Created notification {notif['id']}")
+                    return True
+                else:
+                    log_test("Send notification (manufacturers audience)", False, 
+                            f"Missing or incorrect fields: {data}")
+                    return False
+            else:
+                log_test("Send notification (manufacturers audience)", False, f"Invalid response: {data}")
+                return False
+        else:
+            log_test("Send notification (manufacturers audience)", False, 
+                    f"Expected 201, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Send notification (manufacturers audience)", False, f"Exception: {str(e)}")
+        return False
+
+def test_admin_send_notification_all(admin_session):
+    """Test 3: Send notification to everyone (audience: all, tone: promo)"""
+    try:
+        rand = random_string(6)
+        payload = {
+            'title': f'Test Promo All-{rand}',
+            'message': 'Special offer for all users!',
+            'audience': 'all',
+            'tone': 'promo',
+            'ctaLabel': 'View Offer',
+            'ctaHref': '/offers'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 201:
+            data = resp.json()
+            if data.get('ok') and 'notification' in data:
+                notif = data['notification']
+                if notif.get('id') and notif.get('audience') == 'all' and notif.get('tone') == 'promo':
+                    notification_ids['N3'] = notif['id']
+                    log_test("Send notification (audience: all, tone: promo)", True, 
+                            f"Created notification {notif['id']}")
+                    return True
+                else:
+                    log_test("Send notification (audience: all, tone: promo)", False, 
+                            f"Missing or incorrect fields: {data}")
+                    return False
+            else:
+                log_test("Send notification (audience: all, tone: promo)", False, f"Invalid response: {data}")
+                return False
+        else:
+            log_test("Send notification (audience: all, tone: promo)", False, 
+                    f"Expected 201, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Send notification (audience: all, tone: promo)", False, f"Exception: {str(e)}")
+        return False
+
+def test_validation_missing_title(admin_session):
+    """Test 4a: Validation - Missing title"""
+    try:
+        payload = {
+            'title': '',
+            'message': 'Test message',
+            'audience': 'retailers',
+            'tone': 'info'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            if not data.get('ok') and 'error' in data:
+                log_test("Validation - Missing title", True, f"Correctly rejected with error: {data['error']}")
+                return True
+            else:
+                log_test("Validation - Missing title", False, f"400 but no error message: {data}")
+                return False
+        else:
+            log_test("Validation - Missing title", False, 
+                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Validation - Missing title", False, f"Exception: {str(e)}")
+        return False
+
+def test_validation_missing_message(admin_session):
+    """Test 4b: Validation - Missing message"""
+    try:
+        payload = {
+            'title': 'Test Title',
+            'message': '',
+            'audience': 'retailers',
+            'tone': 'info'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            if not data.get('ok') and 'error' in data:
+                log_test("Validation - Missing message", True, f"Correctly rejected with error: {data['error']}")
+                return True
+            else:
+                log_test("Validation - Missing message", False, f"400 but no error message: {data}")
+                return False
+        else:
+            log_test("Validation - Missing message", False, 
+                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Validation - Missing message", False, f"Exception: {str(e)}")
+        return False
+
+def test_validation_invalid_audience(admin_session):
+    """Test 4c: Validation - Invalid audience"""
+    try:
+        payload = {
+            'title': 'Test Title',
+            'message': 'Test message',
+            'audience': 'ceo',
+            'tone': 'info'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            if not data.get('ok') and 'error' in data:
+                log_test("Validation - Invalid audience", True, f"Correctly rejected with error: {data['error']}")
+                return True
+            else:
+                log_test("Validation - Invalid audience", False, f"400 but no error message: {data}")
+                return False
+        else:
+            log_test("Validation - Invalid audience", False, 
+                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Validation - Invalid audience", False, f"Exception: {str(e)}")
+        return False
+
+def test_validation_title_too_long(admin_session):
+    """Test 4d: Validation - Title over 120 chars"""
+    try:
+        payload = {
+            'title': 'A' * 121,
+            'message': 'Test message',
+            'audience': 'retailers',
+            'tone': 'info'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            if not data.get('ok') and 'error' in data:
+                log_test("Validation - Title over 120 chars", True, f"Correctly rejected with error: {data['error']}")
+                return True
+            else:
+                log_test("Validation - Title over 120 chars", False, f"400 but no error message: {data}")
+                return False
+        else:
+            log_test("Validation - Title over 120 chars", False, 
+                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Validation - Title over 120 chars", False, f"Exception: {str(e)}")
+        return False
+
+def test_validation_message_too_long(admin_session):
+    """Test 4e: Validation - Message over 500 chars"""
+    try:
+        payload = {
+            'title': 'Test Title',
+            'message': 'A' * 501,
+            'audience': 'retailers',
+            'tone': 'info'
+        }
+        resp = admin_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            if not data.get('ok') and 'error' in data:
+                log_test("Validation - Message over 500 chars", True, f"Correctly rejected with error: {data['error']}")
+                return True
+            else:
+                log_test("Validation - Message over 500 chars", False, f"400 but no error message: {data}")
+                return False
+        else:
+            log_test("Validation - Message over 500 chars", False, 
+                    f"Expected 400, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Validation - Message over 500 chars", False, f"Exception: {str(e)}")
+        return False
+
+def test_admin_list_notifications(admin_session):
+    """Test 5: List all notifications (sorted by sentAt DESC)"""
+    try:
+        resp = admin_session.get(f"{API_BASE}/admin/marketing/notifications", timeout=10)
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok') and 'notifications' in data:
+                notifications = data['notifications']
+                # Check if N1, N2, N3 are in the list
+                ids_in_list = [n.get('id') for n in notifications]
+                n1_found = notification_ids.get('N1') in ids_in_list
+                n2_found = notification_ids.get('N2') in ids_in_list
+                n3_found = notification_ids.get('N3') in ids_in_list
+                
+                # Check if sorted by sentAt DESC
+                sent_at_list = [n.get('sentAt') for n in notifications if n.get('sentAt')]
+                is_sorted = sent_at_list == sorted(sent_at_list, reverse=True)
+                
+                if n1_found and n2_found and n3_found and is_sorted:
+                    log_test("List all notifications", True, 
+                            f"Found {len(notifications)} notifications, N1/N2/N3 present, sorted by sentAt DESC")
+                    return True
+                else:
+                    log_test("List all notifications", False, 
+                            f"N1:{n1_found}, N2:{n2_found}, N3:{n3_found}, sorted:{is_sorted}")
+                    return False
+            else:
+                log_test("List all notifications", False, f"Invalid response structure: {data}")
+                return False
+        else:
+            log_test("List all notifications", False, 
+                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("List all notifications", False, f"Exception: {str(e)}")
+        return False
+
+def test_admin_delete_notification(admin_session):
+    """Test 6: Delete notification N3"""
+    try:
+        n3_id = notification_ids.get('N3')
+        if not n3_id:
+            log_test("Delete notification N3", False, "N3 ID not found in state")
+            return False
+        
+        resp = admin_session.delete(f"{API_BASE}/admin/marketing/notifications/{n3_id}", timeout=10)
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok'):
+                # Verify it's gone
+                list_resp = admin_session.get(f"{API_BASE}/admin/marketing/notifications", timeout=10)
+                if list_resp.status_code == 200:
+                    list_data = list_resp.json()
+                    ids_in_list = [n.get('id') for n in list_data.get('notifications', [])]
+                    if n3_id not in ids_in_list:
+                        log_test("Delete notification N3", True, f"Successfully deleted {n3_id} and verified removal")
+                        return True
+                    else:
+                        log_test("Delete notification N3", False, f"Deleted but still in list")
+                        return False
+                else:
+                    log_test("Delete notification N3", False, f"Deleted but couldn't verify (list failed)")
+                    return False
+            else:
+                log_test("Delete notification N3", False, f"Response not ok: {data}")
+                return False
+        else:
+            log_test("Delete notification N3", False, 
+                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Delete notification N3", False, f"Exception: {str(e)}")
+        return False
+
+def test_admin_delete_unknown_id(admin_session):
+    """Test 7: Delete unknown notification ID (should return 404)"""
+    try:
+        fake_id = 'unknown-notification-id-12345'
+        resp = admin_session.delete(f"{API_BASE}/admin/marketing/notifications/{fake_id}", timeout=10)
+        
+        if resp.status_code == 404:
+            data = resp.json()
+            if not data.get('ok') and 'error' in data:
+                log_test("Delete unknown notification ID", True, f"Correctly returned 404 with error: {data['error']}")
+                return True
+            else:
+                log_test("Delete unknown notification ID", False, f"404 but no error message: {data}")
+                return False
+        else:
+            log_test("Delete unknown notification ID", False, 
+                    f"Expected 404, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Delete unknown notification ID", False, f"Exception: {str(e)}")
+        return False
+
+def test_retailer_feed(retailer_session):
+    """Test 8: Retailer feed - should include N1 (retailers), NOT N2 (manufacturers)"""
+    try:
+        resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok') and 'items' in data and 'unread' in data:
+                items = data['items']
+                ids_in_feed = [item.get('id') for item in items]
+                
+                n1_id = notification_ids.get('N1')
+                n2_id = notification_ids.get('N2')
+                
+                n1_found = n1_id in ids_in_feed
+                n2_not_found = n2_id not in ids_in_feed
+                
+                # Check all items have read field
+                all_have_read = all('read' in item for item in items)
+                
+                # Check unread count
+                unread_count = data.get('unread')
+                actual_unread = sum(1 for item in items if not item.get('read'))
+                unread_matches = unread_count == actual_unread
+                
+                if n1_found and n2_not_found and all_have_read and unread_matches:
+                    log_test("Retailer feed - audience filtering", True, 
+                            f"N1 (retailers) found, N2 (manufacturers) NOT found, unread count: {unread_count}")
+                    return True
+                else:
+                    log_test("Retailer feed - audience filtering", False, 
+                            f"N1:{n1_found}, N2 not found:{n2_not_found}, all have read:{all_have_read}, unread matches:{unread_matches}")
+                    return False
+            else:
+                log_test("Retailer feed - audience filtering", False, f"Invalid response structure: {data}")
+                return False
+        else:
+            log_test("Retailer feed - audience filtering", False, 
+                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Retailer feed - audience filtering", False, f"Exception: {str(e)}")
+        return False
+
+def test_manufacturer_feed(manufacturer_session):
+    """Test 9: Manufacturer feed - should include N2 (manufacturers), NOT N1 (retailers)"""
+    try:
+        resp = manufacturer_session.get(f"{API_BASE}/notifications", timeout=10)
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok') and 'items' in data and 'unread' in data:
+                items = data['items']
+                ids_in_feed = [item.get('id') for item in items]
+                
+                n1_id = notification_ids.get('N1')
+                n2_id = notification_ids.get('N2')
+                
+                n1_not_found = n1_id not in ids_in_feed
+                n2_found = n2_id in ids_in_feed
+                
+                if n1_not_found and n2_found:
+                    log_test("Manufacturer feed - audience filtering", True, 
+                            f"N2 (manufacturers) found, N1 (retailers) NOT found")
+                    return True
+                else:
+                    log_test("Manufacturer feed - audience filtering", False, 
+                            f"N1 not found:{n1_not_found}, N2:{n2_found}")
+                    return False
+            else:
+                log_test("Manufacturer feed - audience filtering", False, f"Invalid response structure: {data}")
+                return False
+        else:
+            log_test("Manufacturer feed - audience filtering", False, 
+                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Manufacturer feed - audience filtering", False, f"Exception: {str(e)}")
+        return False
+
+def test_mark_single_read(retailer_session):
+    """Test 10: Mark single notification as read"""
+    try:
+        n1_id = notification_ids.get('N1')
+        if not n1_id:
+            log_test("Mark single notification as read", False, "N1 ID not found in state")
+            return False
+        
+        # First, get current state
+        before_resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
+        if before_resp.status_code != 200:
+            log_test("Mark single notification as read", False, "Failed to get notifications before marking read")
+            return False
+        
+        before_data = before_resp.json()
+        before_unread = before_data.get('unread', 0)
+        
+        # Mark as read
+        resp = retailer_session.post(f"{API_BASE}/notifications/{n1_id}/read", timeout=10)
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok'):
+                # Verify it's marked as read
+                after_resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
+                if after_resp.status_code == 200:
+                    after_data = after_resp.json()
+                    items = after_data.get('items', [])
+                    n1_item = next((item for item in items if item.get('id') == n1_id), None)
+                    
+                    if n1_item and n1_item.get('read') == True:
+                        after_unread = after_data.get('unread', 0)
+                        unread_decreased = after_unread < before_unread
+                        log_test("Mark single notification as read", True, 
+                                f"N1 marked as read, unread count: {before_unread} → {after_unread}")
+                        return True
+                    else:
+                        log_test("Mark single notification as read", False, 
+                                f"N1 not marked as read or not found in feed")
+                        return False
+                else:
+                    log_test("Mark single notification as read", False, "Failed to verify after marking read")
+                    return False
+            else:
+                log_test("Mark single notification as read", False, f"Response not ok: {data}")
+                return False
+        else:
+            log_test("Mark single notification as read", False, 
+                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Mark single notification as read", False, f"Exception: {str(e)}")
+        return False
+
+def test_mark_all_read(retailer_session):
+    """Test 11: Mark all notifications as read"""
+    try:
+        resp = retailer_session.post(f"{API_BASE}/notifications/read-all", timeout=10)
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok'):
+                # Verify unread count is 0
+                after_resp = retailer_session.get(f"{API_BASE}/notifications", timeout=10)
+                if after_resp.status_code == 200:
+                    after_data = after_resp.json()
+                    unread_count = after_data.get('unread', -1)
+                    
+                    if unread_count == 0:
+                        log_test("Mark all notifications as read", True, f"All marked as read, unread count: {unread_count}")
+                        return True
+                    else:
+                        log_test("Mark all notifications as read", False, f"Unread count not 0: {unread_count}")
+                        return False
+                else:
+                    log_test("Mark all notifications as read", False, "Failed to verify after marking all read")
+                    return False
+            else:
+                log_test("Mark all notifications as read", False, f"Response not ok: {data}")
+                return False
+        else:
+            log_test("Mark all notifications as read", False, 
+                    f"Expected 200, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Mark all notifications as read", False, f"Exception: {str(e)}")
+        return False
+
+def test_auth_unauthenticated_feed():
+    """Test 12a: Unauthenticated GET /api/notifications should return 401"""
+    try:
+        session = requests.Session()  # No login
+        resp = session.get(f"{API_BASE}/notifications", timeout=10)
+        
+        if resp.status_code == 401:
+            log_test("Auth - Unauthenticated feed access", True, "Correctly returned 401")
+            return True
+        else:
+            log_test("Auth - Unauthenticated feed access", False, 
+                    f"Expected 401, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Auth - Unauthenticated feed access", False, f"Exception: {str(e)}")
+        return False
+
+def test_auth_retailer_admin_send(retailer_session):
+    """Test 12b: Retailer trying admin send should return 403"""
+    try:
+        payload = {
+            'title': 'Test',
+            'message': 'Test message',
+            'audience': 'retailers',
+            'tone': 'info'
+        }
+        resp = retailer_session.post(f"{API_BASE}/admin/marketing/notifications", json=payload, timeout=10)
+        
         if resp.status_code == 403:
-            print_test("Retailer access to /admin/reports", True, f"Correctly rejected with 403")
+            log_test("Auth - Retailer trying admin send", True, "Correctly returned 403")
+            return True
         else:
-            print_test("Retailer access to /admin/reports", False, f"Expected 403, got {resp.status_code}")
-            all_passed = False
-    else:
-        print_test("Retailer login", False, "Could not login as retailer")
-        all_passed = False
-    
-    # Test manufacturer
-    mfr_session = login_user(MANUFACTURER_CREDS)
-    if mfr_session:
-        resp = mfr_session.get(f"{API_BASE}/admin/reports?days=30")
+            log_test("Auth - Retailer trying admin send", False, 
+                    f"Expected 403, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Auth - Retailer trying admin send", False, f"Exception: {str(e)}")
+        return False
+
+def test_auth_manufacturer_admin_list(manufacturer_session):
+    """Test 12c: Manufacturer trying admin list should return 403"""
+    try:
+        resp = manufacturer_session.get(f"{API_BASE}/admin/marketing/notifications", timeout=10)
+        
         if resp.status_code == 403:
-            print_test("Manufacturer access to /admin/reports", True, f"Correctly rejected with 403")
+            log_test("Auth - Manufacturer trying admin list", True, "Correctly returned 403")
+            return True
         else:
-            print_test("Manufacturer access to /admin/reports", False, f"Expected 403, got {resp.status_code}")
-            all_passed = False
-    else:
-        print_test("Manufacturer login", False, "Could not login as manufacturer")
-        all_passed = False
-    
-    # Test unauthenticated
-    unauth_session = requests.Session()
-    resp = unauth_session.get(f"{API_BASE}/admin/reports?days=30")
-    if resp.status_code == 403:
-        print_test("Unauthenticated access to /admin/reports", True, f"Correctly rejected with 403")
-    else:
-        print_test("Unauthenticated access to /admin/reports", False, f"Expected 403, got {resp.status_code}")
-        all_passed = False
-    
-    if all_passed:
-        print("\n✅ SCENARIO 2 PASSED: All 403 boundaries working correctly\n")
-    else:
-        print("\n❌ SCENARIO 2 FAILED: Some boundaries not working\n")
-    
-    return all_passed
-
-def test_export_csv(session):
-    """SCENARIO 3: Export CSV"""
-    print("\n" + "="*80)
-    print("SCENARIO 3: Export CSV")
-    print("="*80 + "\n")
-    
-    all_passed = True
-    
-    # Test manufacturers CSV
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=csv")
-    
-    if resp.status_code != 200:
-        print_test("Export manufacturers CSV - Status", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    else:
-        print_test("Export manufacturers CSV - Status", True, "200 OK")
-    
-    # Check Content-Type
-    content_type = resp.headers.get('Content-Type', '')
-    if 'text/csv' in content_type:
-        print_test("Export manufacturers CSV - Content-Type", True, f"{content_type}")
-    else:
-        print_test("Export manufacturers CSV - Content-Type", False, f"Expected text/csv, got {content_type}")
-        all_passed = False
-    
-    # Check Content-Disposition
-    content_disp = resp.headers.get('Content-Disposition', '')
-    if content_disp.startswith('attachment; filename="procur-manufacturers-'):
-        print_test("Export manufacturers CSV - Content-Disposition", True, f"{content_disp[:60]}...")
-    else:
-        print_test("Export manufacturers CSV - Content-Disposition", False, f"Unexpected: {content_disp}")
-        all_passed = False
-    
-    # Check body
-    body = resp.text
-    if len(body) > 0:
-        lines = body.split('\n')
-        header = lines[0] if len(lines) > 0 else ''
-        expected_header = 'Rank,Manufacturer,Code,Sub-orders,Items,Retailer Revenue (₹),Payout (₹),Commission (₹)'
-        if header == expected_header:
-            print_test("Export manufacturers CSV - Header", True, f"Correct header row")
-        else:
-            print_test("Export manufacturers CSV - Header", False, f"Expected: {expected_header}\nGot: {header}")
-            all_passed = False
-        print_test("Export manufacturers CSV - Body", True, f"Non-empty body ({len(body)} bytes, {len(lines)} lines)")
-    else:
-        print_test("Export manufacturers CSV - Body", False, "Empty body")
-        all_passed = False
-    
-    # Test retailers CSV
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=retailers&days=30&format=csv")
-    
-    if resp.status_code == 200:
-        body = resp.text
-        lines = body.split('\n')
-        header = lines[0] if len(lines) > 0 else ''
-        expected_header = 'Rank,Retailer,Email,City,Orders,Items,Total Spend (₹)'
-        if header == expected_header:
-            print_test("Export retailers CSV - Header", True, f"Correct header row")
-        else:
-            print_test("Export retailers CSV - Header", False, f"Expected: {expected_header}\nGot: {header}")
-            all_passed = False
-    else:
-        print_test("Export retailers CSV", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    
-    # Test cities CSV
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=cities&days=30&format=csv")
-    
-    if resp.status_code == 200:
-        body = resp.text
-        lines = body.split('\n')
-        header = lines[0] if len(lines) > 0 else ''
-        expected_header = 'Rank,City,State,Orders,GMV (₹),Unique Retailers'
-        if header == expected_header:
-            print_test("Export cities CSV - Header", True, f"Correct header row")
-        else:
-            print_test("Export cities CSV - Header", False, f"Expected: {expected_header}\nGot: {header}")
-            all_passed = False
-    else:
-        print_test("Export cities CSV", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    
-    if all_passed:
-        print("\n✅ SCENARIO 3 PASSED: CSV export working correctly\n")
-    else:
-        print("\n❌ SCENARIO 3 FAILED: Some CSV exports not working\n")
-    
-    return all_passed
-
-def test_export_xlsx(session):
-    """SCENARIO 4: Export XLSX"""
-    print("\n" + "="*80)
-    print("SCENARIO 4: Export XLSX")
-    print("="*80 + "\n")
-    
-    all_passed = True
-    
-    # Test retailers XLSX
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=retailers&days=30&format=xlsx")
-    
-    if resp.status_code != 200:
-        print_test("Export retailers XLSX - Status", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    else:
-        print_test("Export retailers XLSX - Status", True, "200 OK")
-    
-    # Check Content-Type
-    content_type = resp.headers.get('Content-Type', '')
-    if 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' in content_type:
-        print_test("Export retailers XLSX - Content-Type", True, f"Correct XLSX content type")
-    else:
-        print_test("Export retailers XLSX - Content-Type", False, f"Expected XLSX content type, got {content_type}")
-        all_passed = False
-    
-    # Check Content-Disposition
-    content_disp = resp.headers.get('Content-Disposition', '')
-    if '.xlsx' in content_disp:
-        print_test("Export retailers XLSX - Content-Disposition", True, f"Contains .xlsx extension")
-    else:
-        print_test("Export retailers XLSX - Content-Disposition", False, f"Missing .xlsx: {content_disp}")
-        all_passed = False
-    
-    # Check body is binary and has ZIP magic (XLSX is a ZIP file)
-    body = resp.content
-    if len(body) > 100:
-        print_test("Export retailers XLSX - Body size", True, f"{len(body)} bytes")
-        # Check for ZIP magic bytes (PK\x03\x04)
-        if body[:4] == b'PK\x03\x04':
-            print_test("Export retailers XLSX - ZIP magic", True, "First 4 bytes = PK\\x03\\x04 (ZIP)")
-        else:
-            print_test("Export retailers XLSX - ZIP magic", False, f"First 4 bytes: {body[:4].hex()}")
-            all_passed = False
-    else:
-        print_test("Export retailers XLSX - Body size", False, f"Too small: {len(body)} bytes")
-        all_passed = False
-    
-    # Test format=excel (should behave same as xlsx)
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=excel")
-    
-    if resp.status_code == 200:
-        content_type = resp.headers.get('Content-Type', '')
-        if 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' in content_type:
-            print_test("Export format=excel", True, "Behaves same as xlsx")
-        else:
-            print_test("Export format=excel", False, f"Expected XLSX content type, got {content_type}")
-            all_passed = False
-    else:
-        print_test("Export format=excel", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    
-    if all_passed:
-        print("\n✅ SCENARIO 4 PASSED: XLSX export working correctly\n")
-    else:
-        print("\n❌ SCENARIO 4 FAILED: Some XLSX exports not working\n")
-    
-    return all_passed
-
-def test_export_pdf(session):
-    """SCENARIO 5: Export PDF"""
-    print("\n" + "="*80)
-    print("SCENARIO 5: Export PDF")
-    print("="*80 + "\n")
-    
-    all_passed = True
-    
-    # Test summary PDF
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=summary&days=30&format=pdf")
-    
-    if resp.status_code != 200:
-        print_test("Export summary PDF - Status", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    else:
-        print_test("Export summary PDF - Status", True, "200 OK")
-    
-    # Check Content-Type
-    content_type = resp.headers.get('Content-Type', '')
-    if 'application/pdf' in content_type:
-        print_test("Export summary PDF - Content-Type", True, f"{content_type}")
-    else:
-        print_test("Export summary PDF - Content-Type", False, f"Expected application/pdf, got {content_type}")
-        all_passed = False
-    
-    # Check Content-Disposition
-    content_disp = resp.headers.get('Content-Disposition', '')
-    if '.pdf' in content_disp:
-        print_test("Export summary PDF - Content-Disposition", True, f"Contains .pdf extension")
-    else:
-        print_test("Export summary PDF - Content-Disposition", False, f"Missing .pdf: {content_disp}")
-        all_passed = False
-    
-    # Check body is binary and has PDF magic
-    body = resp.content
-    if len(body) > 500:
-        print_test("Export summary PDF - Body size", True, f"{len(body)} bytes")
-        # Check for PDF magic bytes (%PDF)
-        if body[:4] == b'%PDF':
-            print_test("Export summary PDF - PDF magic", True, "First 4 bytes = %PDF")
-        else:
-            print_test("Export summary PDF - PDF magic", False, f"First 4 bytes: {body[:4]}")
-            all_passed = False
-    else:
-        print_test("Export summary PDF - Body size", False, f"Too small: {len(body)} bytes")
-        all_passed = False
-    
-    if all_passed:
-        print("\n✅ SCENARIO 5 PASSED: PDF export working correctly\n")
-    else:
-        print("\n❌ SCENARIO 5 FAILED: PDF export not working\n")
-    
-    return all_passed
-
-def test_export_auth_boundaries(admin_session):
-    """SCENARIO 6: Export auth boundaries"""
-    print("\n" + "="*80)
-    print("SCENARIO 6: Export Auth Boundaries")
-    print("="*80 + "\n")
-    
-    all_passed = True
-    
-    # Test retailer
-    retailer_session = login_user(RETAILER_CREDS)
-    if retailer_session:
-        resp = retailer_session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=csv")
-        if resp.status_code == 403:
-            print_test("Retailer access to export", True, f"Correctly rejected with 403")
-        else:
-            print_test("Retailer access to export", False, f"Expected 403, got {resp.status_code}")
-            all_passed = False
-    else:
-        print_test("Retailer login", False, "Could not login as retailer")
-        all_passed = False
-    
-    # Test manufacturer
-    mfr_session = login_user(MANUFACTURER_CREDS)
-    if mfr_session:
-        resp = mfr_session.get(f"{API_BASE}/admin/reports/export?type=retailers&days=30&format=xlsx")
-        if resp.status_code == 403:
-            print_test("Manufacturer access to export", True, f"Correctly rejected with 403")
-        else:
-            print_test("Manufacturer access to export", False, f"Expected 403, got {resp.status_code}")
-            all_passed = False
-    else:
-        print_test("Manufacturer login", False, "Could not login as manufacturer")
-        all_passed = False
-    
-    # Test unauthenticated
-    unauth_session = requests.Session()
-    resp = unauth_session.get(f"{API_BASE}/admin/reports/export?type=summary&days=30&format=pdf")
-    if resp.status_code == 403:
-        print_test("Unauthenticated access to export", True, f"Correctly rejected with 403")
-    else:
-        print_test("Unauthenticated access to export", False, f"Expected 403, got {resp.status_code}")
-        all_passed = False
-    
-    if all_passed:
-        print("\n✅ SCENARIO 6 PASSED: All export auth boundaries working correctly\n")
-    else:
-        print("\n❌ SCENARIO 6 FAILED: Some export boundaries not working\n")
-    
-    return all_passed
-
-def test_bad_params(session):
-    """SCENARIO 7: Bad params"""
-    print("\n" + "="*80)
-    print("SCENARIO 7: Bad Params Handling")
-    print("="*80 + "\n")
-    
-    all_passed = True
-    
-    # Test format=unknown (should default to CSV)
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=manufacturers&days=30&format=unknown")
-    if resp.status_code == 200:
-        content_type = resp.headers.get('Content-Type', '')
-        if 'text/csv' in content_type:
-            print_test("format=unknown defaults to CSV", True, f"Content-Type: {content_type}")
-        else:
-            print_test("format=unknown defaults to CSV", False, f"Expected text/csv, got {content_type}")
-            all_passed = False
-    else:
-        print_test("format=unknown", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    
-    # Test type=unknown (should default to summary)
-    resp = session.get(f"{API_BASE}/admin/reports/export?type=unknown&days=30&format=csv")
-    if resp.status_code == 200:
-        body = resp.text
-        lines = body.split('\n')
-        header = lines[0] if len(lines) > 0 else ''
-        if header == 'Metric,Value':
-            print_test("type=unknown defaults to summary", True, f"Header: {header}")
-        else:
-            print_test("type=unknown defaults to summary", False, f"Expected 'Metric,Value', got {header}")
-            all_passed = False
-    else:
-        print_test("type=unknown", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    
-    # Test days=9999 (should be clamped to 365)
-    resp = session.get(f"{API_BASE}/admin/reports?days=9999")
-    if resp.status_code == 200:
-        data = resp.json()
-        window_days = data.get('report', {}).get('windowDays')
-        if window_days == 365:
-            print_test("days=9999 clamped to 365", True, f"windowDays={window_days}")
-        else:
-            print_test("days=9999 clamped to 365", False, f"Expected 365, got {window_days}")
-            all_passed = False
-    else:
-        print_test("days=9999", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    
-    # Test days=0 (should be clamped to 1)
-    resp = session.get(f"{API_BASE}/admin/reports?days=0")
-    if resp.status_code == 200:
-        data = resp.json()
-        window_days = data.get('report', {}).get('windowDays')
-        if window_days == 1:
-            print_test("days=0 clamped to 1", True, f"windowDays={window_days}")
-        else:
-            print_test("days=0 clamped to 1", False, f"Expected 1, got {window_days}")
-            all_passed = False
-    else:
-        print_test("days=0", False, f"Expected 200, got {resp.status_code}")
-        all_passed = False
-    
-    if all_passed:
-        print("\n✅ SCENARIO 7 PASSED: Bad params handled correctly\n")
-    else:
-        print("\n❌ SCENARIO 7 FAILED: Some param handling not working\n")
-    
-    return all_passed
+            log_test("Auth - Manufacturer trying admin list", False, 
+                    f"Expected 403, got {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        log_test("Auth - Manufacturer trying admin list", False, f"Exception: {str(e)}")
+        return False
 
 def main():
     """Main test runner"""
-    print("\n" + "="*80)
-    print("ADMIN REPORTS & EXPORT BACKEND TESTING")
-    print("="*80)
-    print(f"Base URL: {BASE_URL}")
-    print(f"API Base: {API_BASE}")
-    print("="*80 + "\n")
+    print("=" * 80)
+    print("BACKEND API TESTING - IN-APP NOTIFICATIONS FEATURE")
+    print("=" * 80)
+    print(f"Base URL: {API_BASE}")
+    print(f"Test started at: {datetime.now().isoformat()}")
+    print("=" * 80)
+    print()
     
-    # Login as admin
+    # Login sessions
+    print("🔐 Setting up test sessions...")
     admin_session = login_admin()
+    retailer_session = login_retailer()
+    manufacturer_session = login_manufacturer()
+    print()
+    
     if not admin_session:
-        print("❌ FATAL: Could not login as admin. Aborting tests.")
+        print("❌ CRITICAL: Admin login failed. Cannot proceed with admin tests.")
         sys.exit(1)
     
-    results = []
+    if not retailer_session:
+        print("❌ CRITICAL: Retailer login failed. Cannot proceed with retailer tests.")
+        sys.exit(1)
     
-    # Run all scenarios
-    results.append(("SCENARIO 1: Enhanced Reports Payload", test_enhanced_reports_payload(admin_session)))
-    results.append(("SCENARIO 2: 403 Boundaries", test_403_boundaries(admin_session)))
-    results.append(("SCENARIO 3: Export CSV", test_export_csv(admin_session)))
-    results.append(("SCENARIO 4: Export XLSX", test_export_xlsx(admin_session)))
-    results.append(("SCENARIO 5: Export PDF", test_export_pdf(admin_session)))
-    results.append(("SCENARIO 6: Export Auth Boundaries", test_export_auth_boundaries(admin_session)))
-    results.append(("SCENARIO 7: Bad Params", test_bad_params(admin_session)))
+    if not manufacturer_session:
+        print("❌ CRITICAL: Manufacturer login failed. Cannot proceed with manufacturer tests.")
+        sys.exit(1)
+    
+    print("=" * 80)
+    print("📤 ADMIN ENDPOINTS - SEND NOTIFICATIONS")
+    print("=" * 80)
+    test_admin_send_notification_retailers(admin_session)
+    test_admin_send_notification_manufacturers(admin_session)
+    test_admin_send_notification_all(admin_session)
+    print()
+    
+    print("=" * 80)
+    print("✅ ADMIN ENDPOINTS - VALIDATION ERRORS")
+    print("=" * 80)
+    test_validation_missing_title(admin_session)
+    test_validation_missing_message(admin_session)
+    test_validation_invalid_audience(admin_session)
+    test_validation_title_too_long(admin_session)
+    test_validation_message_too_long(admin_session)
+    print()
+    
+    print("=" * 80)
+    print("📋 ADMIN ENDPOINTS - LIST & DELETE")
+    print("=" * 80)
+    test_admin_list_notifications(admin_session)
+    test_admin_delete_notification(admin_session)
+    test_admin_delete_unknown_id(admin_session)
+    print()
+    
+    print("=" * 80)
+    print("👥 USER ENDPOINTS - AUDIENCE-FILTERED FEED")
+    print("=" * 80)
+    test_retailer_feed(retailer_session)
+    test_manufacturer_feed(manufacturer_session)
+    print()
+    
+    print("=" * 80)
+    print("✔️ USER ENDPOINTS - MARK AS READ")
+    print("=" * 80)
+    test_mark_single_read(retailer_session)
+    test_mark_all_read(retailer_session)
+    print()
+    
+    print("=" * 80)
+    print("🔒 AUTH BOUNDARIES")
+    print("=" * 80)
+    test_auth_unauthenticated_feed()
+    test_auth_retailer_admin_send(retailer_session)
+    test_auth_manufacturer_admin_list(manufacturer_session)
+    print()
     
     # Summary
-    print("\n" + "="*80)
-    print("TEST SUMMARY")
-    print("="*80 + "\n")
+    print("=" * 80)
+    print("📊 TEST SUMMARY")
+    print("=" * 80)
+    total = len(test_results)
+    passed = sum(1 for r in test_results if r['passed'])
+    failed = total - passed
     
-    passed = sum(1 for _, result in results if result)
-    total = len(results)
+    print(f"Total tests: {total}")
+    print(f"Passed: {passed} ✅")
+    print(f"Failed: {failed} ❌")
+    print(f"Success rate: {(passed/total*100):.1f}%")
+    print()
     
-    for name, result in results:
-        status = "✅ PASS" if result else "❌ FAIL"
-        print(f"{status}: {name}")
+    if failed > 0:
+        print("Failed tests:")
+        for r in test_results:
+            if not r['passed']:
+                print(f"  ❌ {r['name']}")
+                if r['details']:
+                    print(f"     {r['details']}")
+        print()
     
-    print(f"\n{'='*80}")
-    print(f"TOTAL: {passed}/{total} scenarios passed ({passed*100//total}%)")
-    print(f"{'='*80}\n")
+    print("=" * 80)
+    print(f"Test completed at: {datetime.now().isoformat()}")
+    print("=" * 80)
     
-    if passed == total:
-        print("✅ ALL TESTS PASSED - Admin Reports & Export endpoints working correctly\n")
-        sys.exit(0)
-    else:
-        print(f"❌ {total - passed} SCENARIO(S) FAILED - See details above\n")
-        sys.exit(1)
+    sys.exit(0 if failed == 0 else 1)
 
 if __name__ == '__main__':
     main()

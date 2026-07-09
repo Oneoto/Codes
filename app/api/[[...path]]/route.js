@@ -218,6 +218,16 @@ export async function GET(request, { params }) {
       return json({ ok: true, preview, stats, history, bankDetails: bank ? maskBank(bank) : null })
     }
 
+    /* -------------------- User Notifications (retailer + manufacturer feed) -------------------- */
+    if (path === 'notifications') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      const { listUserNotifications } = await import('@/lib/marketing/notification-service')
+      const { items, unread } = await listUserNotifications(s.userId, s.role)
+      return json({ ok: true, items, unread })
+    }
+
     /* -------------------- Admin routes -------------------- */
     if (path.startsWith('admin/')) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
@@ -279,6 +289,10 @@ export async function GET(request, { params }) {
       if (path === 'admin/marketing/promos') {
         const { listPromoCodes } = await import('@/lib/marketing/promo-service')
         return json({ ok: true, promos: await listPromoCodes() })
+      }
+      if (path === 'admin/marketing/notifications') {
+        const { listAllNotifications } = await import('@/lib/marketing/notification-service')
+        return json({ ok: true, notifications: await listAllNotifications() })
       }
       if (path === 'admin/settings') {
         const { getPlatformSettings } = await import('@/lib/platform/settings-service')
@@ -680,6 +694,24 @@ export async function POST(request, { params }) {
       return json(r, r.ok ? 200 : 400)
     }
 
+    /* -------------------- User notifications: mark read -------------------- */
+    if (path === 'notifications/read-all') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      const { markAllNotificationsRead } = await import('@/lib/marketing/notification-service')
+      return json(await markAllNotificationsRead(s.userId, s.role))
+    }
+    if (path.startsWith('notifications/') && path.endsWith('/read')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      const id = path.slice('notifications/'.length, -('/read'.length))
+      const { markNotificationRead } = await import('@/lib/marketing/notification-service')
+      const r = await markNotificationRead(id, s.userId)
+      return json(r, r.ok ? 200 : 404)
+    }
+
     /* -------------------- Admin mutations -------------------- */
     if (path.startsWith('admin/')) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
@@ -725,6 +757,11 @@ export async function POST(request, { params }) {
         const r = await createPromoCode(body || {}, s.userId)
         return json(r, r.ok ? 201 : 400)
       }
+      if (path === 'admin/marketing/notifications') {
+        const { sendNotification } = await import('@/lib/marketing/notification-service')
+        const r = await sendNotification({ ...(body || {}), sentBy: s.userId })
+        return json(r, r.ok ? 201 : 400)
+      }
       if (path.startsWith('admin/marketing/promos/') && path.endsWith('/toggle')) {
         const id = path.slice('admin/marketing/promos/'.length, -('/toggle'.length))
         const { togglePromoCode } = await import('@/lib/marketing/promo-service')
@@ -766,6 +803,12 @@ export async function DELETE(request, { params }) {
         const id = path.slice('admin/marketing/promos/'.length)
         const { deletePromoCode } = await import('@/lib/marketing/promo-service')
         return json(await deletePromoCode(id))
+      }
+      if (path.startsWith('admin/marketing/notifications/')) {
+        const id = path.slice('admin/marketing/notifications/'.length)
+        const { deleteNotification } = await import('@/lib/marketing/notification-service')
+        const r = await deleteNotification(id)
+        return json(r, r.ok ? 200 : 404)
       }
       if (path.startsWith('admin/users/')) {
         const id = path.slice('admin/users/'.length)
