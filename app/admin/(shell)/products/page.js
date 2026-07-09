@@ -1,7 +1,20 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Package, Search, RefreshCw, Eye, EyeOff, Loader2 } from 'lucide-react'
+/**
+ * Super Admin — Product Management
+ * --------------------------------
+ * • Cross-catalogue table with checkbox multi-select.
+ * • Per-row: Edit (drawer), Publish toggle, Out-of-stock toggle, Delete.
+ * • Bulk actions bar (visible when items selected): Approve / Unpublish /
+ *   Out of stock / Delete.
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  Package, Search, RefreshCw, Eye, EyeOff, Loader2, Trash2, Edit3, X,
+  CheckSquare, Square, CheckCircle2, AlertCircle, AlertTriangle, PackageX,
+  IndianRupee, Boxes, Save, ChevronDown,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -13,6 +26,11 @@ export default function AdminProducts() {
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState('')
+  const [flash, setFlash] = useState({ type: '', msg: '' })
+  const [selection, setSelection] = useState(new Set())
+  const [editing, setEditing] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(null) // { ids, mode: 'single'|'bulk' }
+  const [bulkBusy, setBulkBusy] = useState('')
 
   async function load() {
     setLoading(true)
@@ -20,6 +38,7 @@ export default function AdminProducts() {
       const p = new URLSearchParams(); if (q) p.set('q', q)
       const res = await fetch('/api/admin/products?' + p.toString(), { credentials: 'include' })
       const d = await res.json(); if (d.ok) setRows(d.products)
+      setSelection(new Set())
     } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [])
@@ -37,6 +56,67 @@ export default function AdminProducts() {
     } finally { setBusy('') }
   }
 
+  async function toggleStock(p) {
+    setBusy(p.id)
+    try {
+      const outNow = p.outOfStock || Number(p.stock || 0) === 0
+      const res = await fetch(`/api/admin/products/${p.id}`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(outNow ? { stock: 10, outOfStock: false } : { stock: 0 }),
+      })
+      const d = await res.json()
+      if (d.ok) setRows((prev) => prev.map((x) => (x.id === p.id ? d.product : x)))
+    } finally { setBusy('') }
+  }
+
+  async function runBulk(action) {
+    if (selection.size === 0) return
+    setBulkBusy(action)
+    try {
+      const res = await fetch('/api/admin/products/bulk', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: Array.from(selection), action }),
+      })
+      const d = await res.json()
+      if (!d.ok) { setFlash({ type: 'error', msg: d.error || 'Bulk action failed.' }); return }
+      setFlash({ type: 'success', msg: `Bulk ${action.replace(/_/g, ' ')} applied to ${d.affected} product(s).` })
+      await load()
+    } finally { setBulkBusy('') }
+  }
+
+  async function deleteSingle(id) {
+    setBusy(id)
+    try {
+      const res = await fetch(`/api/admin/products/${id}`, { method: 'DELETE', credentials: 'include' })
+      const d = await res.json()
+      if (!d.ok) { setFlash({ type: 'error', msg: d.error || 'Delete failed.' }); return }
+      setRows((prev) => prev.filter((x) => x.id !== id))
+      setFlash({ type: 'success', msg: 'Product deleted.' })
+    } finally { setBusy(''); setConfirmDelete(null) }
+  }
+
+  const filtered = useMemo(() => {
+    if (!q) return rows
+    const query = q.toLowerCase()
+    return rows.filter((r) => r.name?.toLowerCase().includes(query) || r.sku?.toLowerCase().includes(query) || r.manufacturer?.name?.toLowerCase().includes(query))
+  }, [rows, q])
+
+  const allSelectedIds = useMemo(() => new Set(filtered.map((r) => r.id)), [filtered])
+  const allSelected = filtered.length > 0 && filtered.every((r) => selection.has(r.id))
+  function toggleSelectAll() {
+    if (allSelected) setSelection(new Set())
+    else setSelection(new Set(allSelectedIds))
+  }
+  function toggleOne(id) {
+    setSelection((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-end justify-between flex-wrap gap-3">
@@ -44,77 +124,337 @@ export default function AdminProducts() {
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 inline-flex items-center gap-2">
             <Package className="h-6 w-6 text-blue-600" /> Product Management
           </h1>
-          <p className="mt-1 text-sm text-slate-500">All products listed on Procur — unpublish flagged listings platform-wide.</p>
+          <p className="mt-1 text-sm text-slate-500">Edit prices, stock, publish state, or delete products across the platform.</p>
         </div>
         <Button variant="outline" onClick={load} className="rounded-xl h-10"><RefreshCw className={cn('h-4 w-4 mr-1.5', loading && 'animate-spin')} /> Refresh</Button>
       </div>
 
-      <form onSubmit={(e) => { e.preventDefault(); load() }} className="relative max-w-md">
+      <Flash flash={flash} onClose={() => setFlash({ type: '', msg: '' })} />
+
+      <form onSubmit={(e) => e.preventDefault()} className="relative max-w-md">
         <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, SKU, or manufacturer…"
           className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
       </form>
 
+      {/* Bulk action bar */}
+      <AnimatePresence>
+        {selection.size > 0 && (
+          <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
+            className="rounded-2xl bg-slate-900 text-white p-3 flex items-center justify-between flex-wrap gap-3 shadow-lg">
+            <div className="text-sm inline-flex items-center gap-2">
+              <CheckSquare className="h-4 w-4 text-blue-300" /> <span className="font-bold">{selection.size}</span> selected
+              <button onClick={() => setSelection(new Set())} className="ml-2 text-xs text-slate-400 hover:text-white underline">Clear</button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <BulkBtn onClick={() => runBulk('publish')} busy={bulkBusy === 'publish'} tone="emerald"><Eye className="h-3.5 w-3.5 mr-1.5" /> Approve &amp; Publish</BulkBtn>
+              <BulkBtn onClick={() => runBulk('unpublish')} busy={bulkBusy === 'unpublish'} tone="slate"><EyeOff className="h-3.5 w-3.5 mr-1.5" /> Unpublish</BulkBtn>
+              <BulkBtn onClick={() => runBulk('out_of_stock')} busy={bulkBusy === 'out_of_stock'} tone="amber"><PackageX className="h-3.5 w-3.5 mr-1.5" /> Out of stock</BulkBtn>
+              <BulkBtn onClick={() => setConfirmDelete({ ids: Array.from(selection), mode: 'bulk' })} busy={false} tone="red"><Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete</BulkBtn>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <Card className="rounded-2xl border-slate-200"><CardContent className="p-0 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-[10px] uppercase tracking-widest text-slate-500 font-bold bg-slate-50 border-b border-slate-200">
             <tr>
-              <th className="text-left px-4 py-3">Product</th>
+              <th className="text-left pl-4 py-3 w-10">
+                <button onClick={toggleSelectAll} className="inline-flex items-center">
+                  {allSelected ? <CheckSquare className="h-4 w-4 text-blue-600" /> : <Square className="h-4 w-4 text-slate-400" />}
+                </button>
+              </th>
+              <th className="text-left py-3">Product</th>
               <th className="text-left py-3">SKU</th>
               <th className="text-left py-3">Manufacturer</th>
               <th className="text-left py-3">Category</th>
               <th className="text-right py-3">Base</th>
               <th className="text-right py-3">Retail</th>
-              <th className="text-right py-3">Payout</th>
+              <th className="text-right py-3">Stock</th>
               <th className="text-center py-3">Status</th>
               <th className="text-right px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {rows.map((p) => (
-              <tr key={p.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-lg bg-slate-100 grid place-items-center overflow-hidden shrink-0">
-                      {p.images?.[0] ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={p.images[0]} alt="" className="h-full w-full object-cover" />
-                      ) : <Package className="h-4 w-4 text-slate-400" />}
+            {filtered.map((p) => {
+              const isSelected = selection.has(p.id)
+              const outOfStock = p.outOfStock || Number(p.stock || 0) === 0
+              return (
+                <tr key={p.id} className={cn('hover:bg-slate-50', isSelected && 'bg-blue-50/40')}>
+                  <td className="pl-4 py-3">
+                    <button onClick={() => toggleOne(p.id)}>
+                      {isSelected ? <CheckSquare className="h-4 w-4 text-blue-600" /> : <Square className="h-4 w-4 text-slate-400" />}
+                    </button>
+                  </td>
+                  <td className="py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-10 w-10 rounded-lg bg-slate-100 grid place-items-center overflow-hidden shrink-0">
+                        {p.images?.[0]
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <img src={p.images[0]} alt="" className="h-full w-full object-cover" />
+                          : <Package className="h-4 w-4 text-slate-400" />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 truncate max-w-[220px]">{p.name}</div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[220px]">{p.material || '—'} · {p.gender || '—'}</div>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate max-w-[220px]">{p.name}</div>
-                      <div className="text-[11px] text-slate-500">{p.color} · {p.material || '—'}</div>
+                  </td>
+                  <td className="py-3 font-mono text-xs text-slate-700">{p.sku}</td>
+                  <td className="py-3 text-xs text-slate-700 truncate max-w-[140px]">{p.manufacturer?.name || '—'}</td>
+                  <td className="py-3 text-xs text-slate-600">{p.category}</td>
+                  <td className="py-3 text-right font-bold text-slate-900">{currency(p.basePrice || p.mrp)}</td>
+                  <td className="py-3 text-right text-slate-700">{currency(p.retailerPrice)}</td>
+                  <td className="py-3 text-right">
+                    <span className={cn('font-semibold', outOfStock ? 'text-red-600' : 'text-slate-900')}>{Number(p.stock || 0)}</span>
+                  </td>
+                  <td className="py-3 text-center">
+                    <div className="inline-flex flex-col items-center gap-0.5">
+                      <span className={cn('inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border',
+                        p.published ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-slate-100 text-slate-600 border-slate-200')}>
+                        {p.published ? 'Live' : 'Hidden'}
+                      </span>
+                      {outOfStock && <span className="inline-block rounded-full bg-red-50 text-red-700 border border-red-100 px-2 py-0.5 text-[9px] font-bold uppercase">Out of stock</span>}
                     </div>
-                  </div>
-                </td>
-                <td className="py-3 font-mono text-xs text-slate-700">{p.sku}</td>
-                <td className="py-3 text-xs text-slate-700">{p.manufacturer?.name || '—'}</td>
-                <td className="py-3 text-xs text-slate-600">{p.category}</td>
-                <td className="py-3 text-right font-bold text-slate-900">{currency(p.basePrice || p.mrp)}</td>
-                <td className="py-3 text-right text-slate-700">{currency(p.retailerPrice)}</td>
-                <td className="py-3 text-right text-emerald-700 font-semibold">{currency(p.payoutPrice)}</td>
-                <td className="py-3 text-center">
-                  <span className={cn('inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border',
-                    p.published ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-slate-100 text-slate-600 border-slate-200')}>
-                    {p.published ? 'Live' : 'Hidden'}
-                  </span>
-                </td>
-                <td className="py-3 pr-4 text-right">
-                  <Button variant="outline" size="sm" disabled={busy === p.id} onClick={() => togglePublish(p)}
-                    className="rounded-lg h-8 text-xs">
-                    {busy === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> :
-                      p.published ? <><EyeOff className="h-3.5 w-3.5 mr-1" /> Unpublish</> :
-                                    <><Eye className="h-3.5 w-3.5 mr-1" /> Publish</>}
-                  </Button>
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && !loading && (
-              <tr><td colSpan={9} className="py-12 text-center text-sm text-slate-500">No products yet.</td></tr>
+                  </td>
+                  <td className="py-3 pr-4 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <Button variant="outline" size="sm" onClick={() => setEditing(p)} className="rounded-lg h-8 text-xs" title="Edit">
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button variant="outline" size="sm" disabled={busy === p.id} onClick={() => togglePublish(p)}
+                        className="rounded-lg h-8 text-xs" title={p.published ? 'Unpublish' : 'Publish'}>
+                        {busy === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> :
+                          p.published ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </Button>
+                      <Button variant="outline" size="sm" disabled={busy === p.id} onClick={() => toggleStock(p)}
+                        className={cn('rounded-lg h-8 text-xs', outOfStock ? 'text-emerald-700 border-emerald-200' : 'text-amber-700 border-amber-200')}
+                        title={outOfStock ? 'Mark in stock' : 'Mark out of stock'}>
+                        {outOfStock ? <Boxes className="h-3.5 w-3.5" /> : <PackageX className="h-3.5 w-3.5" />}
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setConfirmDelete({ ids: [p.id], mode: 'single', name: p.name })}
+                        className="rounded-lg h-8 text-xs text-red-700 border-red-200 hover:bg-red-50" title="Delete">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+            {filtered.length === 0 && !loading && (
+              <tr><td colSpan={10} className="py-12 text-center text-sm text-slate-500">No products.</td></tr>
             )}
           </tbody>
         </table>
       </CardContent></Card>
+
+      <EditProductModal product={editing} onClose={() => setEditing(null)}
+        onSaved={(prod) => {
+          setRows((prev) => prev.map((x) => (x.id === prod.id ? prod : x)))
+          setFlash({ type: 'success', msg: `${prod.name} updated.` })
+          setEditing(null)
+        }} />
+
+      <ConfirmDeleteModal state={confirmDelete} onClose={() => setConfirmDelete(null)}
+        onConfirmSingle={(id) => deleteSingle(id)}
+        onConfirmBulk={async () => { await runBulk('delete'); setConfirmDelete(null) }}
+      />
     </div>
+  )
+}
+
+/* ---------------- helpers ---------------- */
+
+function Flash({ flash, onClose }) {
+  if (!flash.msg) return null
+  return (
+    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
+      className={cn('inline-flex items-start gap-2 rounded-xl border px-3 py-2 text-xs',
+        flash.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800')}>
+      {flash.type === 'success' ? <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" /> : <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />}
+      <span className="flex-1">{flash.msg}</span>
+      <button onClick={onClose} className="opacity-50 hover:opacity-100"><X className="h-3.5 w-3.5" /></button>
+    </motion.div>
+  )
+}
+
+function BulkBtn({ onClick, busy, tone, children }) {
+  const tones = {
+    emerald: 'bg-emerald-500 hover:bg-emerald-600 text-white',
+    slate:   'bg-slate-700 hover:bg-slate-600 text-white',
+    amber:   'bg-amber-500 hover:bg-amber-600 text-white',
+    red:     'bg-red-500 hover:bg-red-600 text-white',
+  }[tone] || 'bg-white text-slate-900'
+  return (
+    <button onClick={onClick} disabled={busy}
+      className={cn('inline-flex items-center rounded-lg px-3 h-8 text-xs font-semibold shadow-sm disabled:opacity-60', tones)}>
+      {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+      {children}
+    </button>
+  )
+}
+
+/* ---------------- Edit Product Modal ---------------- */
+
+function EditProductModal({ product, onClose, onSaved }) {
+  const [values, setValues] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!product) { setValues(null); return }
+    setValues({
+      name: product.name || '',
+      category: product.category || '',
+      gender: product.gender || '',
+      material: product.material || '',
+      mrp: product.basePrice || product.mrp || 0,
+      stock: product.stock || 0,
+      description: product.description || '',
+      colors: Array.isArray(product.colors) ? product.colors.join(', ') : (product.colors || ''),
+      sizes: Array.isArray(product.sizes) ? product.sizes.join(', ') : (product.sizes || ''),
+      dispatch: product.dispatch || '',
+      published: !!product.published,
+    })
+    setError('')
+  }, [product])
+  if (!product || !values) return null
+
+  async function submit(e) {
+    e.preventDefault(); setSaving(true); setError('')
+    try {
+      const res = await fetch(`/api/admin/products/${product.id}`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...values,
+          mrp: Number(values.mrp),
+          stock: Number(values.stock),
+          colors: values.colors,
+          sizes: values.sizes,
+        }),
+      })
+      const d = await res.json()
+      if (!d.ok) { setError(d.error || 'Failed'); return }
+      onSaved?.(d.product)
+    } finally { setSaving(false) }
+  }
+
+  return (
+    <ModalShell open={!!product} onClose={onClose} title="Edit Product"
+      subtitle={<span className="font-mono text-slate-700">{product.sku}</span>} large>
+      <form onSubmit={submit} className="space-y-4">
+        <TextInput label="Product Name" value={values.name} onChange={(v) => setValues({ ...values, name: v })} />
+        <div className="grid grid-cols-2 gap-4">
+          <TextInput label="Category" value={values.category} onChange={(v) => setValues({ ...values, category: v })} />
+          <TextInput label="Gender" value={values.gender} onChange={(v) => setValues({ ...values, gender: v })} placeholder="Men / Women / Kids / Unisex" />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <TextInput label="Base Price (₹)" type="number" value={values.mrp} onChange={(v) => setValues({ ...values, mrp: v })} />
+          <TextInput label="Stock" type="number" value={values.stock} onChange={(v) => setValues({ ...values, stock: v })} />
+        </div>
+        <TextInput label="Material" value={values.material} onChange={(v) => setValues({ ...values, material: v })} />
+        <TextInput label="Colors (comma-separated)" value={values.colors} onChange={(v) => setValues({ ...values, colors: v })} />
+        <TextInput label="Sizes (comma-separated)" value={values.sizes} onChange={(v) => setValues({ ...values, sizes: v })} />
+        <TextInput label="Dispatch" value={values.dispatch} onChange={(v) => setValues({ ...values, dispatch: v })} placeholder="e.g. Within 3 days" />
+        <div>
+          <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">Description</label>
+          <textarea value={values.description} onChange={(e) => setValues({ ...values, description: e.target.value })}
+            rows={3} className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+        </div>
+        <label className="inline-flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={values.published} onChange={(e) => setValues({ ...values, published: e.target.checked })}
+            className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+          <span className="text-sm text-slate-700">Published (visible on the marketplace)</span>
+        </label>
+
+        {error && <div className="inline-flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 text-red-800 px-3 py-2 text-xs"><AlertCircle className="h-4 w-4 shrink-0 mt-0.5" /> {error}</div>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClose} className="rounded-xl">Cancel</Button>
+          <Button type="submit" disabled={saving} className="rounded-xl bg-blue-600 hover:bg-blue-700">
+            {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />} Save Changes
+          </Button>
+        </div>
+      </form>
+    </ModalShell>
+  )
+}
+
+function TextInput({ label, value, onChange, placeholder, type = 'text' }) {
+  return (
+    <div>
+      <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">{label}</label>
+      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+        className="mt-1 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+    </div>
+  )
+}
+
+/* ---------------- Confirm Delete (single OR bulk) ---------------- */
+
+function ConfirmDeleteModal({ state, onClose, onConfirmSingle, onConfirmBulk }) {
+  const [confirmText, setConfirmText] = useState('')
+  useEffect(() => { if (state) setConfirmText('') }, [state])
+  if (!state) return null
+  const isBulk = state.mode === 'bulk'
+  const canDelete = confirmText.trim().toUpperCase() === 'DELETE'
+
+  return (
+    <ModalShell open onClose={onClose}
+      title={isBulk ? `Delete ${state.ids.length} Products?` : 'Delete Product'}
+      subtitle={isBulk
+        ? 'This will permanently remove the selected products from the platform.'
+        : <>Permanently delete <span className="font-semibold text-slate-900">{state.name}</span>?</>}>
+      <div className="space-y-4">
+        <div className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs px-3 py-2.5 flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div>This is irreversible. Existing orders and invoices referencing these SKUs will remain unaffected.</div>
+        </div>
+        <div>
+          <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">
+            Type <span className="font-mono text-red-700 bg-red-50 px-1 rounded">DELETE</span> to confirm
+          </label>
+          <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoFocus autoComplete="off"
+            placeholder="DELETE"
+            className="mt-1 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm font-mono focus:outline-none focus:border-red-500 focus:ring-4 focus:ring-red-100" />
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClose} className="rounded-xl">Cancel</Button>
+          <Button disabled={!canDelete}
+            onClick={() => isBulk ? onConfirmBulk() : onConfirmSingle(state.ids[0])}
+            className={cn('rounded-xl', canDelete ? 'bg-red-600 hover:bg-red-700' : 'bg-slate-300 cursor-not-allowed')}>
+            <Trash2 className="h-4 w-4 mr-2" /> Delete {isBulk ? `${state.ids.length} Product${state.ids.length > 1 ? 's' : ''}` : 'Product'}
+          </Button>
+        </div>
+      </div>
+    </ModalShell>
+  )
+}
+
+/* ---------------- Modal Shell ---------------- */
+
+function ModalShell({ open, onClose, title, subtitle, children, large }) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm grid place-items-center p-4"
+          onClick={onClose}>
+          <motion.div initial={{ scale: 0.95, y: 8 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 8 }}
+            onClick={(e) => e.stopPropagation()}
+            className={cn('w-full bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 overflow-y-auto max-h-[90vh]',
+              large ? 'max-w-2xl' : 'max-w-md')}>
+            <div className="flex items-start justify-between gap-3 mb-5">
+              <div>
+                <div className="text-lg font-bold text-slate-900">{title}</div>
+                <div className="text-xs text-slate-500 mt-0.5">{subtitle}</div>
+              </div>
+              <button onClick={onClose} className="h-8 w-8 rounded-lg hover:bg-slate-100 grid place-items-center text-slate-500"><X className="h-4 w-4" /></button>
+            </div>
+            {children}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }

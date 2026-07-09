@@ -1,509 +1,440 @@
 #!/usr/bin/env python3
 """
-Backend API Testing Script for Procur B2B Platform
-Focused re-test: Delete User admin endpoint
+Backend test for admin product CRUD and bulk actions.
+Tests POST /api/admin/products/{id}, DELETE /api/admin/products/{id}, and POST /api/admin/products/bulk
 """
-
 import requests
-import json
+import os
 import random
 import string
-from datetime import datetime
 
-# Base URL from environment
-BASE_URL = "https://vendor-marketplace-221.preview.emergentagent.com/api"
+BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
+API_URL = f"{BASE_URL}/api"
 
-# Test credentials
-ADMIN_CREDS = {"username": "stupidsid", "password": "NYE@2022"}
-RETAILER_CREDS = {"email": "demo@procur.in", "password": "Demo@2026"}
-MANUFACTURER_CREDS = {"email": "seller@procur.in", "password": "Seller@2026"}
+def random_suffix():
+    """Generate random suffix for unique product names/SKUs"""
+    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
 
-def random_string(length=8):
-    """Generate random string for unique test data"""
-    return ''.join(random.choices(string.ascii_lowercase + string.digits, k=length))
-
-def print_test(name, passed, details=""):
-    """Print test result"""
-    status = "✅ PASS" if passed else "❌ FAIL"
-    print(f"{status}: {name}")
-    if details:
-        print(f"   {details}")
-    print()
-
-def test_delete_user_endpoint():
-    """
-    Focused re-test of the Delete User admin endpoint.
-    Covers all 10 scenarios from the review request.
-    """
-    print("=" * 80)
-    print("DELETE USER ADMIN ENDPOINT - FOCUSED RE-TEST")
-    print("=" * 80)
-    print()
-
-    # Create sessions
+def test_admin_product_crud_and_bulk():
+    """Test admin product CRUD and bulk actions"""
+    print("\n" + "="*80)
+    print("ADMIN PRODUCT CRUD & BULK ACTIONS TEST")
+    print("="*80)
+    
+    # Step 1: Login as admin
+    print("\n[1] Login as admin (stupidsid / NYE@2022)...")
     admin_session = requests.Session()
+    r = admin_session.post(f"{API_URL}/admin/auth/login", json={
+        "username": "stupidsid",
+        "password": "NYE@2022"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code != 200:
+        print(f"    ❌ FAILED: Admin login failed: {r.text}")
+        return
+    print(f"    ✅ Admin login successful")
+    
+    # Step 2: Login as manufacturer to create test products
+    print("\n[2] Login as manufacturer (seller@procur.in / Seller@2026)...")
+    mfr_session = requests.Session()
+    r = mfr_session.post(f"{API_URL}/auth/login", json={
+        "email": "seller@procur.in",
+        "password": "Seller@2026"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code != 200:
+        print(f"    ❌ FAILED: Manufacturer login failed: {r.text}")
+        return
+    print(f"    ✅ Manufacturer login successful")
+    
+    # Step 3: Create 3 test products
+    print("\n[3] Creating 3 test products as manufacturer...")
+    rand = random_suffix()
+    products_data = [
+        {"name": f"AdmProd-A-{rand}", "sku": f"ADM-A-{rand}", "category": "Sports Shoes", "mrp": 200},
+        {"name": f"AdmProd-B-{rand}", "sku": f"ADM-B-{rand}", "category": "Formal", "mrp": 300},
+        {"name": f"AdmProd-C-{rand}", "sku": f"ADM-C-{rand}", "category": "Casual", "mrp": 150}
+    ]
+    
+    r = mfr_session.post(f"{API_URL}/products/bulk", json={"rows": products_data})
+    print(f"    Status: {r.status_code}")
+    if r.status_code != 201:
+        print(f"    ❌ FAILED: Product creation failed: {r.text}")
+        return
+    
+    result = r.json()
+    print(f"    ✅ Created {result.get('created', 0)} products")
+    
+    # Get the created product IDs
+    r = mfr_session.get(f"{API_URL}/products/mine")
+    if r.status_code != 200:
+        print(f"    ❌ FAILED: Could not fetch products: {r.text}")
+        return
+    
+    all_products = r.json().get('products', [])
+    test_products = [p for p in all_products if p['name'].startswith(f"AdmProd-") and rand in p['name']]
+    
+    if len(test_products) < 3:
+        print(f"    ❌ FAILED: Expected 3 test products, found {len(test_products)}")
+        return
+    
+    product_ids = [p['id'] for p in test_products]
+    print(f"    Product IDs: {product_ids}")
+    
+    # Test 1: Update product - mrp only
+    print("\n[TEST 1] POST /api/admin/products/{id} - Update mrp only")
+    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"mrp": 250})
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok') and data.get('product', {}).get('mrp') == 250:
+            print(f"    ✅ PASS: MRP updated to 250")
+        else:
+            print(f"    ❌ FAIL: Response: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Verify via GET
+    r = admin_session.get(f"{API_URL}/admin/products")
+    if r.status_code == 200:
+        products = r.json().get('products', [])
+        updated_product = next((p for p in products if p['id'] == product_ids[0]), None)
+        if updated_product and updated_product.get('mrp') == 250:
+            print(f"    ✅ Verified: GET /api/admin/products shows mrp=250")
+        else:
+            print(f"    ⚠️  Warning: Could not verify mrp update via GET")
+    
+    # Test 2: Update stock to 0 (should set outOfStock=true)
+    print("\n[TEST 2] POST /api/admin/products/{id} - Update stock to 0")
+    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"stock": 0})
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        product = data.get('product', {})
+        if data.get('ok') and product.get('stock') == 0 and product.get('outOfStock') == True:
+            print(f"    ✅ PASS: Stock=0, outOfStock=true")
+        else:
+            print(f"    ❌ FAIL: Expected stock=0 and outOfStock=true, got: {product}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Test 3: Update stock back to 20 (should set outOfStock=false)
+    print("\n[TEST 3] POST /api/admin/products/{id} - Update stock to 20")
+    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"stock": 20})
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        product = data.get('product', {})
+        if data.get('ok') and product.get('stock') == 20 and product.get('outOfStock') == False:
+            print(f"    ✅ PASS: Stock=20, outOfStock=false")
+        else:
+            print(f"    ❌ FAIL: Expected stock=20 and outOfStock=false, got: {product}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Test 4: Invalid mrp (negative)
+    print("\n[TEST 4] POST /api/admin/products/{id} - Invalid mrp (-10)")
+    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"mrp": -10})
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 400:
+        data = r.json()
+        if 'Invalid value for mrp' in data.get('error', ''):
+            print(f"    ✅ PASS: Rejected with 400 'Invalid value for mrp'")
+        else:
+            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
+    else:
+        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
+    
+    # Test 5: Update name
+    print("\n[TEST 5] POST /api/admin/products/{id} - Update name")
+    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={"name": "Renamed Product X"})
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok') and data.get('product', {}).get('name') == "Renamed Product X":
+            print(f"    ✅ PASS: Name updated to 'Renamed Product X'")
+        else:
+            print(f"    ❌ FAIL: Response: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Test 6: Empty body
+    print("\n[TEST 6] POST /api/admin/products/{id} - Empty body")
+    r = admin_session.post(f"{API_URL}/admin/products/{product_ids[0]}", json={})
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 400:
+        data = r.json()
+        if 'Nothing to update' in data.get('error', ''):
+            print(f"    ✅ PASS: Rejected with 400 'Nothing to update'")
+        else:
+            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
+    else:
+        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
+    
+    # Test 7: Unknown product ID
+    print("\n[TEST 7] POST /api/admin/products/{id} - Unknown ID")
+    fake_id = "00000000-0000-0000-0000-000000000000"
+    r = admin_session.post(f"{API_URL}/admin/products/{fake_id}", json={"mrp": 100})
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 400:
+        data = r.json()
+        if 'Product not found' in data.get('error', ''):
+            print(f"    ✅ PASS: Rejected with 400 'Product not found'")
+        else:
+            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
+    else:
+        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
+    
+    # Test 8: Delete single product
+    print("\n[TEST 8] DELETE /api/admin/products/{id} - Delete single")
+    r = admin_session.delete(f"{API_URL}/admin/products/{product_ids[0]}")
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok'):
+            print(f"    ✅ PASS: Product deleted successfully")
+        else:
+            print(f"    ❌ FAIL: Response: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Test 9: Try to delete same product again (should fail)
+    print("\n[TEST 9] DELETE /api/admin/products/{id} - Delete same ID again")
+    r = admin_session.delete(f"{API_URL}/admin/products/{product_ids[0]}")
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 400:
+        data = r.json()
+        if 'Product not found' in data.get('error', ''):
+            print(f"    ✅ PASS: Rejected with 400 'Product not found'")
+        else:
+            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
+    else:
+        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
+    
+    # Now use the remaining 2 products for bulk actions
+    remaining_ids = product_ids[1:]  # product_ids[1] and product_ids[2]
+    
+    # Test 10: Bulk publish
+    print("\n[TEST 10] POST /api/admin/products/bulk - Bulk publish")
+    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
+        "ids": remaining_ids,
+        "action": "publish"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok') and data.get('affected', 0) >= 1:
+            print(f"    ✅ PASS: Bulk publish affected {data.get('affected')} products")
+        else:
+            print(f"    ❌ FAIL: Response: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Verify published=true
+    r = admin_session.get(f"{API_URL}/admin/products")
+    if r.status_code == 200:
+        products = r.json().get('products', [])
+        published_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('published') == True)
+        if published_count == len(remaining_ids):
+            print(f"    ✅ Verified: Both products have published=true")
+        else:
+            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} published, found {published_count}")
+    
+    # Test 11: Bulk unpublish
+    print("\n[TEST 11] POST /api/admin/products/bulk - Bulk unpublish")
+    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
+        "ids": remaining_ids,
+        "action": "unpublish"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok'):
+            print(f"    ✅ PASS: Bulk unpublish affected {data.get('affected')} products")
+        else:
+            print(f"    ❌ FAIL: Response: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Verify published=false
+    r = admin_session.get(f"{API_URL}/admin/products")
+    if r.status_code == 200:
+        products = r.json().get('products', [])
+        unpublished_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('published') == False)
+        if unpublished_count == len(remaining_ids):
+            print(f"    ✅ Verified: Both products have published=false")
+        else:
+            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} unpublished, found {unpublished_count}")
+    
+    # Test 12: Bulk out_of_stock
+    print("\n[TEST 12] POST /api/admin/products/bulk - Bulk out_of_stock")
+    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
+        "ids": remaining_ids,
+        "action": "out_of_stock"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok'):
+            print(f"    ✅ PASS: Bulk out_of_stock affected {data.get('affected')} products")
+        else:
+            print(f"    ❌ FAIL: Response: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Verify stock=0 and outOfStock=true
+    r = admin_session.get(f"{API_URL}/admin/products")
+    if r.status_code == 200:
+        products = r.json().get('products', [])
+        oos_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('stock') == 0 and p.get('outOfStock') == True)
+        if oos_count == len(remaining_ids):
+            print(f"    ✅ Verified: Both products have stock=0 and outOfStock=true")
+        else:
+            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} out of stock, found {oos_count}")
+    
+    # Test 13: Bulk in_stock
+    print("\n[TEST 13] POST /api/admin/products/bulk - Bulk in_stock")
+    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
+        "ids": remaining_ids,
+        "action": "in_stock"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok'):
+            print(f"    ✅ PASS: Bulk in_stock affected {data.get('affected')} products")
+        else:
+            print(f"    ❌ FAIL: Response: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Verify outOfStock=false
+    r = admin_session.get(f"{API_URL}/admin/products")
+    if r.status_code == 200:
+        products = r.json().get('products', [])
+        in_stock_count = sum(1 for p in products if p['id'] in remaining_ids and p.get('outOfStock') == False)
+        if in_stock_count == len(remaining_ids):
+            print(f"    ✅ Verified: Both products have outOfStock=false")
+        else:
+            print(f"    ⚠️  Warning: Expected {len(remaining_ids)} in stock, found {in_stock_count}")
+    
+    # Test 14: Bulk delete
+    print("\n[TEST 14] POST /api/admin/products/bulk - Bulk delete")
+    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
+        "ids": remaining_ids,
+        "action": "delete"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 200:
+        data = r.json()
+        if data.get('ok') and data.get('affected') == 2:
+            print(f"    ✅ PASS: Bulk delete affected 2 products")
+        else:
+            print(f"    ❌ FAIL: Expected affected=2, got: {data}")
+    else:
+        print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
+    
+    # Verify products no longer in list
+    r = admin_session.get(f"{API_URL}/admin/products")
+    if r.status_code == 200:
+        products = r.json().get('products', [])
+        deleted_count = sum(1 for p in products if p['id'] in remaining_ids)
+        if deleted_count == 0:
+            print(f"    ✅ Verified: Deleted products no longer in GET /api/admin/products")
+        else:
+            print(f"    ⚠️  Warning: Found {deleted_count} deleted products still in list")
+    
+    # Test 15: Empty ids array
+    print("\n[TEST 15] POST /api/admin/products/bulk - Empty ids array")
+    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
+        "ids": [],
+        "action": "delete"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 400:
+        data = r.json()
+        if 'No products selected' in data.get('error', ''):
+            print(f"    ✅ PASS: Rejected with 400 'No products selected'")
+        else:
+            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
+    else:
+        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
+    
+    # Test 16: Unknown action
+    print("\n[TEST 16] POST /api/admin/products/bulk - Unknown action")
+    r = admin_session.post(f"{API_URL}/admin/products/bulk", json={
+        "ids": [fake_id],
+        "action": "nuke"
+    })
+    print(f"    Status: {r.status_code}")
+    if r.status_code == 400:
+        data = r.json()
+        if 'Unknown action' in data.get('error', ''):
+            print(f"    ✅ PASS: Rejected with 400 'Unknown action'")
+        else:
+            print(f"    ⚠️  Warning: Got 400 but different error: {data.get('error')}")
+    else:
+        print(f"    ❌ FAIL: Expected 400, got {r.status_code}: {r.text}")
+    
+    # Test 17: Non-admin session (retailer)
+    print("\n[TEST 17] Non-admin session - Retailer attempting admin endpoint")
     retailer_session = requests.Session()
-    manufacturer_session = requests.Session()
-    unauth_session = requests.Session()
-
-    test_results = []
-
-    # ========== SETUP: Admin Login ==========
-    print("SETUP: Admin Login")
-    try:
-        r = admin_session.post(f"{BASE_URL}/admin/auth/login", json=ADMIN_CREDS)
-        if r.status_code == 200 and r.json().get("ok"):
-            print_test("Admin login", True, f"Logged in as {r.json()['user']['username']}")
-            test_results.append(("Admin login", True))
-        else:
-            print_test("Admin login", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
-            test_results.append(("Admin login", False))
-            return test_results
-    except Exception as e:
-        print_test("Admin login", False, f"Exception: {str(e)}")
-        test_results.append(("Admin login", False))
-        return test_results
-
-    # ========== SCENARIO 1: Create throwaway manufacturer and delete ==========
-    print("SCENARIO 1: Create throwaway manufacturer and delete")
-    rand_id = random_string(6)
-    mfr_email = f"del-mfr-{rand_id}@test.com"
-    mfr_data = {
-        "email": mfr_email,
-        "password": "Test@2026",
-        "role": "manufacturer",
-        "name": "Del Test Mfr"
-    }
-    
-    try:
-        # Create manufacturer
-        r = admin_session.post(f"{BASE_URL}/admin/users", json=mfr_data)
-        if r.status_code == 201 and r.json().get("ok"):
-            mfr_id = r.json()["user"]["id"]
-            print_test("Create throwaway manufacturer", True, f"Created user {mfr_id} with email {mfr_email}")
-            test_results.append(("Create throwaway manufacturer", True))
-        else:
-            print_test("Create throwaway manufacturer", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
-            test_results.append(("Create throwaway manufacturer", False))
-            return test_results
-    except Exception as e:
-        print_test("Create throwaway manufacturer", False, f"Exception: {str(e)}")
-        test_results.append(("Create throwaway manufacturer", False))
-        return test_results
-
-    # ========== SCENARIO 2: Delete the manufacturer ==========
-    print("SCENARIO 2: Delete the manufacturer just created")
-    try:
-        r = admin_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
-        data = r.json()
-        
-        if r.status_code == 200 and data.get("ok"):
-            summary = data.get("summary", {})
-            expected_role = summary.get("role") == "manufacturer"
-            has_products_field = "productsUnpublished" in summary
-            has_orders_field = "ordersKept" in summary
-            
-            if expected_role and has_products_field and has_orders_field:
-                print_test("Delete manufacturer", True, 
-                          f"Status: 200, Summary: role={summary.get('role')}, productsUnpublished={summary.get('productsUnpublished')}, ordersKept={summary.get('ordersKept')}")
-                test_results.append(("Delete manufacturer", True))
-            else:
-                print_test("Delete manufacturer", False, 
-                          f"Missing expected fields. Summary: {summary}")
-                test_results.append(("Delete manufacturer", False))
-        else:
-            print_test("Delete manufacturer", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
-            test_results.append(("Delete manufacturer", False))
-    except Exception as e:
-        print_test("Delete manufacturer", False, f"Exception: {str(e)}")
-        test_results.append(("Delete manufacturer", False))
-
-    # ========== SCENARIO 2b: Verify deleted user NOT in list ==========
-    print("SCENARIO 2b: Verify deleted user NOT in users list")
-    try:
-        r = admin_session.get(f"{BASE_URL}/admin/users")
-        data = r.json()
-        
-        if r.status_code == 200 and data.get("ok"):
-            users = data.get("users", [])
-            deleted_user_in_list = any(u.get("id") == mfr_id for u in users)
-            
-            if not deleted_user_in_list:
-                print_test("Deleted user NOT in list", True, f"User {mfr_id} correctly absent from users list")
-                test_results.append(("Deleted user NOT in list", True))
-            else:
-                print_test("Deleted user NOT in list", False, f"User {mfr_id} still appears in users list")
-                test_results.append(("Deleted user NOT in list", False))
-        else:
-            print_test("Deleted user NOT in list", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
-            test_results.append(("Deleted user NOT in list", False))
-    except Exception as e:
-        print_test("Deleted user NOT in list", False, f"Exception: {str(e)}")
-        test_results.append(("Deleted user NOT in list", False))
-
-    # ========== SCENARIO 2c: Verify GET detail returns 404 ==========
-    print("SCENARIO 2c: Verify GET /admin/users/{id}/detail returns 404")
-    try:
-        r = admin_session.get(f"{BASE_URL}/admin/users/{mfr_id}/detail")
-        data = r.json()
-        
-        if r.status_code == 404 and not data.get("ok"):
-            error_msg = data.get("error", "")
-            if "not found" in error_msg.lower():
-                print_test("Deleted user detail 404", True, f"Status: 404, Error: {error_msg}")
-                test_results.append(("Deleted user detail 404", True))
-            else:
-                print_test("Deleted user detail 404", False, f"Got 404 but wrong error: {error_msg}")
-                test_results.append(("Deleted user detail 404", False))
-        else:
-            print_test("Deleted user detail 404", False, f"Status: {r.status_code}, Expected 404")
-            test_results.append(("Deleted user detail 404", False))
-    except Exception as e:
-        print_test("Deleted user detail 404", False, f"Exception: {str(e)}")
-        test_results.append(("Deleted user detail 404", False))
-
-    # ========== SCENARIO 3: Login attempt for deleted user must fail ==========
-    print("SCENARIO 3: Login attempt for deleted user must fail")
-    try:
-        deleted_session = requests.Session()
-        r = deleted_session.post(f"{BASE_URL}/auth/login", json={"email": mfr_email, "password": "Test@2026"})
-        data = r.json()
-        
-        if r.status_code == 401 and not data.get("ok"):
-            print_test("Deleted user login fails", True, f"Status: 401, Login correctly rejected")
-            test_results.append(("Deleted user login fails", True))
-        else:
-            print_test("Deleted user login fails", False, f"Status: {r.status_code}, Expected 401. Body: {r.text[:200]}")
-            test_results.append(("Deleted user login fails", False))
-    except Exception as e:
-        print_test("Deleted user login fails", False, f"Exception: {str(e)}")
-        test_results.append(("Deleted user login fails", False))
-
-    # ========== SCENARIO 4: Email can be reused after deletion ==========
-    print("SCENARIO 4: Email can be reused after deletion")
-    try:
-        # Try to create a new user with the same email
-        reuse_data = {
-            "email": mfr_email,
-            "password": "NewPass@2026",
-            "role": "manufacturer",
-            "name": "Reused Email Mfr"
-        }
-        r = admin_session.post(f"{BASE_URL}/admin/users", json=reuse_data)
-        data = r.json()
-        
-        if r.status_code == 201 and data.get("ok"):
-            new_user_id = data["user"]["id"]
-            print_test("Email reuse after deletion", True, f"Status: 201, Created new user {new_user_id} with same email")
-            test_results.append(("Email reuse after deletion", True))
-            
-            # Clean up the reused user
-            admin_session.delete(f"{BASE_URL}/admin/users/{new_user_id}")
-        else:
-            print_test("Email reuse after deletion", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
-            test_results.append(("Email reuse after deletion", False))
-    except Exception as e:
-        print_test("Email reuse after deletion", False, f"Exception: {str(e)}")
-        test_results.append(("Email reuse after deletion", False))
-
-    # ========== SCENARIO 5: Create throwaway retailer and delete ==========
-    print("SCENARIO 5: Create throwaway retailer and delete")
-    rand_id2 = random_string(6)
-    retailer_email = f"del-ret-{rand_id2}@test.com"
-    retailer_data = {
-        "email": retailer_email,
-        "password": "Test@2026",
-        "role": "retailer",
-        "name": "Del Test Retailer"
-    }
-    
-    try:
-        # Create retailer
-        r = admin_session.post(f"{BASE_URL}/admin/users", json=retailer_data)
-        if r.status_code == 201 and r.json().get("ok"):
-            retailer_id = r.json()["user"]["id"]
-            print(f"   Created retailer {retailer_id} with email {retailer_email}")
-            
-            # Delete retailer
-            r = admin_session.delete(f"{BASE_URL}/admin/users/{retailer_id}")
-            data = r.json()
-            
-            if r.status_code == 200 and data.get("ok"):
-                summary = data.get("summary", {})
-                expected_role = summary.get("role") == "retailer"
-                has_orders_field = "ordersKept" in summary
-                
-                if expected_role and has_orders_field:
-                    print_test("Delete retailer", True, 
-                              f"Status: 200, Summary: role={summary.get('role')}, ordersKept={summary.get('ordersKept')}")
-                    test_results.append(("Delete retailer", True))
-                else:
-                    print_test("Delete retailer", False, f"Missing expected fields. Summary: {summary}")
-                    test_results.append(("Delete retailer", False))
-            else:
-                print_test("Delete retailer", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
-                test_results.append(("Delete retailer", False))
-        else:
-            print_test("Delete retailer", False, f"Failed to create retailer. Status: {r.status_code}")
-            test_results.append(("Delete retailer", False))
-    except Exception as e:
-        print_test("Delete retailer", False, f"Exception: {str(e)}")
-        test_results.append(("Delete retailer", False))
-
-    # ========== SCENARIO 6: Cannot delete admin ==========
-    print("SCENARIO 6: Cannot delete admin user")
-    try:
-        # Find admin user ID
-        r = admin_session.get(f"{BASE_URL}/admin/users?q=stupidsid")
-        data = r.json()
-        
-        if r.status_code == 200 and data.get("ok"):
-            users = data.get("users", [])
-            admin_user = next((u for u in users if u.get("username") == "stupidsid"), None)
-            
-            if admin_user:
-                admin_id = admin_user["id"]
-                print(f"   Found admin user ID: {admin_id}")
-                
-                # Try to delete admin
-                r = admin_session.delete(f"{BASE_URL}/admin/users/{admin_id}")
-                data = r.json()
-                
-                if r.status_code == 400 and not data.get("ok"):
-                    error_msg = data.get("error", "")
-                    if "admin" in error_msg.lower():
-                        print_test("Cannot delete admin", True, f"Status: 400, Error: {error_msg}")
-                        test_results.append(("Cannot delete admin", True))
-                    else:
-                        print_test("Cannot delete admin", False, f"Got 400 but wrong error: {error_msg}")
-                        test_results.append(("Cannot delete admin", False))
-                else:
-                    print_test("Cannot delete admin", False, f"Status: {r.status_code}, Expected 400")
-                    test_results.append(("Cannot delete admin", False))
-            else:
-                print_test("Cannot delete admin", False, "Admin user not found in list")
-                test_results.append(("Cannot delete admin", False))
-        else:
-            print_test("Cannot delete admin", False, f"Failed to get users list. Status: {r.status_code}")
-            test_results.append(("Cannot delete admin", False))
-    except Exception as e:
-        print_test("Cannot delete admin", False, f"Exception: {str(e)}")
-        test_results.append(("Cannot delete admin", False))
-
-    # ========== SCENARIO 7: Cannot delete non-existent user ==========
-    print("SCENARIO 7: Cannot delete non-existent user")
-    try:
-        fake_id = "00000000-0000-0000-0000-000000000000"
-        r = admin_session.delete(f"{BASE_URL}/admin/users/{fake_id}")
-        data = r.json()
-        
-        if r.status_code == 400 and not data.get("ok"):
-            error_msg = data.get("error", "")
-            if "not found" in error_msg.lower():
-                print_test("Cannot delete non-existent user", True, f"Status: 400, Error: {error_msg}")
-                test_results.append(("Cannot delete non-existent user", True))
-            else:
-                print_test("Cannot delete non-existent user", False, f"Got 400 but wrong error: {error_msg}")
-                test_results.append(("Cannot delete non-existent user", False))
-        else:
-            print_test("Cannot delete non-existent user", False, f"Status: {r.status_code}, Expected 400")
-            test_results.append(("Cannot delete non-existent user", False))
-    except Exception as e:
-        print_test("Cannot delete non-existent user", False, f"Exception: {str(e)}")
-        test_results.append(("Cannot delete non-existent user", False))
-
-    # ========== SCENARIO 8: Auth boundaries ==========
-    print("SCENARIO 8: Auth boundaries")
-    
-    # 8a: Unauthenticated
-    try:
-        r = unauth_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
+    r = retailer_session.post(f"{API_URL}/auth/login", json={
+        "email": "demo@procur.in",
+        "password": "Demo@2026"
+    })
+    if r.status_code == 200:
+        r = retailer_session.post(f"{API_URL}/admin/products/bulk", json={
+            "ids": [fake_id],
+            "action": "delete"
+        })
+        print(f"    Status: {r.status_code}")
         if r.status_code == 403:
-            print_test("Delete user - unauthenticated", True, f"Status: 403 (correctly blocked)")
-            test_results.append(("Delete user - unauthenticated", True))
+            print(f"    ✅ PASS: Retailer rejected with 403")
         else:
-            print_test("Delete user - unauthenticated", False, f"Status: {r.status_code}, Expected 403")
-            test_results.append(("Delete user - unauthenticated", False))
-    except Exception as e:
-        print_test("Delete user - unauthenticated", False, f"Exception: {str(e)}")
-        test_results.append(("Delete user - unauthenticated", False))
-
-    # 8b: As retailer
-    try:
-        r = retailer_session.post(f"{BASE_URL}/auth/login", json=RETAILER_CREDS)
+            print(f"    ❌ FAIL: Expected 403, got {r.status_code}: {r.text}")
+    else:
+        print(f"    ⚠️  Warning: Could not login as retailer")
+    
+    # Test 18: Regression - old publish toggle endpoint still works
+    print("\n[TEST 18] Regression - POST /api/admin/products/{id}/publish still works")
+    # Create one more product for this test
+    rand2 = random_suffix()
+    r = mfr_session.post(f"{API_URL}/products/bulk", json={
+        "rows": [{"name": f"RegTest-{rand2}", "sku": f"REG-{rand2}", "category": "Sports Shoes", "mrp": 100}]
+    })
+    if r.status_code == 201:
+        r = mfr_session.get(f"{API_URL}/products/mine")
         if r.status_code == 200:
-            r = retailer_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
-            if r.status_code == 403:
-                print_test("Delete user - as retailer", True, f"Status: 403 (correctly blocked)")
-                test_results.append(("Delete user - as retailer", True))
-            else:
-                print_test("Delete user - as retailer", False, f"Status: {r.status_code}, Expected 403")
-                test_results.append(("Delete user - as retailer", False))
-        else:
-            print_test("Delete user - as retailer", False, "Failed to login as retailer")
-            test_results.append(("Delete user - as retailer", False))
-    except Exception as e:
-        print_test("Delete user - as retailer", False, f"Exception: {str(e)}")
-        test_results.append(("Delete user - as retailer", False))
-
-    # 8c: As manufacturer
-    try:
-        r = manufacturer_session.post(f"{BASE_URL}/auth/login", json=MANUFACTURER_CREDS)
-        if r.status_code == 200:
-            r = manufacturer_session.delete(f"{BASE_URL}/admin/users/{mfr_id}")
-            if r.status_code == 403:
-                print_test("Delete user - as manufacturer", True, f"Status: 403 (correctly blocked)")
-                test_results.append(("Delete user - as manufacturer", True))
-            else:
-                print_test("Delete user - as manufacturer", False, f"Status: {r.status_code}, Expected 403")
-                test_results.append(("Delete user - as manufacturer", False))
-        else:
-            print_test("Delete user - as manufacturer", False, "Failed to login as manufacturer")
-            test_results.append(("Delete user - as manufacturer", False))
-    except Exception as e:
-        print_test("Delete user - as manufacturer", False, f"Exception: {str(e)}")
-        test_results.append(("Delete user - as manufacturer", False))
-
-    # ========== SCENARIO 9: Product cascade unpublish (bonus) ==========
-    print("SCENARIO 9: Product cascade unpublish (bonus)")
-    try:
-        # Create a new manufacturer
-        rand_id3 = random_string(6)
-        mfr_with_products_email = f"mfr-products-{rand_id3}@test.com"
-        mfr_with_products_data = {
-            "email": mfr_with_products_email,
-            "password": "Test@2026",
-            "role": "manufacturer",
-            "name": "Mfr With Products"
-        }
-        
-        r = admin_session.post(f"{BASE_URL}/admin/users", json=mfr_with_products_data)
-        if r.status_code == 201 and r.json().get("ok"):
-            mfr_with_products_id = r.json()["user"]["id"]
-            print(f"   Created manufacturer {mfr_with_products_id}")
-            
-            # Login as this manufacturer
-            mfr_products_session = requests.Session()
-            r = mfr_products_session.post(f"{BASE_URL}/auth/login", 
-                                         json={"email": mfr_with_products_email, "password": "Test@2026"})
-            
-            if r.status_code == 200:
-                # Create products via bulk upload
-                products_data = {
-                    "rows": [
-                        {
-                            "name": f"Test Product 1 {rand_id3}",
-                            "sku": f"TST-{rand_id3}-001",
-                            "category": "Sports Shoes",
-                            "gender": "Men",
-                            "mrp": 500,
-                            "material": "Mesh",
-                            "colors": "White,Black",
-                            "sizes": "7,8,9",
-                            "dispatch": "3 days",
-                            "description": "Test product for deletion"
-                        },
-                        {
-                            "name": f"Test Product 2 {rand_id3}",
-                            "sku": f"TST-{rand_id3}-002",
-                            "category": "Casual Shoes",
-                            "gender": "Women",
-                            "mrp": 600,
-                            "material": "Leather",
-                            "colors": "Brown",
-                            "sizes": "6,7,8",
-                            "dispatch": "5 days",
-                            "description": "Another test product"
-                        }
-                    ]
-                }
-                
-                r = mfr_products_session.post(f"{BASE_URL}/products/bulk", json=products_data)
-                if r.status_code == 201:
-                    created_count = r.json().get("created", 0)
-                    print(f"   Created {created_count} products")
-                    
-                    # Now delete the manufacturer as admin
-                    r = admin_session.delete(f"{BASE_URL}/admin/users/{mfr_with_products_id}")
+            products = r.json().get('products', [])
+            reg_product = next((p for p in products if p['name'].startswith(f"RegTest-{rand2}")), None)
+            if reg_product:
+                reg_id = reg_product['id']
+                r = admin_session.post(f"{API_URL}/admin/products/{reg_id}/publish", json={"published": True})
+                print(f"    Status: {r.status_code}")
+                if r.status_code == 200:
                     data = r.json()
-                    
-                    if r.status_code == 200 and data.get("ok"):
-                        summary = data.get("summary", {})
-                        products_unpublished = summary.get("productsUnpublished", 0)
-                        
-                        if products_unpublished > 0:
-                            print_test("Product cascade unpublish", True, 
-                                      f"Status: 200, productsUnpublished={products_unpublished}")
-                            test_results.append(("Product cascade unpublish", True))
-                        else:
-                            print_test("Product cascade unpublish", False, 
-                                      f"productsUnpublished=0, expected > 0")
-                            test_results.append(("Product cascade unpublish", False))
+                    if data.get('ok'):
+                        print(f"    ✅ PASS: Old publish toggle endpoint still works")
                     else:
-                        print_test("Product cascade unpublish", False, 
-                                  f"Failed to delete manufacturer. Status: {r.status_code}")
-                        test_results.append(("Product cascade unpublish", False))
+                        print(f"    ❌ FAIL: Response: {data}")
                 else:
-                    print_test("Product cascade unpublish", False, 
-                              f"Failed to create products. Status: {r.status_code}")
-                    test_results.append(("Product cascade unpublish", False))
+                    print(f"    ❌ FAIL: Expected 200, got {r.status_code}: {r.text}")
             else:
-                print_test("Product cascade unpublish", False, 
-                          f"Failed to login as manufacturer. Status: {r.status_code}")
-                test_results.append(("Product cascade unpublish", False))
+                print(f"    ⚠️  Warning: Could not find regression test product")
         else:
-            print_test("Product cascade unpublish", False, 
-                      f"Failed to create manufacturer. Status: {r.status_code}")
-            test_results.append(("Product cascade unpublish", False))
-    except Exception as e:
-        print_test("Product cascade unpublish", False, f"Exception: {str(e)}")
-        test_results.append(("Product cascade unpublish", False))
-
-    # ========== SCENARIO 10: Regression - users list still works ==========
-    print("SCENARIO 10: Regression - users list still works (no tombstones)")
-    try:
-        r = admin_session.get(f"{BASE_URL}/admin/users")
-        data = r.json()
-        
-        if r.status_code == 200 and data.get("ok"):
-            users = data.get("users", [])
-            tombstone_users = [u for u in users if u.get("tombstone") == True]
-            
-            if len(users) > 0 and len(tombstone_users) == 0:
-                print_test("Users list regression", True, 
-                          f"Status: 200, {len(users)} users returned, 0 tombstones")
-                test_results.append(("Users list regression", True))
-            else:
-                print_test("Users list regression", False, 
-                          f"Found {len(tombstone_users)} tombstone users in list")
-                test_results.append(("Users list regression", False))
-        else:
-            print_test("Users list regression", False, f"Status: {r.status_code}, Body: {r.text[:200]}")
-            test_results.append(("Users list regression", False))
-    except Exception as e:
-        print_test("Users list regression", False, f"Exception: {str(e)}")
-        test_results.append(("Users list regression", False))
-
-    # ========== SUMMARY ==========
-    print("=" * 80)
-    print("TEST SUMMARY")
-    print("=" * 80)
+            print(f"    ⚠️  Warning: Could not fetch products for regression test")
+    else:
+        print(f"    ⚠️  Warning: Could not create product for regression test")
     
-    passed = sum(1 for _, result in test_results if result)
-    total = len(test_results)
-    
-    print(f"\nTotal Tests: {total}")
-    print(f"Passed: {passed}")
-    print(f"Failed: {total - passed}")
-    print(f"Success Rate: {(passed/total*100):.1f}%\n")
-    
-    print("Detailed Results:")
-    for name, result in test_results:
-        status = "✅" if result else "❌"
-        print(f"  {status} {name}")
-    
-    return test_results
-
+    print("\n" + "="*80)
+    print("ADMIN PRODUCT CRUD & BULK ACTIONS TEST COMPLETE")
+    print("="*80)
 
 if __name__ == "__main__":
-    test_delete_user_endpoint()
+    try:
+        test_admin_product_crud_and_bulk()
+    except Exception as e:
+        print(f"\n❌ TEST FAILED WITH EXCEPTION: {e}")
+        import traceback
+        traceback.print_exc()

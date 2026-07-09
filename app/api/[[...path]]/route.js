@@ -682,10 +682,21 @@ export async function POST(request, { params }) {
         const r = await adminCreateUser(body || {})
         return json(r, r.ok ? 201 : 400)
       }
+      if (path === 'admin/products/bulk') {
+        const { adminBulkProductAction } = await import('@/lib/admin/admin-service')
+        const r = await adminBulkProductAction({ ids: body?.ids, action: body?.action })
+        return json(r, r.ok ? 200 : 400)
+      }
       if (path.startsWith('admin/products/') && path.endsWith('/publish')) {
         const id = path.slice('admin/products/'.length, -('/publish'.length))
         const { setProductStatus } = await import('@/lib/admin/admin-service')
         const r = await setProductStatus(id, !!body?.published)
+        return json(r, r.ok ? 200 : 400)
+      }
+      if (path.startsWith('admin/products/') && path.split('/').length === 3) {
+        const id = path.slice('admin/products/'.length)
+        const { adminUpdateProduct } = await import('@/lib/admin/admin-service')
+        const r = await adminUpdateProduct(id, body || {})
         return json(r, r.ok ? 200 : 400)
       }
       if (path === 'admin/marketing/promos') {
@@ -739,6 +750,12 @@ export async function DELETE(request, { params }) {
         const id = path.slice('admin/users/'.length)
         const { adminDeleteUser } = await import('@/lib/admin/admin-service')
         const r = await adminDeleteUser(id, s.userId)
+        return json(r, r.ok ? 200 : 400)
+      }
+      if (path.startsWith('admin/products/')) {
+        const id = path.slice('admin/products/'.length)
+        const { adminDeleteProduct } = await import('@/lib/admin/admin-service')
+        const r = await adminDeleteProduct(id)
         return json(r, r.ok ? 200 : 400)
       }
     }
