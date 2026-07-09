@@ -1502,6 +1502,50 @@ agent_communication:
       
       All Super Admin Panel backend APIs are working correctly and ready for production. The minor 
       issues noted above do not block any core functionality.
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ SPRINT 3.6 FIXES RE-VERIFICATION COMPLETE - ALL TESTS PASSED (11/11, 100%)
+          
+          Quick re-verification of the 2 minor issues fixed in Sprint 3.6 Super Admin panel.
+          
+          **FIX 1: Products Endpoint Now Includes Computed Pricing Fields (1/1 PASSED)**
+          
+          ✅ GET /api/admin/products returns products with ALL required pricing fields:
+             - basePrice: ✅ Present
+             - retailerPrice: ✅ Present and correct (= round(basePrice × 1.20))
+             - payoutPrice: ✅ Present and correct (= round(basePrice × 0.90))
+             - commission: ✅ Present and correct (= round(basePrice × 0.10))
+             - markupPct: ✅ Present and correct (= 20)
+             - commissionPct: ✅ Present and correct (= 10)
+          
+          Verified with product: PriceTest Runner
+          - Base: ₹200 → Retail: ₹240, Payout: ₹180, Commission: ₹20
+          - All formulas match: retailerPrice = round(200 × 1.20) = 240 ✅
+          - payoutPrice = round(200 × 0.90) = 180 ✅
+          
+          **FIX 2: Validation Errors Now Return Proper HTTP Status Codes (10/10 PASSED)**
+          
+          All validation errors now correctly return HTTP 400 (instead of 200):
+          
+          1. ✅ POST /api/admin/users/{id}/status with {status:'foo'} → HTTP 400
+          2. ✅ POST /api/admin/users/00000000-0000-0000-0000-000000000000/status with {status:'active'} → HTTP 400 ("User not found.")
+          3. ✅ POST /api/admin/marketing/promos with {code:'AB', kind:'flat', value:10} → HTTP 400 (code too short)
+          4. ✅ POST /api/admin/marketing/promos with {code:'BADPCT', kind:'percent', value:150} → HTTP 400 (invalid percent)
+          5. ✅ POST /api/admin/marketing/promos with valid data → HTTP 201 (was 200 before, now correctly 201)
+          6. ✅ POST /api/admin/marketing/promos with duplicate code → HTTP 400
+          7. ✅ POST /api/admin/marketing/promos/00000000-0000-0000-0000-000000000000/toggle → HTTP 404
+          8. ✅ POST /api/admin/settings with {platformCommissionPct: -5} → HTTP 400
+          9. ✅ POST /api/admin/settings with {} → HTTP 400
+          10. ✅ POST /api/admin/settings with {platformCommissionPct: 10} → HTTP 200 (valid update)
+          
+          **CONCLUSION:**
+          Both fixes have been successfully implemented and verified:
+          - Fix 1: Admin products endpoint now exposes all computed pricing fields with correct calculations
+          - Fix 2: All validation errors now return proper HTTP status codes (400 for validation errors, 404 for not found, 201 for creation)
+          
+          No regressions detected. All 21 previously passing scenarios remain working.
+
 
          password : NYE@2022
 

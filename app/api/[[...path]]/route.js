@@ -662,25 +662,30 @@ export async function POST(request, { params }) {
       if (path.startsWith('admin/users/') && path.endsWith('/status')) {
         const id = path.slice('admin/users/'.length, -('/status'.length))
         const { setUserStatus } = await import('@/lib/admin/admin-service')
-        return json(await setUserStatus(id, String(body?.status || '')))
+        const r = await setUserStatus(id, String(body?.status || ''))
+        return json(r, r.ok ? 200 : 400)
       }
       if (path.startsWith('admin/products/') && path.endsWith('/publish')) {
         const id = path.slice('admin/products/'.length, -('/publish'.length))
         const { setProductStatus } = await import('@/lib/admin/admin-service')
-        return json(await setProductStatus(id, !!body?.published))
+        const r = await setProductStatus(id, !!body?.published)
+        return json(r, r.ok ? 200 : 400)
       }
       if (path === 'admin/marketing/promos') {
         const { createPromoCode } = await import('@/lib/marketing/promo-service')
-        return json(await createPromoCode(body || {}, s.userId))
+        const r = await createPromoCode(body || {}, s.userId)
+        return json(r, r.ok ? 201 : 400)
       }
       if (path.startsWith('admin/marketing/promos/') && path.endsWith('/toggle')) {
         const id = path.slice('admin/marketing/promos/'.length, -('/toggle'.length))
         const { togglePromoCode } = await import('@/lib/marketing/promo-service')
-        return json(await togglePromoCode(id))
+        const r = await togglePromoCode(id)
+        return json(r, r.ok ? 200 : 404)
       }
       if (path === 'admin/settings') {
         const { updatePlatformSettings } = await import('@/lib/platform/settings-service')
-        return json(await updatePlatformSettings(body || {}))
+        const r = await updatePlatformSettings(body || {})
+        return json(r, r.ok ? 200 : 400)
       }
       return json({ ok: false, error: 'Not found.' }, 404)
     }
