@@ -983,7 +983,7 @@ function Footer() {
         </div>
 
         <div className="mt-14 pt-6 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="text-xs text-slate-500">© 2025 Procur Technologies Pvt. Ltd. All rights reserved.</div>
+          <div className="text-xs text-slate-500">© {new Date().getFullYear()} · A Devottam Siddharth Product · All rights reserved.</div>
           <div className="flex items-center gap-4 text-xs text-slate-500">
             <span className="flex items-center gap-1"><ShieldCheck className="h-3 w-3 text-green-500" /> ISO 27001 Certified</span>
             <span className="flex items-center gap-1"><Globe className="h-3 w-3 text-blue-400" /> Made in India</span>
