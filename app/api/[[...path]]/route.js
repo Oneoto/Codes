@@ -12,8 +12,8 @@ async function getDb() {
   return client.db(dbName)
 }
 
-function json(data, status = 200) {
-  return NextResponse.json(data, { status })
+function json(data, status = 200, headers = undefined) {
+  return NextResponse.json(data, headers ? { status, headers } : { status })
 }
 
 export async function GET(request, { params }) {
@@ -78,19 +78,33 @@ export async function GET(request, { params }) {
     }
 
     /* -------------------- Places autocomplete -------------------- */
+    // SEC-005: paid OlaMaps endpoints — require session + per-caller rate
+    // limit so anonymous scripts can't drain our quota.
     if (path === 'places/autocomplete') {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in to use address search.' }, 401)
+      const { placesAutocompleteLimiter } = await import('@/lib/utils/rate-limit')
+      const rl = placesAutocompleteLimiter.check(request, { key: `u:${s.userId}` })
+      if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
       const url = new URL(request.url)
       const q = url.searchParams.get('q') || url.searchParams.get('input') || ''
       const location = url.searchParams.get('location') || undefined
       const { autocomplete } = await import('@/lib/places/olamaps')
       const result = await autocomplete(q, { location })
-      return json({ ok: true, ...result })
+      return json({ ok: true, ...result }, 200, rl.headers)
     }
     if (path.startsWith('places/details/')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in to fetch place details.' }, 401)
+      const { placesDetailsLimiter } = await import('@/lib/utils/rate-limit')
+      const rl = placesDetailsLimiter.check(request, { key: `u:${s.userId}` })
+      if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
       const placeId = path.slice('places/details/'.length)
       const { placeDetails } = await import('@/lib/places/olamaps')
       const result = await placeDetails(placeId)
-      return json(result, result.ok ? 200 : 400)
+      return json(result, result.ok ? 200 : 400, rl.headers)
     }
 
     /* -------------------- Orders -------------------- */
@@ -518,8 +532,16 @@ export async function POST(request, { params }) {
     }
 
     if (path === 'onboarding/verify-gst') {
+      // SEC-005: paid RapidAPI-IDfy endpoint. Require session + hard rate
+      // limit so anonymous scripts can't drain our GST quota.
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in to verify a GSTIN.' }, 401)
+      const { verifyGstLimiter } = await import('@/lib/utils/rate-limit')
+      const rl = verifyGstLimiter.check(request, { key: `u:${s.userId}` })
+      if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
       const { verifyGstin } = await import('@/lib/kyc/gst-service.js')
-      const result = await verifyGstin(body.gst, { source: 'onboarding_step2', requestedBy: body.userId || request.headers.get('x-request-id') || 'anonymous' })
+      const result = await verifyGstin(body.gst, { source: 'onboarding_step2', requestedBy: s.userId })
       const status = result.status || (result.ok ? 200 : 400)
       if (result.ok) {
         return json({
@@ -610,13 +632,20 @@ export async function POST(request, { params }) {
       const s = await getSessionFromCookies()
       if (!s) return json({ ok: false, error: 'Please log in to redeem a promo code.' }, 401)
       const code = String(body?.code || '').trim()
-      // Compute subtotal server-side from the client-supplied cart snapshot so a
-      // tampered client can't advertise a bigger subtotal to satisfy the
-      // minOrder threshold. Only sku + mrp + quantity are trusted here \u2014 for
-      // the real order, order-service re-computes from the same source.
-      const items = Array.isArray(body?.items) ? body.items : []
-      const subtotal = items.reduce((sum, it) => sum + Math.max(0, Number(it.mrp || 0)) * Math.max(0, Number(it.quantity || 0)), 0)
       if (!code) return json({ ok: false, error: 'Enter a promo code.' }, 400)
+      // SEC-101: compute subtotal from the AUTHORITATIVE server-side price
+      // (looked up by SKU) so a tampered client can't inflate its cart value
+      // to satisfy `minOrder` or unlock a bigger `maxDiscount`.
+      const items = Array.isArray(body?.items) ? body.items : []
+      if (items.length === 0) return json({ ok: false, error: 'Add items to the cart before applying a promo code.' }, 400)
+      const { enrichItemsWithManufacturer } = await import('@/lib/orders/seller-orders-service')
+      const { items: enriched, unknownSkus } = await enrichItemsWithManufacturer(
+        items.map((it) => ({ sku: it.sku, quantity: Math.max(0, Number(it.quantity || 0)) })),
+      )
+      if (unknownSkus.length > 0) {
+        return json({ ok: false, code: 'UNKNOWN_SKU', error: 'One or more items in the cart are no longer available. Please refresh the page.' }, 400)
+      }
+      const subtotal = enriched.reduce((sum, it) => sum + Math.max(0, Number(it.retailerPrice || 0)) * Math.max(0, Number(it.quantity || 0)), 0)
       if (subtotal <= 0) return json({ ok: false, error: 'Add items to the cart before applying a promo code.' }, 400)
       const { previewPromoCode } = await import('@/lib/marketing/promo-service')
       const r = await previewPromoCode(code, subtotal)

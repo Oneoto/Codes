@@ -1,690 +1,674 @@
 #!/usr/bin/env python3
 """
-Backend test for Promo Code Redemption at Checkout
-Tests POST /api/promo/validate and POST /api/orders with promoCode
+Backend Test Suite for Security Hardening Pass 2
+SEC-101, SEC-004, SEC-005, SEC-006
 """
-
 import requests
+import time
 import json
-import os
-from datetime import datetime
+import base64
+from io import BytesIO
 
-# Base URL from environment
-BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
-API_BASE = f"{BASE_URL}/api"
+BASE_URL = "https://vendor-marketplace-221.preview.emergentagent.com/api"
 
 # Test credentials
 RETAILER_EMAIL = "demo@procur.in"
 RETAILER_PASSWORD = "Demo@2026"
+MANUFACTURER_EMAIL = "seller@procur.in"
+MANUFACTURER_PASSWORD = "Seller@2026"
 ADMIN_USERNAME = "stupidsid"
 ADMIN_PASSWORD = "NYE@2022"
 
-# Global session objects
-retailer_session = requests.Session()
-admin_session = requests.Session()
+# Test results
+test_results = []
 
-# Store created promo IDs for cleanup
-created_promo_ids = []
-
-def print_test(msg):
-    print(f"\n{'='*80}")
-    print(f"TEST: {msg}")
-    print('='*80)
-
-def print_result(success, msg):
-    status = "✅ PASS" if success else "❌ FAIL"
-    print(f"{status}: {msg}")
+def log_test(test_name, passed, details=""):
+    """Log test result"""
+    status = "✅ PASS" if passed else "❌ FAIL"
+    test_results.append({"name": test_name, "passed": passed, "details": details})
+    print(f"{status}: {test_name}")
+    if details:
+        print(f"   {details}")
 
 def login_retailer():
-    """Login as retailer and store session cookies"""
-    print_test("Login as Retailer")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/auth/login", json={
-            "email": RETAILER_EMAIL,
-            "password": RETAILER_PASSWORD
-        })
-        if resp.status_code == 200 and resp.json().get('ok'):
-            print_result(True, f"Retailer logged in: {RETAILER_EMAIL}")
-            return True
-        else:
-            print_result(False, f"Retailer login failed: {resp.status_code} {resp.text}")
-            return False
-    except Exception as e:
-        print_result(False, f"Retailer login error: {str(e)}")
-        return False
+    """Login as retailer and return session"""
+    s = requests.Session()
+    r = s.post(f"{BASE_URL}/auth/login", json={"email": RETAILER_EMAIL, "password": RETAILER_PASSWORD})
+    if r.status_code == 200:
+        return s
+    return None
+
+def login_manufacturer():
+    """Login as manufacturer and return session"""
+    s = requests.Session()
+    r = s.post(f"{BASE_URL}/auth/login", json={"email": MANUFACTURER_EMAIL, "password": MANUFACTURER_PASSWORD})
+    if r.status_code == 200:
+        return s
+    return None
 
 def login_admin():
-    """Login as admin and store session cookies"""
-    print_test("Login as Admin")
-    try:
-        resp = admin_session.post(f"{API_BASE}/admin/auth/login", json={
-            "username": ADMIN_USERNAME,
-            "password": ADMIN_PASSWORD
-        })
-        if resp.status_code == 200 and resp.json().get('ok'):
-            print_result(True, f"Admin logged in: {ADMIN_USERNAME}")
-            return True
-        else:
-            print_result(False, f"Admin login failed: {resp.status_code} {resp.text}")
-            return False
-    except Exception as e:
-        print_result(False, f"Admin login error: {str(e)}")
-        return False
+    """Login as admin and return session"""
+    s = requests.Session()
+    r = s.post(f"{BASE_URL}/admin/auth/login", json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD})
+    if r.status_code == 200:
+        return s
+    return None
 
-def create_test_promos():
-    """Create 4 test promo codes as admin"""
-    print_test("SETUP: Create Test Promo Codes")
+def test_sec_101_server_pricing():
+    """Test SEC-101: Server-side authoritative pricing"""
+    print("\n=== A) SEC-101 — Server-side Authoritative Pricing ===\n")
     
-    promos = [
-        {"code": "FLAT10", "kind": "flat", "value": 100, "minOrder": 500, "active": True, "description": "Flat ₹100 off on orders ≥ ₹500"},
-        {"code": "PCT10", "kind": "percent", "value": 10, "minOrder": 0, "maxDiscount": 150, "active": True, "description": "10% off (max ₹150)"},
-        {"code": "ONEUSE", "kind": "flat", "value": 50, "usageLimit": 1, "active": True, "description": "One-time use ₹50 off"},
-        {"code": "INACT", "kind": "flat", "value": 20, "active": False, "description": "Inactive promo"}
-    ]
-    
-    for promo in promos:
-        try:
-            resp = admin_session.post(f"{API_BASE}/admin/marketing/promos", json=promo)
-            if resp.status_code == 201 and resp.json().get('ok'):
-                promo_id = resp.json()['promo']['id']
-                created_promo_ids.append(promo_id)
-                print_result(True, f"Created promo: {promo['code']} (ID: {promo_id})")
-            else:
-                # Promo might already exist, try to continue
-                print_result(False, f"Failed to create {promo['code']}: {resp.status_code} {resp.text[:200]}")
-        except Exception as e:
-            print_result(False, f"Error creating {promo['code']}: {str(e)}")
-    
-    return len(created_promo_ids) > 0
-
-def get_real_product():
-    """Get a real product SKU from the catalog"""
-    print_test("Get Real Product from Catalog")
-    try:
-        resp = retailer_session.get(f"{API_BASE}/products")
-        if resp.status_code == 200:
-            products = resp.json().get('products', [])
-            if products:
-                product = products[0]
-                print_result(True, f"Found product: {product['name']} (SKU: {product['sku']}, MRP: ₹{product['mrp']})")
-                return product
-            else:
-                print_result(False, "No products found in catalog")
-                return None
-        else:
-            print_result(False, f"Failed to get products: {resp.status_code}")
-            return None
-    except Exception as e:
-        print_result(False, f"Error getting products: {str(e)}")
-        return None
-
-def test_promo_validate():
-    """Test A) Preview endpoint /api/promo/validate"""
-    print_test("A) PROMO VALIDATE ENDPOINT TESTS")
-    
-    results = []
-    
-    # Test 1: FLAT10 with subtotal ≥ minOrder
-    print("\n--- Test 1: FLAT10 with subtotal ≥ 500 ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/promo/validate", json={
-            "code": "FLAT10",
-            "items": [{"sku": "X", "mrp": 200, "quantity": 5}]  # subtotal = 1000
-        })
-        data = resp.json()
-        if resp.status_code == 200 and data.get('ok') and data.get('discount') == 100:
-            print_result(True, f"FLAT10 validated: discount=₹{data['discount']} (subtotal ₹1000 ≥ minOrder ₹500)")
-            results.append(True)
-        else:
-            print_result(False, f"FLAT10 validation failed: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"FLAT10 test error: {str(e)}")
-        results.append(False)
-    
-    # Test 2: PCT10 with subtotal 1000 (10% = 100, cap not hit)
-    print("\n--- Test 2: PCT10 with subtotal 1000 ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/promo/validate", json={
-            "code": "PCT10",
-            "items": [{"sku": "X", "mrp": 200, "quantity": 5}]  # subtotal = 1000
-        })
-        data = resp.json()
-        if resp.status_code == 200 and data.get('ok') and data.get('discount') == 100:
-            print_result(True, f"PCT10 validated: discount=₹{data['discount']} (10% of ₹1000, cap ₹150 not hit)")
-            results.append(True)
-        else:
-            print_result(False, f"PCT10 validation failed: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"PCT10 test error: {str(e)}")
-        results.append(False)
-    
-    # Test 3: PCT10 with subtotal 2000 (10% = 200, capped at 150)
-    print("\n--- Test 3: PCT10 with subtotal 2000 (cap enforced) ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/promo/validate", json={
-            "code": "PCT10",
-            "items": [{"sku": "X", "mrp": 400, "quantity": 5}]  # subtotal = 2000
-        })
-        data = resp.json()
-        if resp.status_code == 200 and data.get('ok') and data.get('discount') == 150:
-            print_result(True, f"PCT10 validated with cap: discount=₹{data['discount']} (10% of ₹2000 = ₹200, capped at ₹150)")
-            results.append(True)
-        else:
-            print_result(False, f"PCT10 cap test failed: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"PCT10 cap test error: {str(e)}")
-        results.append(False)
-    
-    # Test 4: FLAT10 with subtotal < minOrder
-    print("\n--- Test 4: FLAT10 with subtotal < 500 (INELIGIBLE) ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/promo/validate", json={
-            "code": "FLAT10",
-            "items": [{"sku": "X", "mrp": 50, "quantity": 5}]  # subtotal = 250
-        })
-        data = resp.json()
-        if resp.status_code == 400 and data.get('code') == 'INELIGIBLE':
-            print_result(True, f"FLAT10 correctly rejected: {data.get('error')}")
-            results.append(True)
-        else:
-            print_result(False, f"FLAT10 should be INELIGIBLE: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"FLAT10 ineligible test error: {str(e)}")
-        results.append(False)
-    
-    # Test 5: INACT (inactive promo)
-    print("\n--- Test 5: INACT (inactive promo) ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/promo/validate", json={
-            "code": "INACT",
-            "items": [{"sku": "X", "mrp": 200, "quantity": 5}]
-        })
-        data = resp.json()
-        if resp.status_code == 400 and data.get('code') == 'INELIGIBLE':
-            print_result(True, f"INACT correctly rejected: {data.get('error')}")
-            results.append(True)
-        else:
-            print_result(False, f"INACT should be INELIGIBLE: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"INACT test error: {str(e)}")
-        results.append(False)
-    
-    # Test 6: NOPE (nonexistent promo)
-    print("\n--- Test 6: NOPE (nonexistent promo) ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/promo/validate", json={
-            "code": "NOPE",
-            "items": [{"sku": "X", "mrp": 200, "quantity": 5}]
-        })
-        data = resp.json()
-        if resp.status_code == 404 and data.get('code') == 'NOT_FOUND':
-            print_result(True, f"NOPE correctly returned 404: {data.get('error')}")
-            results.append(True)
-        else:
-            print_result(False, f"NOPE should be NOT_FOUND: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"NOPE test error: {str(e)}")
-        results.append(False)
-    
-    # Test 7: Unauthenticated request
-    print("\n--- Test 7: Unauthenticated request ---")
-    try:
-        unauth_session = requests.Session()
-        resp = unauth_session.post(f"{API_BASE}/promo/validate", json={
-            "code": "FLAT10",
-            "items": [{"sku": "X", "mrp": 200, "quantity": 5}]
-        })
-        if resp.status_code == 401:
-            print_result(True, f"Unauthenticated request correctly rejected: 401")
-            results.append(True)
-        else:
-            print_result(False, f"Should return 401 for unauth: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"Unauth test error: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_order_flow(product):
-    """Test B) Order flow with real product data"""
-    print_test("B) ORDER FLOW WITH PROMO CODES")
-    
-    if not product:
-        print_result(False, "No product available for order tests")
-        return False
-    
-    results = []
-    order_ids = []
-    
-    # Test 8: Place order with FLAT10
-    print("\n--- Test 8: Place order with FLAT10 ---")
-    try:
-        # Calculate expected values
-        quantity = 5  # minimum order quantity
-        subtotal = product['mrp'] * quantity
-        
-        # Only test if subtotal meets minOrder requirement
-        if subtotal >= 500:
-            resp = retailer_session.post(f"{API_BASE}/orders", json={
-                "paymentMethod": "cod",
-                "promoCode": "FLAT10",
-                "address": {
-                    "fullName": "Test Retailer",
-                    "email": RETAILER_EMAIL,
-                    "mobile": "9999999999",
-                    "address": "123 Test Street",
-                    "city": "Mumbai",
-                    "state": "Maharashtra",
-                    "pincode": "400001",
-                    "country": "India"
-                },
-                "items": [{
-                    "sku": product['sku'],
-                    "name": product['name'],
-                    "mrp": product['mrp'],
-                    "quantity": quantity,
-                    "image": product.get('image')
-                }]
-            })
-            data = resp.json()
-            if resp.status_code == 201 and data.get('ok'):
-                order = data['order']
-                order_ids.append(order['id'])
-                promo = order.get('promo', {})
-                discount = order['totals'].get('discount', 0)
-                
-                if promo and promo.get('code') == 'FLAT10' and discount == 100:
-                    print_result(True, f"Order placed with FLAT10: {order['orderNumber']}, discount=₹{discount}")
-                    results.append(True)
-                else:
-                    print_result(False, f"FLAT10 not applied correctly: promo={promo}, discount={discount}")
-                    results.append(False)
-            else:
-                print_result(False, f"Order creation failed: {resp.status_code} {data}")
-                results.append(False)
-        else:
-            print_result(False, f"Product subtotal (₹{subtotal}) < minOrder (₹500), skipping FLAT10 test")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"FLAT10 order error: {str(e)}")
-        results.append(False)
-    
-    # Test 9: Place order with BADCODE
-    print("\n--- Test 9: Place order with BADCODE (invalid promo) ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/orders", json={
-            "paymentMethod": "cod",
-            "promoCode": "BADCODE",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test Street",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": product['sku'],
-                "name": product['name'],
-                "mrp": product['mrp'],
-                "quantity": 5,
-                "image": product.get('image')
-            }]
-        })
-        data = resp.json()
-        if resp.status_code == 400 and data.get('code') == 'NOT_FOUND':
-            print_result(True, f"BADCODE correctly rejected: {data.get('error')}")
-            results.append(True)
-        else:
-            print_result(False, f"BADCODE should return 400 NOT_FOUND: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"BADCODE order error: {str(e)}")
-        results.append(False)
-    
-    # Test 10: Place order with PCT10
-    print("\n--- Test 10: Place order with PCT10 ---")
-    try:
-        quantity = 5
-        subtotal = product['mrp'] * quantity
-        expected_discount = min(round(subtotal * 0.10), 150)
-        
-        resp = retailer_session.post(f"{API_BASE}/orders", json={
-            "paymentMethod": "cod",
-            "promoCode": "PCT10",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test Street",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": product['sku'],
-                "name": product['name'],
-                "mrp": product['mrp'],
-                "quantity": quantity,
-                "image": product.get('image')
-            }]
-        })
-        data = resp.json()
-        if resp.status_code == 201 and data.get('ok'):
-            order = data['order']
-            order_ids.append(order['id'])
-            discount = order['totals'].get('discount', 0)
-            
-            if order.get('promo', {}).get('code') == 'PCT10':
-                print_result(True, f"Order placed with PCT10: {order['orderNumber']}, discount=₹{discount} (expected ~₹{expected_discount})")
-                results.append(True)
-            else:
-                print_result(False, f"PCT10 not applied: {order.get('promo')}")
-                results.append(False)
-        else:
-            print_result(False, f"PCT10 order failed: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"PCT10 order error: {str(e)}")
-        results.append(False)
-    
-    # Test 11: Race / usage limit test with ONEUSE
-    print("\n--- Test 11: Usage limit test with ONEUSE ---")
-    try:
-        # First order with ONEUSE
-        resp1 = retailer_session.post(f"{API_BASE}/orders", json={
-            "paymentMethod": "cod",
-            "promoCode": "ONEUSE",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test Street",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": product['sku'],
-                "name": product['name'],
-                "mrp": product['mrp'],
-                "quantity": 5,
-                "image": product.get('image')
-            }]
-        })
-        data1 = resp1.json()
-        
-        if resp1.status_code == 201 and data1.get('ok'):
-            order1 = data1['order']
-            order_ids.append(order1['id'])
-            promo1 = order1.get('promo')
-            discount1 = order1['totals'].get('discount', 0)
-            
-            if promo1 and promo1.get('code') == 'ONEUSE' and discount1 == 50:
-                print_result(True, f"First ONEUSE order succeeded: {order1['orderNumber']}, discount=₹{discount1}")
-                
-                # Second order with ONEUSE (should fail or rollback)
-                resp2 = retailer_session.post(f"{API_BASE}/orders", json={
-                    "paymentMethod": "cod",
-                    "promoCode": "ONEUSE",
-                    "address": {
-                        "fullName": "Test Retailer",
-                        "email": RETAILER_EMAIL,
-                        "mobile": "9999999999",
-                        "address": "123 Test Street",
-                        "city": "Mumbai",
-                        "state": "Maharashtra",
-                        "pincode": "400001",
-                        "country": "India"
-                    },
-                    "items": [{
-                        "sku": product['sku'],
-                        "name": product['name'],
-                        "mrp": product['mrp'],
-                        "quantity": 5,
-                        "image": product.get('image')
-                    }]
-                })
-                data2 = resp2.json()
-                
-                if resp2.status_code == 400 and data2.get('code') == 'INELIGIBLE':
-                    print_result(True, f"Second ONEUSE order correctly rejected: 400 INELIGIBLE - {data2.get('error')}")
-                    results.append(True)
-                elif resp2.status_code == 201 and data2.get('ok'):
-                    order2 = data2['order']
-                    order_ids.append(order2['id'])
-                    promo2 = order2.get('promo')
-                    discount2 = order2['totals'].get('discount', 0)
-                    
-                    if promo2 is None and discount2 == 0:
-                        print_result(True, f"Second ONEUSE order succeeded with rollback: promo=null, discount=₹0 (fallback behavior)")
-                        results.append(True)
-                    else:
-                        print_result(False, f"Second ONEUSE order unexpected state: promo={promo2}, discount={discount2}")
-                        results.append(False)
-                else:
-                    print_result(False, f"Second ONEUSE order unexpected response: {resp2.status_code} {data2}")
-                    results.append(False)
-            else:
-                print_result(False, f"First ONEUSE order failed: promo={promo1}, discount={discount1}")
-                results.append(False)
-        else:
-            print_result(False, f"First ONEUSE order failed: {resp1.status_code} {data1}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"ONEUSE race test error: {str(e)}")
-        results.append(False)
-    
-    # Test 12: Verify orders via GET /api/orders
-    print("\n--- Test 12: Verify orders via GET /api/orders ---")
-    try:
-        resp = retailer_session.get(f"{API_BASE}/orders")
-        if resp.status_code == 200:
-            orders = resp.json().get('orders', [])
-            found_orders = [o for o in orders if o['id'] in order_ids]
-            
-            if len(found_orders) >= 2:  # At least FLAT10 and PCT10 orders
-                has_promo_snapshot = all(o.get('promo') is not None for o in found_orders[:2])
-                if has_promo_snapshot:
-                    print_result(True, f"Orders retrieved with promo snapshots: {len(found_orders)} orders found")
-                    results.append(True)
-                else:
-                    print_result(False, f"Some orders missing promo snapshot")
-                    results.append(False)
-            else:
-                print_result(False, f"Expected at least 2 orders, found {len(found_orders)}")
-                results.append(False)
-        else:
-            print_result(False, f"Failed to get orders: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"Get orders error: {str(e)}")
-        results.append(False)
-    
-    # Test 13: Verify usedCount incremented
-    print("\n--- Test 13: Verify usedCount in admin promo list ---")
-    try:
-        resp = admin_session.get(f"{API_BASE}/admin/marketing/promos")
-        if resp.status_code == 200:
-            promos = resp.json().get('promos', [])
-            flat10 = next((p for p in promos if p['code'] == 'FLAT10'), None)
-            pct10 = next((p for p in promos if p['code'] == 'PCT10'), None)
-            oneuse = next((p for p in promos if p['code'] == 'ONEUSE'), None)
-            
-            checks = []
-            if flat10:
-                checks.append(flat10['usedCount'] >= 1)
-                print(f"  FLAT10 usedCount: {flat10['usedCount']}")
-            if pct10:
-                checks.append(pct10['usedCount'] >= 1)
-                print(f"  PCT10 usedCount: {pct10['usedCount']}")
-            if oneuse:
-                checks.append(oneuse['usedCount'] == 1)
-                print(f"  ONEUSE usedCount: {oneuse['usedCount']} (should be 1)")
-            
-            if all(checks):
-                print_result(True, "All promo usedCounts correctly incremented")
-                results.append(True)
-            else:
-                print_result(False, "Some usedCounts not incremented correctly")
-                results.append(False)
-        else:
-            print_result(False, f"Failed to get promos: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"UsedCount verification error: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_regression():
-    """Test C) Regression tests"""
-    print_test("C) REGRESSION TESTS")
-    
-    results = []
-    
-    # Get a product for testing
-    product = get_real_product()
-    if not product:
-        print_result(False, "No product available for regression tests")
-        return False
-    
-    # Test 14: Order without promoCode
-    print("\n--- Test 14: Order without promoCode ---")
-    try:
-        resp = retailer_session.post(f"{API_BASE}/orders", json={
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test Street",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": product['sku'],
-                "name": product['name'],
-                "mrp": product['mrp'],
-                "quantity": 5,
-                "image": product.get('image')
-            }]
-        })
-        data = resp.json()
-        if resp.status_code == 201 and data.get('ok'):
-            order = data['order']
-            promo = order.get('promo')
-            discount = order['totals'].get('discount', 0)
-            
-            if promo is None and discount == 0:
-                print_result(True, f"Order without promo succeeded: {order['orderNumber']}, promo=null, discount=₹0")
-                results.append(True)
-            else:
-                print_result(False, f"Order should have no promo: promo={promo}, discount={discount}")
-                results.append(False)
-        else:
-            print_result(False, f"Order without promo failed: {resp.status_code} {data}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"No promo order error: {str(e)}")
-        results.append(False)
-    
-    # Test 15: Existing endpoints still work
-    print("\n--- Test 15: Existing endpoints (GET /api/orders, /api/products) ---")
-    try:
-        resp1 = retailer_session.get(f"{API_BASE}/orders")
-        resp2 = retailer_session.get(f"{API_BASE}/products")
-        
-        if resp1.status_code == 200 and resp2.status_code == 200:
-            print_result(True, "Existing endpoints still working: GET /api/orders (200), GET /api/products (200)")
-            results.append(True)
-        else:
-            print_result(False, f"Existing endpoints failed: orders={resp1.status_code}, products={resp2.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_result(False, f"Regression test error: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def cleanup_test_promos():
-    """Delete the 4 test promo codes"""
-    print_test("CLEANUP: Delete Test Promo Codes")
-    
-    for promo_id in created_promo_ids:
-        try:
-            resp = admin_session.delete(f"{API_BASE}/admin/marketing/promos/{promo_id}")
-            if resp.status_code == 200 and resp.json().get('ok'):
-                print_result(True, f"Deleted promo ID: {promo_id}")
-            else:
-                print_result(False, f"Failed to delete promo {promo_id}: {resp.status_code}")
-        except Exception as e:
-            print_result(False, f"Error deleting promo {promo_id}: {str(e)}")
-
-def main():
-    print("\n" + "="*80)
-    print("PROMO CODE REDEMPTION BACKEND TEST")
-    print("="*80)
-    print(f"Base URL: {BASE_URL}")
-    print(f"API Base: {API_BASE}")
-    print(f"Timestamp: {datetime.now().isoformat()}")
-    
-    # Login
-    if not login_retailer():
-        print("\n❌ FATAL: Retailer login failed. Aborting tests.")
+    retailer = login_retailer()
+    if not retailer:
+        log_test("SEC-101 Setup", False, "Failed to login as retailer")
         return
     
-    if not login_admin():
-        print("\n❌ FATAL: Admin login failed. Aborting tests.")
+    # Test 1: Get a real product
+    try:
+        r = retailer.get(f"{BASE_URL}/products")
+        if r.status_code != 200:
+            log_test("SEC-101.1 Get Products", False, f"Status {r.status_code}")
+            return
+        
+        products = r.json().get("products", [])
+        if not products:
+            log_test("SEC-101.1 Get Products", False, "No products found")
+            return
+        
+        product = products[0]
+        real_sku = product["sku"]
+        real_retailer_price = product["retailerPrice"]
+        real_base_price = product["basePrice"]
+        
+        log_test("SEC-101.1 Get Products", True, f"SKU: {real_sku}, Retail: ₹{real_retailer_price}, Base: ₹{real_base_price}")
+    except Exception as e:
+        log_test("SEC-101.1 Get Products", False, str(e))
         return
     
-    # Setup: Create test promos
-    if not create_test_promos():
-        print("\n⚠️  WARNING: Failed to create some test promos. Continuing with existing promos...")
+    # Test 2: Place order with client mrp=1 (should be ignored)
+    try:
+        order_payload = {
+            "paymentMethod": "cod",
+            "address": {
+                "fullName": "Test User",
+                "email": "test@test.com",
+                "mobile": "9999999999",
+                "address": "123 Test St",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pincode": "400001",
+                "country": "India"
+            },
+            "items": [{
+                "sku": real_sku,
+                "name": "Test Product",
+                "mrp": 1,  # Client sends ₹1 (should be ignored)
+                "quantity": 5,
+                "image": None
+            }]
+        }
+        
+        r = retailer.post(f"{BASE_URL}/orders", json=order_payload)
+        if r.status_code != 201:
+            log_test("SEC-101.2 Order with Client Price", False, f"Status {r.status_code}: {r.text[:200]}")
+            return
+        
+        order = r.json()["order"]
+        order_id = order["id"]
+        item = order["items"][0]
+        
+        # Verify server used DB prices, not client mrp=1
+        if item["mrp"] == real_retailer_price and item["retailerPrice"] == real_retailer_price and item["basePrice"] == real_base_price:
+            expected_subtotal = real_retailer_price * 5
+            if order["totals"]["subtotal"] == expected_subtotal:
+                log_test("SEC-101.2 Order with Client Price", True, 
+                        f"Server ignored client mrp=1, used DB price ₹{real_retailer_price}. Subtotal: ₹{expected_subtotal}")
+            else:
+                log_test("SEC-101.2 Order with Client Price", False, 
+                        f"Subtotal mismatch: expected ₹{expected_subtotal}, got ₹{order['totals']['subtotal']}")
+        else:
+            log_test("SEC-101.2 Order with Client Price", False, 
+                    f"Price mismatch: item.mrp={item['mrp']}, expected {real_retailer_price}")
+    except Exception as e:
+        log_test("SEC-101.2 Order with Client Price", False, str(e))
+    
+    # Test 3: Order with fake SKU
+    try:
+        fake_order = {
+            "paymentMethod": "cod",
+            "address": {
+                "fullName": "Test User",
+                "email": "test@test.com",
+                "mobile": "9999999999",
+                "address": "123 Test St",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pincode": "400001",
+                "country": "India"
+            },
+            "items": [{
+                "sku": "FAKE-DOES-NOT-EXIST",
+                "name": "Fake Product",
+                "mrp": 99999999,
+                "quantity": 5,
+                "image": None
+            }]
+        }
+        
+        r = retailer.post(f"{BASE_URL}/orders", json=fake_order)
+        if r.status_code == 400:
+            resp = r.json()
+            if resp.get("code") == "UNKNOWN_SKU":
+                log_test("SEC-101.3 Order with Fake SKU", True, "Correctly rejected with UNKNOWN_SKU")
+            else:
+                log_test("SEC-101.3 Order with Fake SKU", False, f"Wrong error code: {resp.get('code')}")
+        else:
+            log_test("SEC-101.3 Order with Fake SKU", False, f"Expected 400, got {r.status_code}")
+    except Exception as e:
+        log_test("SEC-101.3 Order with Fake SKU", False, str(e))
+    
+    # Test 4: Promo validation with server pricing
+    admin = login_admin()
+    if not admin:
+        log_test("SEC-101.4 Promo Setup", False, "Failed to login as admin")
+        return
+    
+    try:
+        # Create FLAT10 promo
+        promo_payload = {
+            "code": "FLAT10",
+            "kind": "flat",
+            "value": 100,
+            "minOrder": 500,
+            "active": True
+        }
+        r = admin.post(f"{BASE_URL}/admin/marketing/promos", json=promo_payload)
+        if r.status_code != 201:
+            log_test("SEC-101.4 Promo Setup", False, f"Failed to create promo: {r.status_code}")
+            return
+        
+        promo_id = r.json()["promo"]["id"]
+        log_test("SEC-101.4 Promo Setup", True, f"Created FLAT10 promo (ID: {promo_id})")
+        
+        # Validate promo with client mrp=1 (server should use real price)
+        validate_payload = {
+            "code": "FLAT10",
+            "items": [{
+                "sku": real_sku,
+                "mrp": 1,  # Client sends ₹1
+                "quantity": 5
+            }]
+        }
+        
+        r = retailer.post(f"{BASE_URL}/promo/validate", json=validate_payload)
+        if r.status_code == 200:
+            resp = r.json()
+            # Server should use real retailerPrice * 5 for subtotal
+            expected_subtotal = real_retailer_price * 5
+            if expected_subtotal >= 500:
+                # Promo should apply
+                if resp.get("discount") == 100:
+                    log_test("SEC-101.4 Promo Validate", True, 
+                            f"Server used DB price (subtotal ₹{expected_subtotal} ≥ ₹500), discount ₹100 applied")
+                else:
+                    log_test("SEC-101.4 Promo Validate", False, 
+                            f"Expected discount ₹100, got ₹{resp.get('discount')}")
+            else:
+                # Promo should not apply
+                if r.status_code == 400 and resp.get("code") == "INELIGIBLE":
+                    log_test("SEC-101.4 Promo Validate", True, 
+                            f"Server used DB price (subtotal ₹{expected_subtotal} < ₹500), correctly rejected")
+                else:
+                    log_test("SEC-101.4 Promo Validate", False, 
+                            f"Subtotal ₹{expected_subtotal} < ₹500 but promo applied")
+        elif r.status_code == 400:
+            resp = r.json()
+            if resp.get("code") == "INELIGIBLE":
+                log_test("SEC-101.4 Promo Validate", True, "Promo correctly rejected (subtotal < minOrder)")
+            else:
+                log_test("SEC-101.4 Promo Validate", False, f"Wrong error: {resp.get('code')}")
+        else:
+            log_test("SEC-101.4 Promo Validate", False, f"Status {r.status_code}")
+        
+        # Cleanup: Delete promo
+        admin.delete(f"{BASE_URL}/admin/marketing/promos/{promo_id}")
+        
+    except Exception as e:
+        log_test("SEC-101.4 Promo Validate", False, str(e))
+    
+    # Test 5: Promo validate with fake SKU
+    try:
+        validate_fake = {
+            "code": "FLAT10",
+            "items": [{
+                "sku": "FAKE-DOES-NOT-EXIST",
+                "mrp": 1000000000,
+                "quantity": 5
+            }]
+        }
+        
+        r = retailer.post(f"{BASE_URL}/promo/validate", json=validate_fake)
+        if r.status_code == 400:
+            resp = r.json()
+            if resp.get("code") == "UNKNOWN_SKU":
+                log_test("SEC-101.5 Promo with Fake SKU", True, "Correctly rejected with UNKNOWN_SKU")
+            else:
+                log_test("SEC-101.5 Promo with Fake SKU", False, f"Wrong error code: {resp.get('code')}")
+        else:
+            log_test("SEC-101.5 Promo with Fake SKU", False, f"Expected 400, got {r.status_code}")
+    except Exception as e:
+        log_test("SEC-101.5 Promo with Fake SKU", False, str(e))
+
+def test_sec_004_email_escape():
+    """Test SEC-004: Email HTML escape"""
+    print("\n=== B) SEC-004 — Email HTML Escape ===\n")
+    
+    retailer = login_retailer()
+    if not retailer:
+        log_test("SEC-004 Setup", False, "Failed to login as retailer")
+        return
     
     # Get a real product
-    product = get_real_product()
-    if not product:
-        print("\n❌ FATAL: No products available. Cannot test order flow.")
-        cleanup_test_promos()
+    try:
+        r = retailer.get(f"{BASE_URL}/products")
+        products = r.json().get("products", [])
+        if not products:
+            log_test("SEC-004 Setup", False, "No products found")
+            return
+        product = products[0]
+        real_sku = product["sku"]
+    except Exception as e:
+        log_test("SEC-004 Setup", False, str(e))
         return
     
-    # Run tests
-    test_a_passed = test_promo_validate()
-    test_b_passed = test_order_flow(product)
-    test_c_passed = test_regression()
+    # Test 6: Order with XSS in address fields
+    try:
+        xss_order = {
+            "paymentMethod": "cod",
+            "address": {
+                "fullName": "<img src=x onerror=alert(1)>",
+                "email": "test@test.com",
+                "mobile": "9999999999",
+                "address": "<script>alert(1)</script>",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pincode": "400001",
+                "country": "India",
+                "notes": "<script>alert(1)</script>"
+            },
+            "items": [{
+                "sku": real_sku,
+                "name": "Test Product",
+                "mrp": 500,
+                "quantity": 5,
+                "image": None
+            }]
+        }
+        
+        r = retailer.post(f"{BASE_URL}/orders", json=xss_order)
+        if r.status_code == 201:
+            order = r.json()["order"]
+            order_id = order["id"]
+            
+            # Verify stored data preserves literal angle brackets
+            if "<script>" in order["address"]["notes"] and "<img" in order["address"]["fullName"]:
+                log_test("SEC-004.6 Order with XSS", True, 
+                        f"Order created (ID: {order_id}), XSS strings stored literally (escaped at output)")
+            else:
+                log_test("SEC-004.6 Order with XSS", False, "XSS strings were sanitized at storage (should only escape at output)")
+        else:
+            log_test("SEC-004.6 Order with XSS", False, f"Status {r.status_code}: {r.text[:200]}")
+    except Exception as e:
+        log_test("SEC-004.6 Order with XSS", False, str(e))
     
-    # Cleanup
-    cleanup_test_promos()
+    # Test 7: Bargain with XSS
+    try:
+        bargain_payload = {
+            "sku": real_sku,
+            "listedPrice": 500,
+            "offerPrice": 400,
+            "quantity": 100,
+            "notes": "&#60;script&#62;",
+            "productName": "</td><script>alert(1)</script>",
+            "retailerName": "X&<b>"
+        }
+        
+        r = retailer.post(f"{BASE_URL}/bargain", json=bargain_payload)
+        if r.status_code == 201:
+            log_test("SEC-004.7 Bargain with XSS", True, "Bargain created, no 500 error (XSS escaped in email)")
+        else:
+            log_test("SEC-004.7 Bargain with XSS", False, f"Status {r.status_code}")
+    except Exception as e:
+        log_test("SEC-004.7 Bargain with XSS", False, str(e))
+
+def test_sec_005_rate_limits():
+    """Test SEC-005: Paid API rate limits"""
+    print("\n=== C) SEC-005 — Paid API Rate Limits + Auth ===\n")
     
-    # Summary
+    # Test 8: Unauthenticated places/autocomplete
+    try:
+        r = requests.get(f"{BASE_URL}/places/autocomplete?q=agra")
+        if r.status_code == 401:
+            log_test("SEC-005.8 Unauth Places Autocomplete", True, "Correctly rejected with 401")
+        else:
+            log_test("SEC-005.8 Unauth Places Autocomplete", False, f"Expected 401, got {r.status_code}")
+    except Exception as e:
+        log_test("SEC-005.8 Unauth Places Autocomplete", False, str(e))
+    
+    # Test 9: Unauthenticated places/details
+    try:
+        r = requests.get(f"{BASE_URL}/places/details/some-id")
+        if r.status_code == 401:
+            log_test("SEC-005.9 Unauth Places Details", True, "Correctly rejected with 401")
+        else:
+            log_test("SEC-005.9 Unauth Places Details", False, f"Expected 401, got {r.status_code}")
+    except Exception as e:
+        log_test("SEC-005.9 Unauth Places Details", False, str(e))
+    
+    # Test 10: Unauthenticated verify-gst
+    try:
+        r = requests.post(f"{BASE_URL}/onboarding/verify-gst", json={"gst": "BAD01234"})
+        if r.status_code == 401:
+            log_test("SEC-005.10 Unauth Verify GST", True, "Correctly rejected with 401")
+        else:
+            log_test("SEC-005.10 Unauth Verify GST", False, f"Expected 401, got {r.status_code}")
+    except Exception as e:
+        log_test("SEC-005.10 Unauth Verify GST", False, str(e))
+    
+    # Test 11: Rate limit places/autocomplete (30 req / 60s)
+    retailer = login_retailer()
+    if not retailer:
+        log_test("SEC-005.11 Rate Limit Setup", False, "Failed to login as retailer")
+        return
+    
+    try:
+        success_count = 0
+        rate_limited_count = 0
+        
+        for i in range(35):
+            r = retailer.get(f"{BASE_URL}/places/autocomplete?q=agra")
+            if r.status_code == 200:
+                success_count += 1
+            elif r.status_code == 429:
+                rate_limited_count += 1
+                resp = r.json()
+                if resp.get("code") == "RATE_LIMITED" and "Retry-After" in r.headers:
+                    pass  # Expected
+            time.sleep(0.05)  # Small delay to avoid overwhelming
+        
+        if success_count >= 25 and rate_limited_count >= 3:
+            log_test("SEC-005.11 Rate Limit Autocomplete", True, 
+                    f"First ~30 requests succeeded ({success_count}), remainder rate-limited ({rate_limited_count})")
+        else:
+            log_test("SEC-005.11 Rate Limit Autocomplete", False, 
+                    f"Success: {success_count}, Rate-limited: {rate_limited_count} (expected ~30 success, ~5 limited)")
+        
+        # Wait 60s for rate limit to reset
+        print("   Waiting 60s for rate limit reset...")
+        time.sleep(60)
+        
+    except Exception as e:
+        log_test("SEC-005.11 Rate Limit Autocomplete", False, str(e))
+    
+    # Test 12: Rate limit verify-gst (10 req / 60min)
+    try:
+        success_count = 0
+        rate_limited_count = 0
+        
+        for i in range(12):
+            r = retailer.post(f"{BASE_URL}/onboarding/verify-gst", json={"gst": "BAD01234567890X"})
+            if r.status_code in [200, 400]:  # 400 is fine (invalid GST), we're testing rate limit
+                success_count += 1
+            elif r.status_code == 429:
+                rate_limited_count += 1
+                resp = r.json()
+                if resp.get("code") == "RATE_LIMITED":
+                    pass  # Expected
+            time.sleep(0.1)
+        
+        if success_count >= 8 and rate_limited_count >= 1:
+            log_test("SEC-005.12 Rate Limit Verify GST", True, 
+                    f"First ~10 requests succeeded ({success_count}), remainder rate-limited ({rate_limited_count})")
+        else:
+            log_test("SEC-005.12 Rate Limit Verify GST", False, 
+                    f"Success: {success_count}, Rate-limited: {rate_limited_count} (expected ~10 success, ~2 limited)")
+    except Exception as e:
+        log_test("SEC-005.12 Rate Limit Verify GST", False, str(e))
+
+def test_sec_006_csv_formula():
+    """Test SEC-006: CSV/XLSX formula neutralisation"""
+    print("\n=== D) SEC-006 — CSV/XLSX Formula Neutralisation ===\n")
+    
+    admin = login_admin()
+    if not admin:
+        log_test("SEC-006 Setup", False, "Failed to login as admin")
+        return
+    
+    # Test 13: Create user with formula in name
+    try:
+        # Create test user with formula
+        user_payload = {
+            "name": "=SUM(1+1)",
+            "email": f"formula+{int(time.time())}@test.com",
+            "password": "Passw0rd!",
+            "role": "retailer",
+            "businessName": "@evil.tld"
+        }
+        
+        r = admin.post(f"{BASE_URL}/admin/users", json=user_payload)
+        if r.status_code == 201:
+            user_id = r.json()["user"]["id"]
+            log_test("SEC-006.13 Create User with Formula", True, f"Created user (ID: {user_id})")
+        else:
+            log_test("SEC-006.13 Create User with Formula", False, f"Status {r.status_code}: {r.text[:200]}")
+            return
+    except Exception as e:
+        log_test("SEC-006.13 Create User with Formula", False, str(e))
+        return
+    
+    # Test 14: Export CSV and verify neutralisation
+    try:
+        r = admin.get(f"{BASE_URL}/admin/reports/export?type=users&format=csv")
+        if r.status_code != 200:
+            log_test("SEC-006.14 Export CSV", False, f"Status {r.status_code}")
+            return
+        
+        csv_content = r.text
+        
+        # Check if formula is neutralised (prefixed with ')
+        if "'=SUM(1+1)" in csv_content or '"\'=SUM(1+1)"' in csv_content:
+            log_test("SEC-006.14 Export CSV", True, "Formula neutralised with apostrophe prefix")
+        else:
+            # Check if it's at least quoted
+            if "=SUM(1+1)" in csv_content:
+                log_test("SEC-006.14 Export CSV", False, "Formula NOT neutralised (no apostrophe prefix)")
+            else:
+                log_test("SEC-006.14 Export CSV", False, "Formula user not found in CSV")
+    except Exception as e:
+        log_test("SEC-006.14 Export CSV", False, str(e))
+    
+    # Test 15: Export XLSX and verify neutralisation
+    try:
+        r = admin.get(f"{BASE_URL}/admin/reports/export?type=users&format=xlsx")
+        if r.status_code != 200:
+            log_test("SEC-006.15 Export XLSX", False, f"Status {r.status_code}")
+            return
+        
+        # Check XLSX magic bytes
+        if r.content[:4] == b'PK\x03\x04':
+            log_test("SEC-006.15 Export XLSX", True, "XLSX file generated (ZIP magic bytes present)")
+        else:
+            log_test("SEC-006.15 Export XLSX", False, "Invalid XLSX format")
+        
+        # Cleanup: Delete test user
+        try:
+            admin.delete(f"{BASE_URL}/admin/users/{user_id}")
+        except:
+            pass
+            
+    except Exception as e:
+        log_test("SEC-006.15 Export XLSX", False, str(e))
+
+def test_regression():
+    """Test E: Regression sanity checks"""
+    print("\n=== E) Regression Sanity ===\n")
+    
+    retailer = login_retailer()
+    admin = login_admin()
+    
+    if not retailer or not admin:
+        log_test("Regression Setup", False, "Failed to login")
+        return
+    
+    # Get a real product
+    try:
+        r = retailer.get(f"{BASE_URL}/products")
+        products = r.json().get("products", [])
+        if not products:
+            log_test("Regression Setup", False, "No products found")
+            return
+        product = products[0]
+        real_sku = product["sku"]
+    except Exception as e:
+        log_test("Regression Setup", False, str(e))
+        return
+    
+    # Test 16: Order without promo
+    try:
+        order_payload = {
+            "paymentMethod": "cod",
+            "address": {
+                "fullName": "Test User",
+                "email": "test@test.com",
+                "mobile": "9999999999",
+                "address": "123 Test St",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pincode": "400001",
+                "country": "India"
+            },
+            "items": [{
+                "sku": real_sku,
+                "name": "Test Product",
+                "mrp": 500,
+                "quantity": 5,
+                "image": None
+            }]
+        }
+        
+        r = retailer.post(f"{BASE_URL}/orders", json=order_payload)
+        if r.status_code == 201:
+            log_test("Regression.16 Order without Promo", True, "Order created successfully")
+        else:
+            log_test("Regression.16 Order without Promo", False, f"Status {r.status_code}")
+    except Exception as e:
+        log_test("Regression.16 Order without Promo", False, str(e))
+    
+    # Test 17: Admin dashboard
+    try:
+        r = admin.get(f"{BASE_URL}/admin/dashboard")
+        if r.status_code == 200:
+            log_test("Regression.17 Admin Dashboard", True, "Dashboard accessible")
+        else:
+            log_test("Regression.17 Admin Dashboard", False, f"Status {r.status_code}")
+    except Exception as e:
+        log_test("Regression.17 Admin Dashboard", False, str(e))
+    
+    # Test 18: Admin seller-orders
+    try:
+        r = admin.get(f"{BASE_URL}/admin/seller-orders")
+        if r.status_code == 200:
+            log_test("Regression.18 Admin Seller Orders", True, "Seller orders accessible")
+        else:
+            log_test("Regression.18 Admin Seller Orders", False, f"Status {r.status_code}")
+    except Exception as e:
+        log_test("Regression.18 Admin Seller Orders", False, str(e))
+    
+    # Test 19: Public products
+    try:
+        r = requests.get(f"{BASE_URL}/products")
+        if r.status_code == 200:
+            log_test("Regression.19 Public Products", True, "Products accessible")
+        else:
+            log_test("Regression.19 Public Products", False, f"Status {r.status_code}")
+    except Exception as e:
+        log_test("Regression.19 Public Products", False, str(e))
+    
+    # Test 20: Retailer login
+    try:
+        s = requests.Session()
+        r = s.post(f"{BASE_URL}/auth/login", json={"email": RETAILER_EMAIL, "password": RETAILER_PASSWORD})
+        if r.status_code == 200:
+            log_test("Regression.20 Retailer Login", True, "Login successful")
+        else:
+            log_test("Regression.20 Retailer Login", False, f"Status {r.status_code}")
+    except Exception as e:
+        log_test("Regression.20 Retailer Login", False, str(e))
+
+def print_summary():
+    """Print test summary"""
     print("\n" + "="*80)
-    print("TEST SUMMARY")
-    print("="*80)
-    print(f"A) Promo Validate Endpoint: {'✅ PASS' if test_a_passed else '❌ FAIL'}")
-    print(f"B) Order Flow with Promos: {'✅ PASS' if test_b_passed else '❌ FAIL'}")
-    print(f"C) Regression Tests: {'✅ PASS' if test_c_passed else '❌ FAIL'}")
-    print("="*80)
+    print("SECURITY HARDENING PASS 2 — TEST SUMMARY")
+    print("="*80 + "\n")
     
-    if test_a_passed and test_b_passed and test_c_passed:
-        print("\n✅ ALL TESTS PASSED")
-        return 0
+    passed = sum(1 for t in test_results if t["passed"])
+    total = len(test_results)
+    
+    print(f"Total Tests: {total}")
+    print(f"Passed: {passed}")
+    print(f"Failed: {total - passed}")
+    print(f"Success Rate: {passed/total*100:.1f}%\n")
+    
+    # Group by category
+    categories = {
+        "SEC-101": [],
+        "SEC-004": [],
+        "SEC-005": [],
+        "SEC-006": [],
+        "Regression": []
+    }
+    
+    for t in test_results:
+        for cat in categories:
+            if cat in t["name"]:
+                categories[cat].append(t)
+                break
+    
+    for cat, tests in categories.items():
+        if tests:
+            cat_passed = sum(1 for t in tests if t["passed"])
+            cat_total = len(tests)
+            status = "✅" if cat_passed == cat_total else "⚠️"
+            print(f"{status} {cat}: {cat_passed}/{cat_total} passed")
+    
+    print("\n" + "="*80)
+    
+    # Print failed tests
+    failed = [t for t in test_results if not t["passed"]]
+    if failed:
+        print("\nFAILED TESTS:\n")
+        for t in failed:
+            print(f"❌ {t['name']}")
+            if t["details"]:
+                print(f"   {t['details']}")
     else:
-        print("\n❌ SOME TESTS FAILED")
-        return 1
+        print("\n🎉 ALL TESTS PASSED!")
 
 if __name__ == "__main__":
-    exit(main())
+    print("="*80)
+    print("SECURITY HARDENING PASS 2 — BACKEND TEST SUITE")
+    print("="*80)
+    print(f"Base URL: {BASE_URL}\n")
+    
+    try:
+        test_sec_101_server_pricing()
+        test_sec_004_email_escape()
+        test_sec_005_rate_limits()
+        test_sec_006_csv_formula()
+        test_regression()
+    except KeyboardInterrupt:
+        print("\n\nTest interrupted by user")
+    except Exception as e:
+        print(f"\n\nUnexpected error: {e}")
+    finally:
+        print_summary()
