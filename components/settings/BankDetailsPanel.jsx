@@ -41,7 +41,7 @@ export default function BankDetailsPanel({
             bankName: b.bankName || '',
             accountNumber: '',        // do NOT prefill — user must retype for security
             ifsc: b.ifsc || '',
-            upi: b.upi || '',
+            upi: '',                  // do NOT prefill — user must retype for security
           }
           setValues(v); setInitial(v)
         }
@@ -115,10 +115,12 @@ export default function BankDetailsPanel({
               onChange={(v) => setValues({ ...values, ifsc: v.toUpperCase() })}
               placeholder="e.g. HDFC0001234" mono />
             <div className="md:col-span-2">
-              <Field label="UPI ID (optional)" value={values.upi}
+              <Field
+                label={existingMasked?.upiMasked ? `UPI ID (currently: ${existingMasked.upiMasked})` : 'UPI ID (optional)'}
+                value={values.upi}
                 onChange={(v) => setValues({ ...values, upi: v })}
                 placeholder="e.g. yourname@okhdfcbank"
-                hint="Provide either full bank details or UPI — both are supported." />
+                hint={existingMasked?.hasUpi ? 'For security, re-enter to update.' : 'Provide either full bank details or UPI — both are supported.'} />
             </div>
           </div>
         )}

@@ -3728,6 +3728,66 @@ backend:
             11. Note > 500 chars gets truncated to 500 in history.
 
           Credentials for testing:
+
+##====================================================================================================
+## SECURITY QUICK-WINS (2026-06)
+##====================================================================================================
+
+backend:
+  - task: "SEC: X-Frame-Options clickjacking hardening (next.config.js)"
+    implemented: true
+    working: true
+    file: "/app/next.config.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: |
+          Changed X-Frame-Options from invalid "ALLOWALL" to "SAMEORIGIN".
+          Changed CSP frame-ancestors from "*" to "'self'".
+          Added X-Content-Type-Options: nosniff and Referrer-Policy: strict-origin-when-cross-origin.
+          Verified live via curl:
+            X-Frame-Options: SAMEORIGIN
+            Content-Security-Policy: frame-ancestors 'self';
+            Referrer-Policy: strict-origin-when-cross-origin
+            X-Content-Type-Options: nosniff
+          Applies to both HTML routes and /api routes.
+
+  - task: "SEC: maskBank() PII leak fix (bank-service.js)"
+    implemented: true
+    working: true
+    file: "/app/lib/account/bank-service.js, /app/components/settings/BankDetailsPanel.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: |
+          Old behavior: maskBank({...}) returned { ...raw, accountNumberMasked } — i.e. raw accountNumber AND raw UPI were still present in the output alongside the masked value, defeating the purpose.
+          
+          Fix: maskBank now returns ONLY:
+            - accountHolderName, bankName, ifsc (non-sensitive display fields)
+            - verified, updatedAt
+            - accountNumberMasked ("******3456")
+            - upiMasked ("j***@okhdfc")
+            - hasAccountNumber / hasUpi booleans (for UI hints)
+          
+          Verified via node script:
+            input { accountNumber:'1234567890123456', upi:'jyoti.sharma@okhdfc' }
+            output has NO accountNumber field and NO upi field
+            Only accountNumberMasked='************3456' and upiMasked='j***@okhdfc'
+          
+          UI update: BankDetailsPanel now shows "UPI ID (currently: j***@okhdfc)" label and no longer prefills UPI field on load (matching the existing security stance already used for accountNumber).
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      Security quick-wins applied. Both are self-verified (curl for headers, node script for maskBank).
+      No additional automated testing required.
+
             - Admin: username=stupidsid, password=NYE@2022 (login via POST /api/admin/auth/login).
             - Retailer: email=demo@procur.in, password=Demo@2026.
 
