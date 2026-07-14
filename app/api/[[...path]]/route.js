@@ -313,7 +313,7 @@ export async function GET(request, { params }) {
         const { exportCsv, exportXlsx, exportPdf } = await import('@/lib/admin/report-exporter')
         const report = await getReportsData({ days })
         let out
-        if (format === 'xlsx' || format === 'excel') out = exportXlsx(report, type)
+        if (format === 'xlsx' || format === 'excel') out = await exportXlsx(report, type)
         else if (format === 'pdf')                   out = await exportPdf(report, type)
         else                                          out = exportCsv(report, type)
         return new Response(out.body, {
