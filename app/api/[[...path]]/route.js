@@ -328,6 +328,23 @@ export async function GET(request, { params }) {
         const { getPlatformSettings } = await import('@/lib/platform/settings-service')
         return json({ ok: true, settings: await getPlatformSettings() })
       }
+      if (path === 'admin/creators') {
+        const url = new URL(request.url)
+        const { listCreatorsAdmin } = await import('@/lib/creators/creator-service')
+        const r = await listCreatorsAdmin({
+          status: url.searchParams.get('status') || 'all',
+          q: url.searchParams.get('q') || '',
+          limit: url.searchParams.get('limit') || 100,
+        })
+        return json({ ok: true, ...r })
+      }
+      if (path.startsWith('admin/creators/') && path.split('/').length === 3) {
+        const id = path.slice('admin/creators/'.length)
+        const { getCreatorAdmin } = await import('@/lib/creators/creator-service')
+        const creator = await getCreatorAdmin(id)
+        if (!creator) return json({ ok: false, error: 'Creator not found.' }, 404)
+        return json({ ok: true, creator })
+      }
       return json({ ok: false, error: 'Not found.' }, 404)
     }
 
@@ -895,6 +912,17 @@ export async function POST(request, { params }) {
           notes: body?.notes,
         })
         return json(r, r.ok ? 200 : (r.code === 'NOT_FOUND' ? 404 : 400))
+      }
+      if (path.startsWith('admin/creators/') && path.endsWith('/status')) {
+        const id = path.slice('admin/creators/'.length, -('/status'.length))
+        const { updateCreatorStatusAdmin } = await import('@/lib/creators/creator-service')
+        const r = await updateCreatorStatusAdmin({
+          id,
+          status: body?.status,
+          note: body?.note,
+          adminId: s.userId,
+        })
+        return json(r, r.ok ? 200 : 400)
       }
       return json({ ok: false, error: 'Not found.' }, 404)
     }
