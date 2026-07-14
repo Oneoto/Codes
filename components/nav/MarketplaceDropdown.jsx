@@ -18,7 +18,7 @@ import { MARKETPLACE_GROUPS } from './nav-config'
 
 const HOVER_CLOSE_DELAY = 140
 
-export default function MarketplaceDropdown({ activeHref = '' }) {
+export default function MarketplaceDropdown({ activeHref = '', invert = false }) {
   const [open, setOpen] = useState(false)
   const [supportsHover, setSupportsHover] = useState(true)
   const closeTimer = useRef(null)
@@ -79,13 +79,14 @@ export default function MarketplaceDropdown({ activeHref = '' }) {
         ref={triggerRef}
         as="button"
         active={active}
+        invert={invert}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={onTriggerKeyDown}
         ariaHaspopup="true"
         ariaExpanded={open}
         ariaControls={panelId}
         data-state={open ? 'open' : 'closed'}
-        trailing={<ChevronDown className="h-4 w-4 text-slate-500 group-hover:text-blue-600" />}
+        trailing={<ChevronDown className={cn('h-4 w-4 group-hover:text-blue-600', invert ? 'text-white/80' : 'text-slate-500')} />}
       >
         Marketplace
       </NavItem>

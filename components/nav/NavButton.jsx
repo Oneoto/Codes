@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 
 export default function NavButton({
   href, onClick, variant = 'ghost', loading = false, disabled = false,
-  children, icon = null, ariaLabel, className,
+  children, icon = null, ariaLabel, className, invert = false,
 }) {
   const base = cn(
     'inline-flex items-center justify-center gap-1.5 h-10 px-5 rounded-full',
@@ -23,7 +23,9 @@ export default function NavButton({
     'disabled:opacity-60 disabled:cursor-not-allowed',
     variant === 'primary'
       ? 'bg-[#2563EB] text-white shadow-[0_1px_2px_rgba(37,99,235,.35),0_8px_20px_-8px_rgba(37,99,235,.6)] hover:shadow-[0_2px_6px_rgba(37,99,235,.4),0_16px_32px_-10px_rgba(37,99,235,.65)] hover:-translate-y-0.5 hover:bg-[#1D4ED8]'
-      : 'bg-transparent text-slate-700 hover:text-blue-700 hover:bg-blue-50/70',
+      : (invert
+          ? 'bg-transparent text-white hover:text-white hover:bg-white/10'
+          : 'bg-transparent text-slate-700 hover:text-blue-700 hover:bg-blue-50/70'),
     className,
   )
   const content = (

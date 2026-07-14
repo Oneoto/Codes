@@ -6,16 +6,17 @@
  */
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Sparkles } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import NavItem from './NavItem'
 
-export default function CreatorConnectItem({ href = '/creator-connect', active = false }) {
+export default function CreatorConnectItem({ href = '/creator-connect', active = false, invert = false }) {
   return (
     <TooltipProvider delayDuration={200}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <NavItem href={href} active={active} badge="New">
+          <NavItem href={href} active={active} badge="New" invert={invert}>
             <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-blue-600" aria-hidden="true" />
+              <Sparkles className={cn('h-4 w-4', invert ? 'text-amber-300' : 'text-blue-600')} aria-hidden="true" />
               Creator Connect
             </span>
           </NavItem>

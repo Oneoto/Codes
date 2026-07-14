@@ -105,7 +105,7 @@ export default function CreatorConnectPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <Header />
+      <Header invert />
       <main id="creator-connect">
         <CreatorConnectLanding />
       </main>

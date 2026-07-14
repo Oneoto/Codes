@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 const NavItem = forwardRef(function NavItem({
   href, active = false, as = 'a', onClick, onMouseEnter, onMouseLeave, onFocus, onBlur, onKeyDown,
   children, trailing = null, badge = null, className, ariaHaspopup, ariaExpanded, ariaControls, role, tabIndex,
+  invert = false,
   ...rest
 }, ref) {
   const Tag = as
@@ -27,9 +28,13 @@ const NavItem = forwardRef(function NavItem({
     'group relative inline-flex items-center gap-1.5 px-3 py-2 rounded-lg',
     'text-sm font-medium transition-colors duration-200 outline-none',
     'focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
-    active
-      ? 'text-blue-700 bg-blue-50/70'
-      : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/60',
+    invert
+      ? (active
+          ? 'text-white bg-white/15'
+          : 'text-white/90 hover:text-white hover:bg-white/10')
+      : (active
+          ? 'text-blue-700 bg-blue-50/70'
+          : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/60'),
     className,
   )
   const commonProps = {

@@ -27,7 +27,7 @@ import MobileDrawer from './MobileDrawer'
 import { useActiveHash } from './useActiveHash'
 import { resolveBreadcrumbs } from './nav-config'
 
-export default function Header({ showBreadcrumbs = false }) {
+export default function Header({ showBreadcrumbs = false, invert = false }) {
   const [scrolled, setScrolled] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const active = useActiveHash()
@@ -55,7 +55,11 @@ export default function Header({ showBreadcrumbs = false }) {
           <div
             className={cn(
               'mx-auto flex items-center justify-between rounded-2xl px-4 md:px-6 transition-all duration-300',
-              scrolled ? 'glass shadow-soft py-2.5' : 'bg-transparent py-3',
+              scrolled
+                ? (invert
+                    ? 'bg-slate-900/70 backdrop-blur-md shadow-soft border border-white/10 py-2.5'
+                    : 'glass shadow-soft py-2.5')
+                : 'bg-transparent py-3',
             )}
           >
             {/* Left — Logo (preserved) */}
@@ -67,18 +71,21 @@ export default function Header({ showBreadcrumbs = false }) {
 
             {/* Center — Primary nav */}
             <nav aria-label="Primary" className="hidden lg:flex items-center gap-1">
-              <NavItem href="#home" active={active === '#home'}>Home</NavItem>
-              <MarketplaceDropdown activeHref={active} />
-              <CreatorConnectItem active={active === '#creator-connect'} />
-              <ResourcesDropdown activeHref={active} />
+              <NavItem href="#home" active={active === '#home'} invert={invert}>Home</NavItem>
+              <MarketplaceDropdown activeHref={active} invert={invert} />
+              <CreatorConnectItem active={active === '#creator-connect'} invert={invert} />
+              <ResourcesDropdown activeHref={active} invert={invert} />
             </nav>
 
             {/* Right — Actions */}
             <div className="flex items-center gap-2">
-              <UserActions />
+              <UserActions invert={invert} />
               <button
                 type="button"
-                className="lg:hidden h-10 w-10 grid place-items-center rounded-lg bg-white shadow-soft focus-visible:ring-2 focus-visible:ring-blue-500 outline-none"
+                className={cn(
+                  'lg:hidden h-10 w-10 grid place-items-center rounded-lg shadow-soft focus-visible:ring-2 focus-visible:ring-blue-500 outline-none',
+                  invert ? 'bg-white/10 text-white border border-white/20 hover:bg-white/20' : 'bg-white',
+                )}
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Open navigation"
                 aria-expanded={drawerOpen}
