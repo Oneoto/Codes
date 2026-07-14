@@ -87,7 +87,7 @@ export default function MobileDrawer({ open, onClose, activeHref = '' }) {
               </MobileAccordion>
 
               {/* Creator Connect */}
-              <DrawerLink href="#creator-connect" active={isActive('#creator-connect')} onClose={onClose} icon={<Sparkles className="h-4 w-4 text-blue-600" />} badge="New">
+              <DrawerLink href="/creator-connect" active={isActive('/creator-connect')} onClose={onClose} icon={<Sparkles className="h-4 w-4 text-blue-600" />} badge="New">
                 Creator Connect
               </DrawerLink>
 

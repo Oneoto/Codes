@@ -73,7 +73,7 @@ export const RESOURCE_ITEMS = [
 export const PRIMARY_NAV = [
   { key: 'home',            label: 'Home',            href: '#home', kind: 'link' },
   { key: 'marketplace',     label: 'Marketplace',     href: '#marketplace', kind: 'mega',    groups: MARKETPLACE_GROUPS, flat: MARKETPLACE_ITEMS },
-  { key: 'creator-connect', label: 'Creator Connect', href: '#creator-connect', kind: 'link',
+  { key: 'creator-connect', label: 'Creator Connect', href: '/creator-connect', kind: 'link',
     badge: 'New', icon: Sparkles,
     tooltip: 'Connect with creators to promote your products.' },
   { key: 'resources',       label: 'Resources',       href: '#resources', kind: 'dropdown', items: RESOURCE_ITEMS },

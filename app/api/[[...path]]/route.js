@@ -340,20 +340,21 @@ export async function GET(request, { params }) {
         return json({ ok: false, error: 'Invalid key.' }, 400)
       }
       try {
-        const { getObjectStream, SAFE_IMAGE_MIME } = await import('@/lib/storage/r2')
+        const { getObjectStream, SAFE_IMAGE_MIME, SAFE_DOC_MIME } = await import('@/lib/storage/r2')
         const { body, contentType, contentLength } = await getObjectStream(key)
         // SEC-003 defense-in-depth:
-        //   * Normalise the served Content-Type to an allowlisted image mime,
-        //     or force application/octet-stream so browsers cannot render
-        //     HTML/SVG/JS uploaded before this fix.
+        //   * Normalise the served Content-Type to an allowlisted image/PDF
+        //     mime, or force application/octet-stream so browsers cannot
+        //     render HTML/SVG/JS uploaded before this fix.
         //   * Always send X-Content-Type-Options: nosniff so browsers don't
         //     "helpfully" re-sniff us into rendering active content.
-        //   * If the content is not a safe image, force download instead of
-        //     inline render.
+        //   * If the content is neither a safe image nor a PDF, force download
+        //     instead of inline render.
         const stored = String(contentType || '').toLowerCase()
         const isSafeImage = SAFE_IMAGE_MIME.has(stored)
-        const safeType = isSafeImage ? stored : 'application/octet-stream'
-        const disposition = isSafeImage ? 'inline' : `attachment; filename="download.bin"`
+        const isSafeDoc   = SAFE_DOC_MIME.has(stored)
+        const safeType = isSafeImage || isSafeDoc ? stored : 'application/octet-stream'
+        const disposition = isSafeImage || isSafeDoc ? 'inline' : `attachment; filename="download.bin"`
         return new NextResponse(body, {
           status: 200,
           headers: {
@@ -391,16 +392,20 @@ export async function POST(request, { params }) {
       const files = form.getAll('files').filter((f) => f && typeof f === 'object' && 'arrayBuffer' in f)
       if (files.length === 0) return json({ ok: false, error: 'No files provided.' }, 400)
       if (files.length > 10) return json({ ok: false, error: 'Max 10 files per request.' }, 400)
+      // Optional: kind=document lets creators upload PDF media kits. Anything else -> image.
+      const kind = String(form.get('kind') || 'image').toLowerCase() === 'document' ? 'document' : 'image'
+      const prefix = String(form.get('prefix') || (kind === 'document' ? 'creators/docs' : 'products'))
+      // PDFs can legitimately be larger than product images.
+      const maxSize = kind === 'document' ? 16 * 1024 * 1024 : 8 * 1024 * 1024
       const { uploadBuffer } = await import('@/lib/storage/r2')
       const uploaded = []
       for (const f of files) {
-        if (f.size > 8 * 1024 * 1024) return json({ ok: false, error: `${f.name}: file too large (max 8 MB).` }, 400)
+        if (f.size > maxSize) return json({ ok: false, error: `${f.name}: file too large (max ${Math.round(maxSize / 1024 / 1024)} MB).` }, 400)
         const buffer = Buffer.from(await f.arrayBuffer())
         try {
-          const res = await uploadBuffer({ buffer, contentType: f.type, filename: f.name, prefix: 'products' })
+          const res = await uploadBuffer({ buffer, contentType: f.type, filename: f.name, prefix, kind })
           uploaded.push({ key: res.key, url: res.url, name: f.name, size: f.size, contentType: res.contentType })
         } catch (err) {
-          // SEC-003: uploadBuffer sniffs magic bytes and refuses anything but a safe image.
           if (err?.code === 'UNSAFE_CONTENT') {
             return json({ ok: false, code: 'UNSAFE_CONTENT', error: `${f.name}: ${err.message}` }, 400)
           }
@@ -624,6 +629,17 @@ export async function POST(request, { params }) {
       const result = await createOrder(body, s)
       if (!result.ok) return json(result, 400)
       return json(result, 201)
+    }
+
+    /* -------------------- Creator Connect: register -------------------- */
+    if (path === 'creator/register') {
+      // Public endpoint by design — creators may not have an account yet.
+      const { createCreatorRegistration } = await import('@/lib/creators/creator-service')
+      const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const session = await getSessionFromCookies().catch(() => null)
+      const r = await createCreatorRegistration(body || {}, { session, ip })
+      return json(r, r.ok ? 201 : (r.code === 'DUPLICATE' ? 409 : 400))
     }
 
     /* -------------------- Promo code preview (checkout) -------------------- */

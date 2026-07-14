@@ -1,674 +1,436 @@
 #!/usr/bin/env python3
 """
-Backend Test Suite for Security Hardening Pass 2
-SEC-101, SEC-004, SEC-005, SEC-006
+Backend tests for Creator Connect registration API + file upload handler
+Test scope: 12 tests total
+- 6 tests for POST /api/creator/register (public)
+- 5 tests for /api/uploads with new `kind` field (retailer session)
+- 1 test for GET /creator-connect (sanity)
 """
+
 import requests
 import time
-import json
 import base64
-from io import BytesIO
+import os
+from pymongo import MongoClient
 
-BASE_URL = "https://vendor-marketplace-221.preview.emergentagent.com/api"
+# Base URL from environment
+BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
+API_BASE = f"{BASE_URL}/api"
 
 # Test credentials
 RETAILER_EMAIL = "demo@procur.in"
 RETAILER_PASSWORD = "Demo@2026"
-MANUFACTURER_EMAIL = "seller@procur.in"
-MANUFACTURER_PASSWORD = "Seller@2026"
-ADMIN_USERNAME = "stupidsid"
-ADMIN_PASSWORD = "NYE@2022"
-
-# Test results
-test_results = []
-
-def log_test(test_name, passed, details=""):
-    """Log test result"""
-    status = "✅ PASS" if passed else "❌ FAIL"
-    test_results.append({"name": test_name, "passed": passed, "details": details})
-    print(f"{status}: {test_name}")
-    if details:
-        print(f"   {details}")
 
 def login_retailer():
     """Login as retailer and return session"""
-    s = requests.Session()
-    r = s.post(f"{BASE_URL}/auth/login", json={"email": RETAILER_EMAIL, "password": RETAILER_PASSWORD})
-    if r.status_code == 200:
-        return s
-    return None
+    session = requests.Session()
+    resp = session.post(f"{API_BASE}/auth/login", json={
+        "email": RETAILER_EMAIL,
+        "password": RETAILER_PASSWORD
+    })
+    if resp.status_code != 200:
+        print(f"❌ Retailer login failed: {resp.status_code} {resp.text}")
+        return None
+    print(f"✅ Retailer login successful")
+    return session
 
-def login_manufacturer():
-    """Login as manufacturer and return session"""
-    s = requests.Session()
-    r = s.post(f"{BASE_URL}/auth/login", json={"email": MANUFACTURER_EMAIL, "password": MANUFACTURER_PASSWORD})
-    if r.status_code == 200:
-        return s
-    return None
+def cleanup_test_creators():
+    """Delete test creator records from MongoDB"""
+    try:
+        mongo_url = os.getenv('MONGO_URL', 'mongodb://localhost:27017')
+        db_name = os.getenv('DB_NAME', 'your_database_name')
+        client = MongoClient(mongo_url)
+        db = client[db_name]
+        result = db.creators.delete_many({"email": {"$regex": "^creator-test-", "$options": "i"}})
+        print(f"🧹 Cleanup: Deleted {result.deleted_count} test creator records")
+        client.close()
+    except Exception as e:
+        print(f"⚠️  Cleanup warning: {e}")
 
-def login_admin():
-    """Login as admin and return session"""
-    s = requests.Session()
-    r = s.post(f"{BASE_URL}/admin/auth/login", json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD})
-    if r.status_code == 200:
-        return s
-    return None
-
-def test_sec_101_server_pricing():
-    """Test SEC-101: Server-side authoritative pricing"""
-    print("\n=== A) SEC-101 — Server-side Authoritative Pricing ===\n")
-    
-    retailer = login_retailer()
-    if not retailer:
-        log_test("SEC-101 Setup", False, "Failed to login as retailer")
-        return
-    
-    # Test 1: Get a real product
-    try:
-        r = retailer.get(f"{BASE_URL}/products")
-        if r.status_code != 200:
-            log_test("SEC-101.1 Get Products", False, f"Status {r.status_code}")
-            return
-        
-        products = r.json().get("products", [])
-        if not products:
-            log_test("SEC-101.1 Get Products", False, "No products found")
-            return
-        
-        product = products[0]
-        real_sku = product["sku"]
-        real_retailer_price = product["retailerPrice"]
-        real_base_price = product["basePrice"]
-        
-        log_test("SEC-101.1 Get Products", True, f"SKU: {real_sku}, Retail: ₹{real_retailer_price}, Base: ₹{real_base_price}")
-    except Exception as e:
-        log_test("SEC-101.1 Get Products", False, str(e))
-        return
-    
-    # Test 2: Place order with client mrp=1 (should be ignored)
-    try:
-        order_payload = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test User",
-                "email": "test@test.com",
-                "mobile": "9999999999",
-                "address": "123 Test St",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": real_sku,
-                "name": "Test Product",
-                "mrp": 1,  # Client sends ₹1 (should be ignored)
-                "quantity": 5,
-                "image": None
-            }]
-        }
-        
-        r = retailer.post(f"{BASE_URL}/orders", json=order_payload)
-        if r.status_code != 201:
-            log_test("SEC-101.2 Order with Client Price", False, f"Status {r.status_code}: {r.text[:200]}")
-            return
-        
-        order = r.json()["order"]
-        order_id = order["id"]
-        item = order["items"][0]
-        
-        # Verify server used DB prices, not client mrp=1
-        if item["mrp"] == real_retailer_price and item["retailerPrice"] == real_retailer_price and item["basePrice"] == real_base_price:
-            expected_subtotal = real_retailer_price * 5
-            if order["totals"]["subtotal"] == expected_subtotal:
-                log_test("SEC-101.2 Order with Client Price", True, 
-                        f"Server ignored client mrp=1, used DB price ₹{real_retailer_price}. Subtotal: ₹{expected_subtotal}")
-            else:
-                log_test("SEC-101.2 Order with Client Price", False, 
-                        f"Subtotal mismatch: expected ₹{expected_subtotal}, got ₹{order['totals']['subtotal']}")
-        else:
-            log_test("SEC-101.2 Order with Client Price", False, 
-                    f"Price mismatch: item.mrp={item['mrp']}, expected {real_retailer_price}")
-    except Exception as e:
-        log_test("SEC-101.2 Order with Client Price", False, str(e))
-    
-    # Test 3: Order with fake SKU
-    try:
-        fake_order = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test User",
-                "email": "test@test.com",
-                "mobile": "9999999999",
-                "address": "123 Test St",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": "FAKE-DOES-NOT-EXIST",
-                "name": "Fake Product",
-                "mrp": 99999999,
-                "quantity": 5,
-                "image": None
-            }]
-        }
-        
-        r = retailer.post(f"{BASE_URL}/orders", json=fake_order)
-        if r.status_code == 400:
-            resp = r.json()
-            if resp.get("code") == "UNKNOWN_SKU":
-                log_test("SEC-101.3 Order with Fake SKU", True, "Correctly rejected with UNKNOWN_SKU")
-            else:
-                log_test("SEC-101.3 Order with Fake SKU", False, f"Wrong error code: {resp.get('code')}")
-        else:
-            log_test("SEC-101.3 Order with Fake SKU", False, f"Expected 400, got {r.status_code}")
-    except Exception as e:
-        log_test("SEC-101.3 Order with Fake SKU", False, str(e))
-    
-    # Test 4: Promo validation with server pricing
-    admin = login_admin()
-    if not admin:
-        log_test("SEC-101.4 Promo Setup", False, "Failed to login as admin")
-        return
-    
-    try:
-        # Create FLAT10 promo
-        promo_payload = {
-            "code": "FLAT10",
-            "kind": "flat",
-            "value": 100,
-            "minOrder": 500,
-            "active": True
-        }
-        r = admin.post(f"{BASE_URL}/admin/marketing/promos", json=promo_payload)
-        if r.status_code != 201:
-            log_test("SEC-101.4 Promo Setup", False, f"Failed to create promo: {r.status_code}")
-            return
-        
-        promo_id = r.json()["promo"]["id"]
-        log_test("SEC-101.4 Promo Setup", True, f"Created FLAT10 promo (ID: {promo_id})")
-        
-        # Validate promo with client mrp=1 (server should use real price)
-        validate_payload = {
-            "code": "FLAT10",
-            "items": [{
-                "sku": real_sku,
-                "mrp": 1,  # Client sends ₹1
-                "quantity": 5
-            }]
-        }
-        
-        r = retailer.post(f"{BASE_URL}/promo/validate", json=validate_payload)
-        if r.status_code == 200:
-            resp = r.json()
-            # Server should use real retailerPrice * 5 for subtotal
-            expected_subtotal = real_retailer_price * 5
-            if expected_subtotal >= 500:
-                # Promo should apply
-                if resp.get("discount") == 100:
-                    log_test("SEC-101.4 Promo Validate", True, 
-                            f"Server used DB price (subtotal ₹{expected_subtotal} ≥ ₹500), discount ₹100 applied")
-                else:
-                    log_test("SEC-101.4 Promo Validate", False, 
-                            f"Expected discount ₹100, got ₹{resp.get('discount')}")
-            else:
-                # Promo should not apply
-                if r.status_code == 400 and resp.get("code") == "INELIGIBLE":
-                    log_test("SEC-101.4 Promo Validate", True, 
-                            f"Server used DB price (subtotal ₹{expected_subtotal} < ₹500), correctly rejected")
-                else:
-                    log_test("SEC-101.4 Promo Validate", False, 
-                            f"Subtotal ₹{expected_subtotal} < ₹500 but promo applied")
-        elif r.status_code == 400:
-            resp = r.json()
-            if resp.get("code") == "INELIGIBLE":
-                log_test("SEC-101.4 Promo Validate", True, "Promo correctly rejected (subtotal < minOrder)")
-            else:
-                log_test("SEC-101.4 Promo Validate", False, f"Wrong error: {resp.get('code')}")
-        else:
-            log_test("SEC-101.4 Promo Validate", False, f"Status {r.status_code}")
-        
-        # Cleanup: Delete promo
-        admin.delete(f"{BASE_URL}/admin/marketing/promos/{promo_id}")
-        
-    except Exception as e:
-        log_test("SEC-101.4 Promo Validate", False, str(e))
-    
-    # Test 5: Promo validate with fake SKU
-    try:
-        validate_fake = {
-            "code": "FLAT10",
-            "items": [{
-                "sku": "FAKE-DOES-NOT-EXIST",
-                "mrp": 1000000000,
-                "quantity": 5
-            }]
-        }
-        
-        r = retailer.post(f"{BASE_URL}/promo/validate", json=validate_fake)
-        if r.status_code == 400:
-            resp = r.json()
-            if resp.get("code") == "UNKNOWN_SKU":
-                log_test("SEC-101.5 Promo with Fake SKU", True, "Correctly rejected with UNKNOWN_SKU")
-            else:
-                log_test("SEC-101.5 Promo with Fake SKU", False, f"Wrong error code: {resp.get('code')}")
-        else:
-            log_test("SEC-101.5 Promo with Fake SKU", False, f"Expected 400, got {r.status_code}")
-    except Exception as e:
-        log_test("SEC-101.5 Promo with Fake SKU", False, str(e))
-
-def test_sec_004_email_escape():
-    """Test SEC-004: Email HTML escape"""
-    print("\n=== B) SEC-004 — Email HTML Escape ===\n")
-    
-    retailer = login_retailer()
-    if not retailer:
-        log_test("SEC-004 Setup", False, "Failed to login as retailer")
-        return
-    
-    # Get a real product
-    try:
-        r = retailer.get(f"{BASE_URL}/products")
-        products = r.json().get("products", [])
-        if not products:
-            log_test("SEC-004 Setup", False, "No products found")
-            return
-        product = products[0]
-        real_sku = product["sku"]
-    except Exception as e:
-        log_test("SEC-004 Setup", False, str(e))
-        return
-    
-    # Test 6: Order with XSS in address fields
-    try:
-        xss_order = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "<img src=x onerror=alert(1)>",
-                "email": "test@test.com",
-                "mobile": "9999999999",
-                "address": "<script>alert(1)</script>",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India",
-                "notes": "<script>alert(1)</script>"
-            },
-            "items": [{
-                "sku": real_sku,
-                "name": "Test Product",
-                "mrp": 500,
-                "quantity": 5,
-                "image": None
-            }]
-        }
-        
-        r = retailer.post(f"{BASE_URL}/orders", json=xss_order)
-        if r.status_code == 201:
-            order = r.json()["order"]
-            order_id = order["id"]
-            
-            # Verify stored data preserves literal angle brackets
-            if "<script>" in order["address"]["notes"] and "<img" in order["address"]["fullName"]:
-                log_test("SEC-004.6 Order with XSS", True, 
-                        f"Order created (ID: {order_id}), XSS strings stored literally (escaped at output)")
-            else:
-                log_test("SEC-004.6 Order with XSS", False, "XSS strings were sanitized at storage (should only escape at output)")
-        else:
-            log_test("SEC-004.6 Order with XSS", False, f"Status {r.status_code}: {r.text[:200]}")
-    except Exception as e:
-        log_test("SEC-004.6 Order with XSS", False, str(e))
-    
-    # Test 7: Bargain with XSS
-    try:
-        bargain_payload = {
-            "sku": real_sku,
-            "listedPrice": 500,
-            "offerPrice": 400,
-            "quantity": 100,
-            "notes": "&#60;script&#62;",
-            "productName": "</td><script>alert(1)</script>",
-            "retailerName": "X&<b>"
-        }
-        
-        r = retailer.post(f"{BASE_URL}/bargain", json=bargain_payload)
-        if r.status_code == 201:
-            log_test("SEC-004.7 Bargain with XSS", True, "Bargain created, no 500 error (XSS escaped in email)")
-        else:
-            log_test("SEC-004.7 Bargain with XSS", False, f"Status {r.status_code}")
-    except Exception as e:
-        log_test("SEC-004.7 Bargain with XSS", False, str(e))
-
-def test_sec_005_rate_limits():
-    """Test SEC-005: Paid API rate limits"""
-    print("\n=== C) SEC-005 — Paid API Rate Limits + Auth ===\n")
-    
-    # Test 8: Unauthenticated places/autocomplete
-    try:
-        r = requests.get(f"{BASE_URL}/places/autocomplete?q=agra")
-        if r.status_code == 401:
-            log_test("SEC-005.8 Unauth Places Autocomplete", True, "Correctly rejected with 401")
-        else:
-            log_test("SEC-005.8 Unauth Places Autocomplete", False, f"Expected 401, got {r.status_code}")
-    except Exception as e:
-        log_test("SEC-005.8 Unauth Places Autocomplete", False, str(e))
-    
-    # Test 9: Unauthenticated places/details
-    try:
-        r = requests.get(f"{BASE_URL}/places/details/some-id")
-        if r.status_code == 401:
-            log_test("SEC-005.9 Unauth Places Details", True, "Correctly rejected with 401")
-        else:
-            log_test("SEC-005.9 Unauth Places Details", False, f"Expected 401, got {r.status_code}")
-    except Exception as e:
-        log_test("SEC-005.9 Unauth Places Details", False, str(e))
-    
-    # Test 10: Unauthenticated verify-gst
-    try:
-        r = requests.post(f"{BASE_URL}/onboarding/verify-gst", json={"gst": "BAD01234"})
-        if r.status_code == 401:
-            log_test("SEC-005.10 Unauth Verify GST", True, "Correctly rejected with 401")
-        else:
-            log_test("SEC-005.10 Unauth Verify GST", False, f"Expected 401, got {r.status_code}")
-    except Exception as e:
-        log_test("SEC-005.10 Unauth Verify GST", False, str(e))
-    
-    # Test 11: Rate limit places/autocomplete (30 req / 60s)
-    retailer = login_retailer()
-    if not retailer:
-        log_test("SEC-005.11 Rate Limit Setup", False, "Failed to login as retailer")
-        return
-    
-    try:
-        success_count = 0
-        rate_limited_count = 0
-        
-        for i in range(35):
-            r = retailer.get(f"{BASE_URL}/places/autocomplete?q=agra")
-            if r.status_code == 200:
-                success_count += 1
-            elif r.status_code == 429:
-                rate_limited_count += 1
-                resp = r.json()
-                if resp.get("code") == "RATE_LIMITED" and "Retry-After" in r.headers:
-                    pass  # Expected
-            time.sleep(0.05)  # Small delay to avoid overwhelming
-        
-        if success_count >= 25 and rate_limited_count >= 3:
-            log_test("SEC-005.11 Rate Limit Autocomplete", True, 
-                    f"First ~30 requests succeeded ({success_count}), remainder rate-limited ({rate_limited_count})")
-        else:
-            log_test("SEC-005.11 Rate Limit Autocomplete", False, 
-                    f"Success: {success_count}, Rate-limited: {rate_limited_count} (expected ~30 success, ~5 limited)")
-        
-        # Wait 60s for rate limit to reset
-        print("   Waiting 60s for rate limit reset...")
-        time.sleep(60)
-        
-    except Exception as e:
-        log_test("SEC-005.11 Rate Limit Autocomplete", False, str(e))
-    
-    # Test 12: Rate limit verify-gst (10 req / 60min)
-    try:
-        success_count = 0
-        rate_limited_count = 0
-        
-        for i in range(12):
-            r = retailer.post(f"{BASE_URL}/onboarding/verify-gst", json={"gst": "BAD01234567890X"})
-            if r.status_code in [200, 400]:  # 400 is fine (invalid GST), we're testing rate limit
-                success_count += 1
-            elif r.status_code == 429:
-                rate_limited_count += 1
-                resp = r.json()
-                if resp.get("code") == "RATE_LIMITED":
-                    pass  # Expected
-            time.sleep(0.1)
-        
-        if success_count >= 8 and rate_limited_count >= 1:
-            log_test("SEC-005.12 Rate Limit Verify GST", True, 
-                    f"First ~10 requests succeeded ({success_count}), remainder rate-limited ({rate_limited_count})")
-        else:
-            log_test("SEC-005.12 Rate Limit Verify GST", False, 
-                    f"Success: {success_count}, Rate-limited: {rate_limited_count} (expected ~10 success, ~2 limited)")
-    except Exception as e:
-        log_test("SEC-005.12 Rate Limit Verify GST", False, str(e))
-
-def test_sec_006_csv_formula():
-    """Test SEC-006: CSV/XLSX formula neutralisation"""
-    print("\n=== D) SEC-006 — CSV/XLSX Formula Neutralisation ===\n")
-    
-    admin = login_admin()
-    if not admin:
-        log_test("SEC-006 Setup", False, "Failed to login as admin")
-        return
-    
-    # Test 13: Create user with formula in name
-    try:
-        # Create test user with formula
-        user_payload = {
-            "name": "=SUM(1+1)",
-            "email": f"formula+{int(time.time())}@test.com",
-            "password": "Passw0rd!",
-            "role": "retailer",
-            "businessName": "@evil.tld"
-        }
-        
-        r = admin.post(f"{BASE_URL}/admin/users", json=user_payload)
-        if r.status_code == 201:
-            user_id = r.json()["user"]["id"]
-            log_test("SEC-006.13 Create User with Formula", True, f"Created user (ID: {user_id})")
-        else:
-            log_test("SEC-006.13 Create User with Formula", False, f"Status {r.status_code}: {r.text[:200]}")
-            return
-    except Exception as e:
-        log_test("SEC-006.13 Create User with Formula", False, str(e))
-        return
-    
-    # Test 14: Export CSV and verify neutralisation
-    try:
-        r = admin.get(f"{BASE_URL}/admin/reports/export?type=users&format=csv")
-        if r.status_code != 200:
-            log_test("SEC-006.14 Export CSV", False, f"Status {r.status_code}")
-            return
-        
-        csv_content = r.text
-        
-        # Check if formula is neutralised (prefixed with ')
-        if "'=SUM(1+1)" in csv_content or '"\'=SUM(1+1)"' in csv_content:
-            log_test("SEC-006.14 Export CSV", True, "Formula neutralised with apostrophe prefix")
-        else:
-            # Check if it's at least quoted
-            if "=SUM(1+1)" in csv_content:
-                log_test("SEC-006.14 Export CSV", False, "Formula NOT neutralised (no apostrophe prefix)")
-            else:
-                log_test("SEC-006.14 Export CSV", False, "Formula user not found in CSV")
-    except Exception as e:
-        log_test("SEC-006.14 Export CSV", False, str(e))
-    
-    # Test 15: Export XLSX and verify neutralisation
-    try:
-        r = admin.get(f"{BASE_URL}/admin/reports/export?type=users&format=xlsx")
-        if r.status_code != 200:
-            log_test("SEC-006.15 Export XLSX", False, f"Status {r.status_code}")
-            return
-        
-        # Check XLSX magic bytes
-        if r.content[:4] == b'PK\x03\x04':
-            log_test("SEC-006.15 Export XLSX", True, "XLSX file generated (ZIP magic bytes present)")
-        else:
-            log_test("SEC-006.15 Export XLSX", False, "Invalid XLSX format")
-        
-        # Cleanup: Delete test user
-        try:
-            admin.delete(f"{BASE_URL}/admin/users/{user_id}")
-        except:
-            pass
-            
-    except Exception as e:
-        log_test("SEC-006.15 Export XLSX", False, str(e))
-
-def test_regression():
-    """Test E: Regression sanity checks"""
-    print("\n=== E) Regression Sanity ===\n")
-    
-    retailer = login_retailer()
-    admin = login_admin()
-    
-    if not retailer or not admin:
-        log_test("Regression Setup", False, "Failed to login")
-        return
-    
-    # Get a real product
-    try:
-        r = retailer.get(f"{BASE_URL}/products")
-        products = r.json().get("products", [])
-        if not products:
-            log_test("Regression Setup", False, "No products found")
-            return
-        product = products[0]
-        real_sku = product["sku"]
-    except Exception as e:
-        log_test("Regression Setup", False, str(e))
-        return
-    
-    # Test 16: Order without promo
-    try:
-        order_payload = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test User",
-                "email": "test@test.com",
-                "mobile": "9999999999",
-                "address": "123 Test St",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": real_sku,
-                "name": "Test Product",
-                "mrp": 500,
-                "quantity": 5,
-                "image": None
-            }]
-        }
-        
-        r = retailer.post(f"{BASE_URL}/orders", json=order_payload)
-        if r.status_code == 201:
-            log_test("Regression.16 Order without Promo", True, "Order created successfully")
-        else:
-            log_test("Regression.16 Order without Promo", False, f"Status {r.status_code}")
-    except Exception as e:
-        log_test("Regression.16 Order without Promo", False, str(e))
-    
-    # Test 17: Admin dashboard
-    try:
-        r = admin.get(f"{BASE_URL}/admin/dashboard")
-        if r.status_code == 200:
-            log_test("Regression.17 Admin Dashboard", True, "Dashboard accessible")
-        else:
-            log_test("Regression.17 Admin Dashboard", False, f"Status {r.status_code}")
-    except Exception as e:
-        log_test("Regression.17 Admin Dashboard", False, str(e))
-    
-    # Test 18: Admin seller-orders
-    try:
-        r = admin.get(f"{BASE_URL}/admin/seller-orders")
-        if r.status_code == 200:
-            log_test("Regression.18 Admin Seller Orders", True, "Seller orders accessible")
-        else:
-            log_test("Regression.18 Admin Seller Orders", False, f"Status {r.status_code}")
-    except Exception as e:
-        log_test("Regression.18 Admin Seller Orders", False, str(e))
-    
-    # Test 19: Public products
-    try:
-        r = requests.get(f"{BASE_URL}/products")
-        if r.status_code == 200:
-            log_test("Regression.19 Public Products", True, "Products accessible")
-        else:
-            log_test("Regression.19 Public Products", False, f"Status {r.status_code}")
-    except Exception as e:
-        log_test("Regression.19 Public Products", False, str(e))
-    
-    # Test 20: Retailer login
-    try:
-        s = requests.Session()
-        r = s.post(f"{BASE_URL}/auth/login", json={"email": RETAILER_EMAIL, "password": RETAILER_PASSWORD})
-        if r.status_code == 200:
-            log_test("Regression.20 Retailer Login", True, "Login successful")
-        else:
-            log_test("Regression.20 Retailer Login", False, f"Status {r.status_code}")
-    except Exception as e:
-        log_test("Regression.20 Retailer Login", False, str(e))
-
-def print_summary():
-    """Print test summary"""
+def test_creator_registration():
+    """Test A) POST /api/creator/register (6 tests)"""
     print("\n" + "="*80)
-    print("SECURITY HARDENING PASS 2 — TEST SUMMARY")
-    print("="*80 + "\n")
+    print("TEST GROUP A: POST /api/creator/register (public)")
+    print("="*80)
     
-    passed = sum(1 for t in test_results if t["passed"])
-    total = len(test_results)
+    timestamp = int(time.time())
+    test_email = f"creator-test-{timestamp}@example.com"
     
-    print(f"Total Tests: {total}")
-    print(f"Passed: {passed}")
-    print(f"Failed: {total - passed}")
-    print(f"Success Rate: {passed/total*100:.1f}%\n")
+    # Test 1: Valid registration
+    print("\n[Test 1] POST /api/creator/register with valid body")
+    try:
+        valid_body = {
+            "fullName": "Aarohi Sharma",
+            "email": test_email,
+            "phone": "9876543210",
+            "city": "Bengaluru",
+            "state": "Karnataka",
+            "dob": "1998-03-14",
+            "primaryPlatform": "instagram",
+            "profileUrl": "https://instagram.com/aarohi",
+            "followers": 12000,
+            "monthlyReach": 45000,
+            "engagementRate": 4.2,
+            "contentLanguage": "English",
+            "contentCategory": "instagram_creator",
+            "yearsExperience": 3,
+            "previousBrands": "Nike, Puma",
+            "portfolioWebsite": "https://aarohi.example.com",
+            "aboutYou": "Content creator focused on sneakers and streetwear across Bengaluru and Mumbai. Blend of tech reviews and lifestyle vlogs.",
+            "confirmAccurate": True,
+            "acceptTerms": True
+        }
+        resp = requests.post(f"{API_BASE}/creator/register", json=valid_body)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 201 and data.get('ok'):
+            creator = data.get('creator', {})
+            code = creator.get('code', '')
+            if creator.get('id') and code and code.startswith('CR-') and len(code) == 9:
+                if creator.get('status') == 'pending_review' and creator.get('fullName') == 'Aarohi Sharma':
+                    if 'emails' in data and 'creator' in data['emails'] and 'ops' in data['emails']:
+                        print(f"✅ PASS: Valid registration created with code {code}")
+                        print(f"   Creator: {creator}")
+                        print(f"   Emails: creator={data['emails']['creator'].get('ok')}, ops={data['emails']['ops'].get('ok')}")
+                    else:
+                        print(f"❌ FAIL: Missing emails object in response")
+                else:
+                    print(f"❌ FAIL: Invalid creator data: {creator}")
+            else:
+                print(f"❌ FAIL: Invalid code format: {code}")
+        else:
+            print(f"❌ FAIL: Expected 201 with ok:true, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
     
-    # Group by category
-    categories = {
-        "SEC-101": [],
-        "SEC-004": [],
-        "SEC-005": [],
-        "SEC-006": [],
-        "Regression": []
-    }
+    # Test 2: Duplicate email
+    print("\n[Test 2] POST /api/creator/register with SAME email (duplicate)")
+    try:
+        resp = requests.post(f"{API_BASE}/creator/register", json=valid_body)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 409 and data.get('code') == 'DUPLICATE':
+            print(f"✅ PASS: Duplicate email correctly rejected with 409 DUPLICATE")
+        else:
+            print(f"❌ FAIL: Expected 409 DUPLICATE, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
     
-    for t in test_results:
-        for cat in categories:
-            if cat in t["name"]:
-                categories[cat].append(t)
-                break
+    # Test 3: Missing required fields
+    print("\n[Test 3] POST /api/creator/register with missing phone and aboutYou")
+    try:
+        invalid_body = {
+            "fullName": "Test User",
+            "email": f"creator-test-{timestamp+1}@example.com",
+            # phone missing
+            "city": "Mumbai",
+            "state": "Maharashtra",
+            "primaryPlatform": "youtube",
+            "profileUrl": "https://youtube.com/test",
+            "followers": 5000,
+            "contentCategory": "youtube_creator",
+            # aboutYou missing
+            "confirmAccurate": True,
+            "acceptTerms": True
+        }
+        resp = requests.post(f"{API_BASE}/creator/register", json=invalid_body)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 400 and data.get('code') == 'VALIDATION':
+            errors = data.get('errors', {})
+            if 'phone' in errors and 'aboutYou' in errors:
+                print(f"✅ PASS: Missing fields correctly rejected with 400 VALIDATION")
+                print(f"   Errors: {errors}")
+            else:
+                print(f"❌ FAIL: Expected errors for phone and aboutYou, got: {errors}")
+        else:
+            print(f"❌ FAIL: Expected 400 VALIDATION, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
     
-    for cat, tests in categories.items():
-        if tests:
-            cat_passed = sum(1 for t in tests if t["passed"])
-            cat_total = len(tests)
-            status = "✅" if cat_passed == cat_total else "⚠️"
-            print(f"{status} {cat}: {cat_passed}/{cat_total} passed")
+    # Test 4: acceptTerms=false
+    print("\n[Test 4] POST /api/creator/register with acceptTerms=false")
+    try:
+        invalid_body = {
+            "fullName": "Test User",
+            "email": f"creator-test-{timestamp+2}@example.com",
+            "phone": "9876543210",
+            "city": "Delhi",
+            "state": "Delhi",
+            "primaryPlatform": "instagram",
+            "profileUrl": "https://instagram.com/test",
+            "followers": 1000,
+            "contentCategory": "instagram_creator",
+            "aboutYou": "This is a test description with more than forty characters to pass validation.",
+            "confirmAccurate": True,
+            "acceptTerms": False  # Invalid
+        }
+        resp = requests.post(f"{API_BASE}/creator/register", json=invalid_body)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 400 and data.get('code') == 'VALIDATION':
+            errors = data.get('errors', {})
+            if 'acceptTerms' in errors:
+                print(f"✅ PASS: acceptTerms=false correctly rejected with 400 VALIDATION")
+                print(f"   Error: {errors['acceptTerms']}")
+            else:
+                print(f"❌ FAIL: Expected error for acceptTerms, got: {errors}")
+        else:
+            print(f"❌ FAIL: Expected 400 VALIDATION, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+    
+    # Test 5: Invalid profileUrl
+    print("\n[Test 5] POST /api/creator/register with invalid profileUrl")
+    try:
+        invalid_body = {
+            "fullName": "Test User",
+            "email": f"creator-test-{timestamp+3}@example.com",
+            "phone": "9876543210",
+            "city": "Pune",
+            "state": "Maharashtra",
+            "primaryPlatform": "instagram",
+            "profileUrl": "not-a-url",  # Invalid
+            "followers": 2000,
+            "contentCategory": "instagram_creator",
+            "aboutYou": "This is a test description with more than forty characters to pass validation.",
+            "confirmAccurate": True,
+            "acceptTerms": True
+        }
+        resp = requests.post(f"{API_BASE}/creator/register", json=invalid_body)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 400 and data.get('code') == 'VALIDATION':
+            errors = data.get('errors', {})
+            if 'profileUrl' in errors:
+                print(f"✅ PASS: Invalid profileUrl correctly rejected with 400 VALIDATION")
+                print(f"   Error: {errors['profileUrl']}")
+            else:
+                print(f"❌ FAIL: Expected error for profileUrl, got: {errors}")
+        else:
+            print(f"❌ FAIL: Expected 400 VALIDATION, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+    
+    # Test 6: Invalid primaryPlatform
+    print("\n[Test 6] POST /api/creator/register with invalid primaryPlatform")
+    try:
+        invalid_body = {
+            "fullName": "Test User",
+            "email": f"creator-test-{timestamp+4}@example.com",
+            "phone": "9876543210",
+            "city": "Chennai",
+            "state": "Tamil Nadu",
+            "primaryPlatform": "hacker",  # Invalid
+            "profileUrl": "https://example.com/test",
+            "followers": 3000,
+            "contentCategory": "instagram_creator",
+            "aboutYou": "This is a test description with more than forty characters to pass validation.",
+            "confirmAccurate": True,
+            "acceptTerms": True
+        }
+        resp = requests.post(f"{API_BASE}/creator/register", json=invalid_body)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 400 and data.get('code') == 'VALIDATION':
+            errors = data.get('errors', {})
+            if 'primaryPlatform' in errors:
+                print(f"✅ PASS: Invalid primaryPlatform correctly rejected with 400 VALIDATION")
+                print(f"   Error: {errors['primaryPlatform']}")
+            else:
+                print(f"❌ FAIL: Expected error for primaryPlatform, got: {errors}")
+        else:
+            print(f"❌ FAIL: Expected 400 VALIDATION, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+
+def test_file_uploads():
+    """Test B) /api/uploads with new `kind` field (5 tests)"""
+    print("\n" + "="*80)
+    print("TEST GROUP B: /api/uploads with new `kind` field (retailer session)")
+    print("="*80)
+    
+    session = login_retailer()
+    if not session:
+        print("❌ Cannot proceed with upload tests - login failed")
+        return
+    
+    # Test 7: Upload without `kind` field (regression - default is 'image')
+    print("\n[Test 7] POST /api/uploads without `kind` field (default=image)")
+    try:
+        # 1x1 PNG base64
+        png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+        png_bytes = base64.b64decode(png_b64)
+        
+        files = {'files': ('test.png', png_bytes, 'image/png')}
+        resp = session.post(f"{API_BASE}/uploads", files=files)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 201 and data.get('ok'):
+            files_list = data.get('files', [])
+            if files_list and files_list[0].get('contentType') == 'image/png':
+                print(f"✅ PASS: Upload without kind field works (default=image)")
+                print(f"   File: {files_list[0]}")
+            else:
+                print(f"❌ FAIL: Expected contentType=image/png, got: {files_list}")
+        else:
+            print(f"❌ FAIL: Expected 201, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+    
+    # Test 8: Upload with kind=document + valid PDF
+    print("\n[Test 8] POST /api/uploads with kind=document + valid PDF")
+    try:
+        # Minimal valid PDF
+        pdf_content = b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\nxref\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+        
+        files = {'files': ('test.pdf', pdf_content, 'application/pdf')}
+        data_form = {'kind': 'document'}
+        resp = session.post(f"{API_BASE}/uploads", files=files, data=data_form)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 201 and data.get('ok'):
+            files_list = data.get('files', [])
+            if files_list and files_list[0].get('contentType') == 'application/pdf':
+                pdf_url = files_list[0].get('url', '')
+                print(f"✅ PASS: PDF upload with kind=document works")
+                print(f"   File: {files_list[0]}")
+                
+                # Test 11: GET the PDF URL to verify headers
+                print("\n[Test 11] GET /api/uploads/{key} for PDF (verify headers)")
+                try:
+                    # Extract key from URL
+                    if pdf_url.startswith('/api/uploads/'):
+                        pdf_key = pdf_url.replace('/api/uploads/', '')
+                        get_resp = requests.get(f"{API_BASE}/uploads/{pdf_key}")
+                        print(f"Status: {get_resp.status_code}")
+                        
+                        if get_resp.status_code == 200:
+                            headers = get_resp.headers
+                            ct = headers.get('content-type', '')
+                            nosniff = headers.get('x-content-type-options', '')
+                            disposition = headers.get('content-disposition', '')
+                            csp = headers.get('content-security-policy', '')
+                            
+                            checks = {
+                                'content-type': ct == 'application/pdf',
+                                'x-content-type-options': nosniff == 'nosniff',
+                                'content-disposition': 'inline' in disposition,
+                                'content-security-policy': bool(csp)
+                            }
+                            
+                            if all(checks.values()):
+                                print(f"✅ PASS: PDF GET returns correct security headers")
+                                print(f"   Headers: content-type={ct}, nosniff={nosniff}, disposition={disposition}, csp={bool(csp)}")
+                            else:
+                                print(f"❌ FAIL: Missing or incorrect headers: {checks}")
+                                print(f"   Headers: {dict(headers)}")
+                        else:
+                            print(f"❌ FAIL: Expected 200, got {get_resp.status_code}")
+                    else:
+                        print(f"⚠️  SKIP: PDF URL is not a proxy URL: {pdf_url}")
+                except Exception as e:
+                    print(f"❌ FAIL: Exception in Test 11: {e}")
+            else:
+                print(f"❌ FAIL: Expected contentType=application/pdf, got: {files_list}")
+        else:
+            print(f"❌ FAIL: Expected 201, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+    
+    # Test 9: Upload with kind=document + PNG bytes named .pdf
+    print("\n[Test 9] POST /api/uploads with kind=document + PNG bytes named fake.pdf")
+    try:
+        png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+        png_bytes = base64.b64decode(png_b64)
+        
+        files = {'files': ('fake.pdf', png_bytes, 'application/pdf')}
+        data_form = {'kind': 'document'}
+        resp = session.post(f"{API_BASE}/uploads", files=files, data=data_form)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 400 and data.get('code') == 'UNSAFE_CONTENT':
+            print(f"✅ PASS: PNG bytes with .pdf extension correctly rejected")
+            print(f"   Error: {data.get('error')}")
+        else:
+            print(f"❌ FAIL: Expected 400 UNSAFE_CONTENT, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+    
+    # Test 10: Upload with kind=document + HTML file
+    print("\n[Test 10] POST /api/uploads with kind=document + HTML file")
+    try:
+        html_content = b"<html><body>evil</body></html>"
+        
+        files = {'files': ('evil.html', html_content, 'text/html')}
+        data_form = {'kind': 'document'}
+        resp = session.post(f"{API_BASE}/uploads", files=files, data=data_form)
+        print(f"Status: {resp.status_code}")
+        data = resp.json()
+        
+        if resp.status_code == 400 and data.get('code') == 'UNSAFE_CONTENT':
+            print(f"✅ PASS: HTML file correctly rejected")
+            print(f"   Error: {data.get('error')}")
+        else:
+            print(f"❌ FAIL: Expected 400 UNSAFE_CONTENT, got {resp.status_code}: {data}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+
+def test_landing_page():
+    """Test C) Sanity check for /creator-connect page"""
+    print("\n" + "="*80)
+    print("TEST GROUP C: Sanity check")
+    print("="*80)
+    
+    # Test 12: GET /creator-connect
+    print("\n[Test 12] GET /creator-connect (plain HTTP)")
+    try:
+        resp = requests.get(f"{BASE_URL}/creator-connect")
+        print(f"Status: {resp.status_code}")
+        
+        if resp.status_code == 200:
+            body = resp.text
+            if "Turn your creativity into" in body:
+                print(f"✅ PASS: Landing page renders with expected content")
+                print(f"   Body length: {len(body)} chars")
+            else:
+                print(f"❌ FAIL: Expected text 'Turn your creativity into' not found in body")
+                print(f"   Body preview: {body[:500]}")
+        else:
+            print(f"❌ FAIL: Expected 200, got {resp.status_code}")
+    except Exception as e:
+        print(f"❌ FAIL: Exception: {e}")
+
+def main():
+    print("\n" + "="*80)
+    print("CREATOR CONNECT BACKEND TESTING")
+    print("="*80)
+    print(f"Base URL: {BASE_URL}")
+    print(f"API Base: {API_BASE}")
+    
+    # Run all test groups
+    test_creator_registration()
+    test_file_uploads()
+    test_landing_page()
+    
+    # Cleanup
+    print("\n" + "="*80)
+    print("CLEANUP")
+    print("="*80)
+    cleanup_test_creators()
     
     print("\n" + "="*80)
-    
-    # Print failed tests
-    failed = [t for t in test_results if not t["passed"]]
-    if failed:
-        print("\nFAILED TESTS:\n")
-        for t in failed:
-            print(f"❌ {t['name']}")
-            if t["details"]:
-                print(f"   {t['details']}")
-    else:
-        print("\n🎉 ALL TESTS PASSED!")
+    print("TESTING COMPLETE")
+    print("="*80)
 
 if __name__ == "__main__":
-    print("="*80)
-    print("SECURITY HARDENING PASS 2 — BACKEND TEST SUITE")
-    print("="*80)
-    print(f"Base URL: {BASE_URL}\n")
-    
-    try:
-        test_sec_101_server_pricing()
-        test_sec_004_email_escape()
-        test_sec_005_rate_limits()
-        test_sec_006_csv_formula()
-        test_regression()
-    except KeyboardInterrupt:
-        print("\n\nTest interrupted by user")
-    except Exception as e:
-        print(f"\n\nUnexpected error: {e}")
-    finally:
-        print_summary()
+    main()

@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Sparkles } from 'lucide-react'
 import NavItem from './NavItem'
 
-export default function CreatorConnectItem({ href = '#creator-connect', active = false }) {
+export default function CreatorConnectItem({ href = '/creator-connect', active = false }) {
   return (
     <TooltipProvider delayDuration={200}>
       <Tooltip>
