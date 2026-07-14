@@ -40,8 +40,8 @@ export const MARKETPLACE_GROUPS = [
     items: [
       { key: 'warehouse', label: 'Warehouse', href: '#services-warehouse', icon: Warehouse,
         description: 'Store inventory in our fulfilment centres.' },
-      { key: 'quick-delivery', label: 'Quick Delivery', href: '#services-quick-delivery', icon: Rocket,
-        description: '48-hour dispatch across metro India.' },
+      { key: 'quick-delivery', label: 'Quick Delivery', href: '/procur-express', icon: Rocket,
+        description: '30-minute EV-powered B2B delivery.' },
     ],
   },
   {
