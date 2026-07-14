@@ -26,6 +26,15 @@ export async function GET(request, { params }) {
       if (!s) return NextResponse.json({ ok: false, authenticated: false }, { status: 401 })
       return NextResponse.json({ ok: true, authenticated: true, user: { id: s.userId, email: s.email, role: s.role, name: s.name } })
     }
+    if (path === 'auth/reset-password/verify') {
+      // Non-destructive token validity check for the /reset-password page so
+      // we can show "link expired" without letting the user type a new pwd.
+      const url = new URL(request.url)
+      const token = url.searchParams.get('token') || ''
+      const { verifyPasswordResetToken } = await import('@/lib/auth/password-reset-service')
+      const r = await verifyPasswordResetToken(token)
+      return json(r, r.ok ? 200 : 400)
+    }
     if (path === '' || path === undefined) {
       return json({ ok: true, service: 'procur-b2b', status: 'live' })
     }
@@ -511,6 +520,36 @@ export async function POST(request, { params }) {
     if (path === 'auth/logout') {
       const { clearSession } = await import('@/lib/auth/session')
       return clearSession(json({ ok: true }))
+    }
+
+    if (path === 'auth/forgot-password') {
+      // Enumeration-safe: ALWAYS respond with a generic 200 message so the
+      // presence of an email cannot be discovered by observation. The heavy
+      // lifting (create token + send email) still happens server-side when
+      // the email maps to a real credentials-based user.
+      const { forgotPasswordLimiter } = await import('@/lib/utils/rate-limit')
+      const rl = forgotPasswordLimiter.check(request, {
+        key: `fp:${String(body?.email || '').toLowerCase().trim() || 'anon'}`,
+      })
+      if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
+      const { createPasswordResetToken } = await import('@/lib/auth/password-reset-service')
+      const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || request.headers.get('x-real-ip') || null
+      const userAgent = request.headers.get('user-agent') || ''
+      await createPasswordResetToken(body?.email, { ip, userAgent })
+      return json({
+        ok: true,
+        message: 'If an account exists for that email, we\u2019ve sent a reset link. Please check your inbox (and spam folder).',
+      })
+    }
+
+    if (path === 'auth/reset-password') {
+      const { resetPasswordLimiter } = await import('@/lib/utils/rate-limit')
+      const rl = resetPasswordLimiter.check(request)
+      if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
+      const { consumePasswordResetToken } = await import('@/lib/auth/password-reset-service')
+      const r = await consumePasswordResetToken(body?.token, body?.password)
+      if (!r.ok) return json({ ok: false, code: r.code, error: r.error }, 400)
+      return json({ ok: true, message: 'Password updated. You can now sign in with your new password.' })
     }
 
     if (path === 'auth/otp-login') {

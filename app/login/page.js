@@ -144,7 +144,7 @@ function EmailForm({ onSuccess }) {
           <Checkbox {...register('remember')} defaultChecked className="h-4 w-4" />
           <span className="text-xs text-slate-600 font-medium">Remember me</span>
         </label>
-        <a href="#" className="text-xs font-semibold text-blue-600 hover:text-blue-700">Forgot password?</a>
+        <a href="/forgot-password" className="text-xs font-semibold text-blue-600 hover:text-blue-700">Forgot password?</a>
       </div>
 
       <AnimatePresence>
