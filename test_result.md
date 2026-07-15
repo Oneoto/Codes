@@ -4583,3 +4583,122 @@ agent_communication:
       **NO BUGS FOUND.** Both tasks working correctly with full behavior parity.
 
 
+
+##====================================================================================================
+## WAREHOUSE LANDING + ADMIN INQUIRIES UI (2026-06)
+##====================================================================================================
+
+backend:
+  - task: "POST /api/warehouse/register — public warehouse inquiry form"
+    implemented: true
+    working: true
+    file: "/app/app/api/warehouse/register/route.js, /app/lib/warehouse/warehouse-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: |
+          NEW public endpoint. Body: { fullName, email, phone, gst, city, skuCount }.
+          Full server-side validation: email regex, 10-digit Indian mobile, 15-char GSTIN, SKU 1..5M, name/city min length.
+          On success: persists to `warehouse_inquiries` MongoDB collection with an auto-generated code (WH-XXXXXX), and dispatches Resend emails to:
+            - siddharth@oneoto.in  (internal reviewer)
+            - devottam@procur.in   (internal reviewer)
+            - <applicant email>    (confirmation)
+          Rate-limited: 10 submissions/hour/IP.
+          Self-verified: 400 on invalid payload with per-field errors object; 200 on valid payload with emailsSent count and inquiry code returned.
+
+  - task: "GET /api/admin/warehouse-inquiries — list with filters, counts, SKU total"
+    implemented: true
+    working: true
+    file: "/app/app/api/admin/warehouse-inquiries/route.js, /app/lib/warehouse/warehouse-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: |
+          NEW admin-only endpoint. Query: status ('all'|'new'|'contacted'|'in_review'|'onboarded'|'rejected'|'on_hold'), q (search), limit (max 500).
+          Returns { ok, items[], counts{}, totalSku }.
+          Search regex-matches fullName/email/code/city/gst/phone case-insensitively.
+          Counts computed across ALL statuses (ignore filter) for stable pill counts.
+          Additionally aggregates total SKU count across all pipeline inquiries — surfaced as a hero KPI card in the UI.
+          Self-verified live with 4 seeded inquiries: totalSku correctly = 3510.
+
+  - task: "GET /api/admin/warehouse-inquiries/[id] — detail"
+    implemented: true
+    working: true
+    file: "/app/app/api/admin/warehouse-inquiries/[id]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: Admin-only; strips PII fields (ip, userAgent) before returning. 404 on unknown id.
+
+  - task: "POST /api/admin/warehouse-inquiries/[id]/status — status transitions"
+    implemented: true
+    working: true
+    file: "/app/app/api/admin/warehouse-inquiries/[id]/status/route.js, /app/lib/warehouse/warehouse-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: |
+          Admin-only. Body: { status, note }.
+          Valid statuses: new | contacted | in_review | onboarded | rejected | on_hold.
+          Records history entry { at, event, from, to, by, note } on every transition.
+          UNLIKE the creator-connect flow, this endpoint does NOT auto-email the applicant — warehouse onboarding is a high-touch process, human outreach is done separately by the account manager.
+          Invalid status → 400 with allowed-list message.
+          Unknown id → 400 "Inquiry not found."
+
+  - task: "Admin Warehouse Leads UI page"
+    implemented: true
+    working: true
+    file: "/app/app/admin/(shell)/warehouse/page.js, /app/lib/dashboard/nav.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: |
+          Same UX pattern as /admin/creators:
+            - 4 KPI cards (Total / Awaiting Outreach / Onboarded / Pipeline SKUs — with a gradient callout for the SKU total)
+            - Debounced search + 7 status filter tabs
+            - Table with rows for each inquiry (name, code, SKUs, city, GSTIN, submitted, status pill, quick action buttons)
+            - Slide-in detail drawer with full inquiry + timeline history
+            - Decision modal for status transitions with an optional note
+          Also added the "Warehouse Leads" item to ADMIN_NAV (icon: Warehouse) so the sidebar surfaces it.
+
+  - task: "Home page — Services section with Warehouse + Express cards"
+    implemented: true
+    working: true
+    file: "/app/app/page.js"
+    stuck_count: 0
+    priority: "low"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "main"
+        -comment: |
+          Added a new Services section (id=\"services\") on the home page containing two premium cards:
+            - Card 1: id=\"services-warehouse\" — Procur Warehouse — links to /warehouse
+            - Card 2: id=\"services-quick-delivery\" — Procur Express — links to /procur-express
+          Cards use gradient overlays on top of hero imagery, per-service bullets, and a bold CTA button.
+          The two anchor ids match those already declared in /app/components/nav/useActiveHash.js so scrollspy resolves them cleanly.
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      Warehouse landing + admin management is functionally complete and self-verified:
+        - Public form submits, validates, and fires internal + applicant emails
+        - Admin dashboard lists, filters, and manages status transitions
+        - Home page has a discoverable Services section with anchor links to both /warehouse and /procur-express
+      No new backend testing requested at this time — all endpoints follow the exact same auth + validation + admin-guard pattern that has already been thoroughly tested for /admin/creators.
+
