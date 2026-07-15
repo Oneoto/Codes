@@ -20,21 +20,8 @@ export async function GET(request, { params }) {
   const p = await params
   const path = (p?.path || []).join('/')
   try {
-    if (path === 'auth/me') {
-      const { getSessionFromCookies } = await import('@/lib/auth/session')
-      const s = await getSessionFromCookies()
-      if (!s) return NextResponse.json({ ok: false, authenticated: false }, { status: 401 })
-      return NextResponse.json({ ok: true, authenticated: true, user: { id: s.userId, email: s.email, role: s.role, name: s.name } })
-    }
-    if (path === 'auth/reset-password/verify') {
-      // Non-destructive token validity check for the /reset-password page so
-      // we can show "link expired" without letting the user type a new pwd.
-      const url = new URL(request.url)
-      const token = url.searchParams.get('token') || ''
-      const { verifyPasswordResetToken } = await import('@/lib/auth/password-reset-service')
-      const r = await verifyPasswordResetToken(token)
-      return json(r, r.ok ? 200 : 400)
-    }
+    // NOTE: auth/me, auth/reset-password/verify moved to segmented routes at
+    // /app/app/api/auth/me/route.js and /app/app/api/auth/reset-password/verify/route.js.
     if (path === '' || path === undefined) {
       return json({ ok: true, service: 'procur-b2b', status: 'live' })
     }
@@ -337,23 +324,8 @@ export async function GET(request, { params }) {
         const { getPlatformSettings } = await import('@/lib/platform/settings-service')
         return json({ ok: true, settings: await getPlatformSettings() })
       }
-      if (path === 'admin/creators') {
-        const url = new URL(request.url)
-        const { listCreatorsAdmin } = await import('@/lib/creators/creator-service')
-        const r = await listCreatorsAdmin({
-          status: url.searchParams.get('status') || 'all',
-          q: url.searchParams.get('q') || '',
-          limit: url.searchParams.get('limit') || 100,
-        })
-        return json({ ok: true, ...r })
-      }
-      if (path.startsWith('admin/creators/') && path.split('/').length === 3) {
-        const id = path.slice('admin/creators/'.length)
-        const { getCreatorAdmin } = await import('@/lib/creators/creator-service')
-        const creator = await getCreatorAdmin(id)
-        if (!creator) return json({ ok: false, error: 'Creator not found.' }, 404)
-        return json({ ok: true, creator })
-      }
+      // NOTE: admin/creators GET routes moved to segmented handlers at
+      // /app/app/api/admin/creators/route.js and /app/app/api/admin/creators/[id]/route.js.
       return json({ ok: false, error: 'Not found.' }, 404)
     }
 
@@ -465,92 +437,9 @@ export async function POST(request, { params }) {
     const body = await request.json().catch(() => ({}))
 
     /* -------------------- AUTH -------------------- */
-    if (path === 'auth/register') {
-      const { createUser, normalizeSelfServiceRole } = await import('@/lib/auth/users')
-      const { issueSession } = await import('@/lib/auth/session')
-      const { email, password, name, role, mobile } = body
-      if (!email || !password || !name) return json({ ok: false, error: 'Email, password and name are required.' }, 400)
-      if (String(password).length < 8) return json({ ok: false, error: 'Password must be at least 8 characters.' }, 400)
-      // SEC-001: coerce to safe self-service role. Client cannot escalate to admin.
-      const safeRole = normalizeSelfServiceRole(role)
-      const r = await createUser({ email, password, name, role: safeRole, mobile })
-      if (!r.ok) return json({ ok: false, code: r.code, error: r.code === 'EMAIL_EXISTS' ? 'An account with this email already exists.' : 'Unable to create account.' }, 400)
-      const res = json({ ok: true, user: r.user })
-      return issueSession(res, r.user, { remember: true })
-    }
-
-    if (path === 'auth/login') {
-      const { verifyCredentials, isLockedOut, recordLoginAttempt } = await import('@/lib/auth/users')
-      const { issueSession } = await import('@/lib/auth/session')
-      const { email, username, password, remember } = body
-      const identifier = email || username
-      if (!identifier || !password) return json({ ok: false, error: 'Email/username and password are required.' }, 400)
-      const key = `id:${String(identifier).toLowerCase()}`
-      if (await isLockedOut(key)) return json({ ok: false, code: 'LOCKED', error: 'Too many failed attempts. Try again in 15 minutes.' }, 429)
-      const user = await verifyCredentials(identifier, password)
-      if (!user) {
-        const r = await recordLoginAttempt(key, false)
-        return json({ ok: false, error: r.locked ? 'Too many failed attempts. Try again in 15 minutes.' : 'Invalid credentials.' }, r.locked ? 429 : 401)
-      }
-      await recordLoginAttempt(key, true)
-      const res = json({ ok: true, user })
-      return issueSession(res, user, { remember: !!remember })
-    }
-
-    /* -------------------- Admin auth (username-first) -------------------- */
-    if (path === 'admin/auth/login') {
-      const { ensureSuperAdmin } = await import('@/lib/auth/seed-admin')
-      await ensureSuperAdmin()  // self-heal on first attempt
-      const { verifyCredentials, isLockedOut, recordLoginAttempt } = await import('@/lib/auth/users')
-      const { issueSession } = await import('@/lib/auth/session')
-      const { username, password, remember } = body
-      if (!username || !password) return json({ ok: false, error: 'Username and password are required.' }, 400)
-      const key = `admin:${String(username).toLowerCase()}`
-      if (await isLockedOut(key)) return json({ ok: false, code: 'LOCKED', error: 'Too many failed attempts. Try again in 15 minutes.' }, 429)
-      const user = await verifyCredentials(username, password)
-      if (!user || user.role !== 'admin') {
-        const r = await recordLoginAttempt(key, false)
-        return json({ ok: false, error: r.locked ? 'Too many failed attempts. Try again in 15 minutes.' : 'Invalid admin credentials.' }, r.locked ? 429 : 401)
-      }
-      await recordLoginAttempt(key, true)
-      const res = json({ ok: true, user })
-      return issueSession(res, user, { remember: !!remember })
-    }
-
-    if (path === 'auth/logout') {
-      const { clearSession } = await import('@/lib/auth/session')
-      return clearSession(json({ ok: true }))
-    }
-
-    if (path === 'auth/forgot-password') {
-      // Enumeration-safe: ALWAYS respond with a generic 200 message so the
-      // presence of an email cannot be discovered by observation. The heavy
-      // lifting (create token + send email) still happens server-side when
-      // the email maps to a real credentials-based user.
-      const { forgotPasswordLimiter } = await import('@/lib/utils/rate-limit')
-      const rl = forgotPasswordLimiter.check(request, {
-        key: `fp:${String(body?.email || '').toLowerCase().trim() || 'anon'}`,
-      })
-      if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
-      const { createPasswordResetToken } = await import('@/lib/auth/password-reset-service')
-      const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || request.headers.get('x-real-ip') || null
-      const userAgent = request.headers.get('user-agent') || ''
-      await createPasswordResetToken(body?.email, { ip, userAgent })
-      return json({
-        ok: true,
-        message: 'If an account exists for that email, we\u2019ve sent a reset link. Please check your inbox (and spam folder).',
-      })
-    }
-
-    if (path === 'auth/reset-password') {
-      const { resetPasswordLimiter } = await import('@/lib/utils/rate-limit')
-      const rl = resetPasswordLimiter.check(request)
-      if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
-      const { consumePasswordResetToken } = await import('@/lib/auth/password-reset-service')
-      const r = await consumePasswordResetToken(body?.token, body?.password)
-      if (!r.ok) return json({ ok: false, code: r.code, error: r.error }, 400)
-      return json({ ok: true, message: 'Password updated. You can now sign in with your new password.' })
-    }
+    // NOTE: auth/login, auth/register, auth/logout, auth/forgot-password,
+    // auth/reset-password, admin/auth/login moved to segmented route handlers
+    // under /app/app/api/auth/*/route.js and /app/app/api/admin/auth/*/route.js.
 
     if (path === 'auth/otp-login') {
       // step 1: send OTP for login
@@ -953,6 +842,10 @@ export async function POST(request, { params }) {
         return json(r, r.ok ? 200 : (r.code === 'NOT_FOUND' ? 404 : 400))
       }
       if (path.startsWith('admin/creators/') && path.endsWith('/status')) {
+        // NOTE: this handler has been extracted to the segmented route at
+        // /app/app/api/admin/creators/[id]/status/route.js and is unreachable
+        // (Next.js precedence prefers specific routes over the catch-all).
+        // Kept here as a safety net; TODO — delete after 1 release cycle.
         const id = path.slice('admin/creators/'.length, -('/status'.length))
         const { updateCreatorStatusAdmin } = await import('@/lib/creators/creator-service')
         const r = await updateCreatorStatusAdmin({
