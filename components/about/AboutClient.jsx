@@ -1,0 +1,648 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { motion, useScroll, useTransform, useInView, useReducedMotion } from 'framer-motion'
+import {
+  Compass, Target, HeartHandshake, ArrowRight, Store, Factory,
+  MapPin, ShieldCheck, Sparkles, ChevronRight, Play, Quote,
+} from 'lucide-react'
+import {
+  PILLARS, STATS, RETAILER_BENEFITS, MANUFACTURER_BENEFITS, VALUES,
+  TIMELINE, CITIES, IMPACT,
+} from './content'
+
+/* -------------------- Reveal helper -------------------- */
+const fadeUp = {
+  hidden: { opacity: 0, y: 24 },
+  show:   { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] } },
+}
+const stagger = {
+  hidden: {},
+  show:   { transition: { staggerChildren: 0.08 } },
+}
+
+/* -------------------- Animated counter -------------------- */
+function Counter({ to, prefix = '', suffix = '', durationMs = 1400 }) {
+  const [n, setN] = useState(0)
+  const ref = useRef(null)
+  const inView = useInView(ref, { once: true, margin: '-60px' })
+  const reduced = useReducedMotion()
+  useEffect(() => {
+    if (!inView) return
+    if (reduced) { setN(to); return }
+    const start = performance.now()
+    let raf
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / durationMs)
+      // easeOutQuart
+      const eased = 1 - Math.pow(1 - t, 4)
+      setN(Math.round(to * eased))
+      if (t < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [inView, to, durationMs, reduced])
+  return <span ref={ref}>{prefix}{n}{suffix}</span>
+}
+
+/* ============================================================ */
+/*  MAIN                                                        */
+/* ============================================================ */
+
+export default function AboutClient() {
+  return (
+    <main id="about">
+      <Hero />
+      <Manifesto />
+      <Pillars />
+      <StoryTimeline />
+      <SplitAudience />
+      <Values />
+      <Impact />
+      <PresenceMap />
+      <FinalCTA />
+    </main>
+  )
+}
+
+/* -------------------- Hero -------------------- */
+
+function Hero() {
+  const ref = useRef(null)
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] })
+  const y1 = useTransform(scrollYProgress, [0, 1], ['0%', '30%'])
+  const y2 = useTransform(scrollYProgress, [0, 1], ['0%', '-20%'])
+
+  return (
+    <section
+      ref={ref}
+      aria-labelledby="hero-heading"
+      className="relative overflow-hidden bg-slate-950 text-white pt-28 md:pt-36 pb-24 md:pb-32"
+    >
+      {/* Animated gradient blobs */}
+      <motion.div style={{ y: y1 }} className="pointer-events-none absolute -top-40 -left-40 h-[520px] w-[520px] rounded-full opacity-50"
+        aria-hidden="true"
+        animate={{ scale: [1, 1.15, 1], rotate: [0, 40, 0] }}
+        transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
+      >
+        <div className="h-full w-full rounded-full bg-blue-600 blur-[110px]" />
+      </motion.div>
+      <motion.div style={{ y: y2 }} className="pointer-events-none absolute top-32 -right-32 h-[440px] w-[440px] rounded-full opacity-50"
+        aria-hidden="true"
+        animate={{ scale: [1, 1.2, 1], rotate: [0, -30, 0] }}
+        transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
+      >
+        <div className="h-full w-full rounded-full bg-purple-600 blur-[120px]" />
+      </motion.div>
+      <div className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)', backgroundSize: '30px 30px' }} />
+
+      <div className="container relative">
+        {/* Breadcrumb */}
+        <motion.nav
+          initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+          aria-label="Breadcrumb" className="text-xs text-slate-400 mb-8"
+        >
+          <ol className="flex items-center gap-1.5">
+            <li><Link href="/" className="hover:text-white transition-colors">Home</Link></li>
+            <li aria-hidden="true" className="text-slate-600">/</li>
+            <li className="text-white font-semibold" aria-current="page">About</li>
+          </ol>
+        </motion.nav>
+
+        <div className="grid lg:grid-cols-12 gap-10 items-center">
+          {/* Left: headline */}
+          <motion.div variants={stagger} initial="hidden" animate="show" className="lg:col-span-8">
+            <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 backdrop-blur px-3 py-1.5 text-xs font-semibold">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> About Procur
+            </motion.div>
+
+            <motion.h1
+              variants={fadeUp}
+              id="hero-heading"
+              className="mt-5 text-4xl md:text-6xl lg:text-7xl font-black leading-[1.02] tracking-tight"
+            >
+              We're building the{' '}
+              <span className="relative inline-block">
+                <span className="bg-gradient-to-r from-blue-300 via-indigo-200 to-purple-300 bg-clip-text text-transparent">
+                  digital backbone
+                </span>
+                <motion.span
+                  className="absolute -bottom-2 left-0 right-0 h-1 rounded-full bg-gradient-to-r from-blue-400 to-purple-400"
+                  initial={{ scaleX: 0, originX: 0 }} animate={{ scaleX: 1 }}
+                  transition={{ delay: 0.7, duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+                />
+              </span>
+              <br />of Indian footwear.
+            </motion.h1>
+
+            <motion.p
+              variants={fadeUp}
+              className="mt-6 text-lg md:text-xl text-slate-300 leading-relaxed max-w-2xl"
+            >
+              Procur connects verified footwear manufacturers directly with retailers, wholesalers,
+              and distributors across India &mdash; with transparent pricing, guaranteed logistics, and zero middlemen.
+            </motion.p>
+
+            <motion.div variants={fadeUp} className="mt-9 flex flex-wrap items-center gap-3">
+              <Link
+                href="/get-started"
+                className="group inline-flex items-center gap-2 h-12 px-7 rounded-full bg-white text-slate-900 text-sm font-bold shadow-2xl shadow-blue-600/40 hover:-translate-y-0.5 transition-all"
+              >
+                Get Started
+                <ArrowRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+              <a
+                href="#story"
+                className="inline-flex items-center gap-2 h-12 px-6 rounded-full border border-white/20 bg-white/5 backdrop-blur text-sm font-semibold hover:bg-white/10 transition-all"
+              >
+                <Play className="h-4 w-4" /> Our story
+              </a>
+            </motion.div>
+          </motion.div>
+
+          {/* Right: floating stat badges */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.7, delay: 0.3 }}
+            className="lg:col-span-4 relative h-[360px] hidden lg:block"
+          >
+            <FloatingStat delay={0.15} className="absolute top-0 left-4">
+              <div className="text-[11px] font-bold uppercase tracking-widest text-blue-300">Verified brands</div>
+              <div className="mt-1 text-3xl font-black"><Counter to={500} suffix="+" /></div>
+            </FloatingStat>
+            <FloatingStat delay={0.35} className="absolute top-24 right-0" tint="from-purple-500/20 to-purple-600/5" border="border-purple-400/25">
+              <div className="text-[11px] font-bold uppercase tracking-widest text-purple-300">Live cities</div>
+              <div className="mt-1 text-3xl font-black"><Counter to={12} suffix="+" /></div>
+            </FloatingStat>
+            <FloatingStat delay={0.55} className="absolute bottom-16 left-0" tint="from-emerald-500/20 to-emerald-600/5" border="border-emerald-400/25">
+              <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">Monthly GMV</div>
+              <div className="mt-1 text-3xl font-black">&#8377;<Counter to={4} suffix="Cr+" /></div>
+            </FloatingStat>
+            <FloatingStat delay={0.75} className="absolute bottom-0 right-6" tint="from-amber-500/20 to-amber-600/5" border="border-amber-400/25">
+              <div className="text-[11px] font-bold uppercase tracking-widest text-amber-300">Dispatch SLA</div>
+              <div className="mt-1 text-3xl font-black"><Counter to={48} suffix=" hr" /></div>
+            </FloatingStat>
+          </motion.div>
+        </div>
+
+        {/* Bottom stats (mobile) */}
+        <motion.dl
+          initial="hidden" whileInView="show" viewport={{ once: true }} variants={stagger}
+          className="mt-14 grid grid-cols-2 md:grid-cols-4 lg:hidden gap-3"
+        >
+          {STATS.map((s) => (
+            <motion.div key={s.key} variants={fadeUp} className="rounded-2xl bg-white/5 backdrop-blur border border-white/10 p-4">
+              <dt className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">{s.label}</dt>
+              <dd className="mt-1 text-2xl font-black">
+                <Counter to={s.value} prefix={s.prefix} suffix={s.suffix} />
+              </dd>
+            </motion.div>
+          ))}
+        </motion.dl>
+      </div>
+    </section>
+  )
+}
+
+function FloatingStat({ children, className, delay = 0, tint = 'from-blue-500/20 to-blue-600/5', border = 'border-blue-400/25' }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay, duration: 0.6 }}
+      className={`w-40 rounded-2xl bg-gradient-to-br ${tint} backdrop-blur-xl border ${border} p-4 shadow-2xl ${className}`}
+    >
+      <motion.div
+        animate={{ y: [0, -6, 0] }}
+        transition={{ duration: 4 + delay * 2, repeat: Infinity, ease: 'easeInOut' }}
+      >
+        {children}
+      </motion.div>
+    </motion.div>
+  )
+}
+
+/* -------------------- Manifesto (giant pull quote) -------------------- */
+
+function Manifesto() {
+  return (
+    <section className="relative bg-gradient-to-b from-slate-50 to-white py-20 md:py-32 overflow-hidden">
+      {/* Decorative accent */}
+      <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-gradient-to-b from-transparent via-slate-200 to-transparent hidden md:block" />
+      <div className="container max-w-4xl relative">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-100px' }} variants={stagger} className="text-center">
+          <motion.div variants={fadeUp}>
+            <Quote className="h-10 w-10 md:h-14 md:w-14 text-blue-500 mx-auto opacity-40" />
+          </motion.div>
+          <motion.p variants={fadeUp} className="mt-6 text-2xl md:text-4xl lg:text-5xl font-bold text-slate-900 leading-[1.15] tracking-tight">
+            The Indian footwear industry is worth{' '}
+            <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">&#8377;1.5 lakh crore</span>
+            {' '}and employs over{' '}
+            <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">4 million people</span>.
+            Yet most of that value never reaches the makers.
+          </motion.p>
+          <motion.p variants={fadeUp} className="mt-8 text-lg md:text-xl text-slate-600 leading-relaxed max-w-3xl mx-auto">
+            We founded Procur in 2025 to fix that. To reroute value back to the makers. To let a shopkeeper in
+            Guwahati source at the same price as a chain in Delhi. To turn wholesale footwear commerce into
+            something as simple and honest as buying anything else on the internet.
+          </motion.p>
+          <motion.div variants={fadeUp} className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-slate-500">
+            <span className="h-px w-8 bg-slate-300" />
+            The Procur team, Bengaluru
+            <span className="h-px w-8 bg-slate-300" />
+          </motion.div>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* -------------------- Pillars (Vision / Mission / Purpose) -------------------- */
+
+function Pillars() {
+  return (
+    <section className="relative bg-slate-950 text-white py-20 md:py-32 overflow-hidden">
+      <div className="absolute inset-0 opacity-20"
+        style={{ backgroundImage: 'radial-gradient(circle at 20% 30%, rgba(59,130,246,.6), transparent 50%), radial-gradient(circle at 80% 80%, rgba(168,85,247,.5), transparent 50%)' }} />
+
+      <div className="container relative">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="max-w-3xl">
+          <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-slate-300">
+            What we stand for
+          </motion.div>
+          <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl lg:text-6xl font-black tracking-tight">
+            Three sentences.<br />
+            <span className="text-slate-400">Every decision, guided.</span>
+          </motion.h2>
+        </motion.div>
+
+        <div className="mt-14 grid md:grid-cols-3 gap-6">
+          {PILLARS.map((p, i) => (
+            <PillarCard key={p.key} {...p} delay={i * 0.1} />
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function PillarCard({ icon: Icon, accent, glow, tone, label, tagline, body, delay }) {
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0 })
+  const reduced = useReducedMotion()
+
+  function onMove(e) {
+    if (reduced) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const px = (e.clientX - rect.left) / rect.width - 0.5
+    const py = (e.clientY - rect.top)  / rect.height - 0.5
+    setTilt({ rx: -py * 8, ry: px * 8 })
+  }
+  function onLeave() { setTilt({ rx: 0, ry: 0 }) }
+
+  return (
+    <motion.article
+      initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-80px' }}
+      transition={{ delay, duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+      onMouseMove={onMove} onMouseLeave={onLeave}
+      style={{ transform: `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`, transition: 'transform .18s ease-out' }}
+      className={`group relative rounded-3xl border border-white/10 bg-white/[.04] backdrop-blur p-7 md:p-8 hover:border-white/20 transition-colors ${glow}`}
+    >
+      {/* Accent gradient orb */}
+      <div className={`absolute -top-6 -right-6 h-28 w-28 rounded-full bg-gradient-to-br ${accent} opacity-30 blur-2xl group-hover:opacity-60 transition-opacity`} />
+
+      <div className={`relative h-14 w-14 rounded-2xl grid place-items-center bg-gradient-to-br ${accent} text-white shadow-xl`}>
+        <Icon className="h-6 w-6" aria-hidden="true" />
+      </div>
+      <div className={`relative mt-5 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest ${tone}`}>
+        {label}
+      </div>
+      <h3 className="relative mt-3 text-xl md:text-2xl font-bold leading-tight">{tagline}</h3>
+      <p className="relative mt-3 text-sm text-slate-300 leading-relaxed">{body}</p>
+    </motion.article>
+  )
+}
+
+/* -------------------- Story timeline -------------------- */
+
+function StoryTimeline() {
+  return (
+    <section id="story" className="relative bg-white py-20 md:py-32 overflow-hidden">
+      <div className="container">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="max-w-3xl">
+          <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 text-xs font-bold uppercase tracking-widest text-slate-600">
+            The journey
+          </motion.div>
+          <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
+            From an idea in a Bengaluru room<br /> to shoes on shelves across India.
+          </motion.h2>
+        </motion.div>
+
+        <div className="mt-14 relative">
+          {/* Center rail */}
+          <div className="absolute left-4 md:left-1/2 md:-translate-x-1/2 top-0 bottom-0 w-0.5 bg-gradient-to-b from-blue-200 via-purple-200 to-emerald-200" />
+          <ol className="space-y-10 md:space-y-16">
+            {TIMELINE.map((m, i) => (
+              <TimelineItem key={m.date} milestone={m} idx={i} />
+            ))}
+          </ol>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+const COLOR_MAP = {
+  blue:    { ring: 'ring-blue-100',    bg: 'bg-blue-500',    text: 'text-blue-600',    pill: 'bg-blue-50 text-blue-700 border-blue-100' },
+  purple:  { ring: 'ring-purple-100',  bg: 'bg-purple-500',  text: 'text-purple-600',  pill: 'bg-purple-50 text-purple-700 border-purple-100' },
+  emerald: { ring: 'ring-emerald-100', bg: 'bg-emerald-500', text: 'text-emerald-600', pill: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
+  amber:   { ring: 'ring-amber-100',   bg: 'bg-amber-500',   text: 'text-amber-600',   pill: 'bg-amber-50 text-amber-700 border-amber-100' },
+  rose:    { ring: 'ring-rose-100',    bg: 'bg-rose-500',    text: 'text-rose-600',    pill: 'bg-rose-50 text-rose-700 border-rose-100' },
+}
+
+function TimelineItem({ milestone, idx }) {
+  const c = COLOR_MAP[milestone.color] || COLOR_MAP.blue
+  const isLeft = idx % 2 === 0
+  const Icon = milestone.icon
+  return (
+    <motion.li
+      initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-80px' }}
+      transition={{ duration: 0.5 }}
+      className="relative pl-14 md:pl-0 md:grid md:grid-cols-2 md:gap-8"
+    >
+      {/* Node */}
+      <div className={`absolute left-0 md:left-1/2 md:-translate-x-1/2 top-1 h-8 w-8 rounded-full ${c.bg} ring-8 ${c.ring} grid place-items-center shadow-lg`}>
+        <Icon className="h-4 w-4 text-white" />
+      </div>
+
+      {/* Content — alternating sides on desktop */}
+      <div className={`${isLeft ? 'md:pr-12 md:text-right' : 'md:col-start-2 md:pl-12'}`}>
+        <div className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${c.pill}`}>
+          {milestone.date}
+        </div>
+        <h3 className="mt-3 text-xl md:text-2xl font-bold text-slate-900">{milestone.title}</h3>
+        <p className="mt-2 text-slate-600 leading-relaxed">{milestone.body}</p>
+      </div>
+    </motion.li>
+  )
+}
+
+/* -------------------- Split-audience (Retailers vs Manufacturers) -------------------- */
+
+function SplitAudience() {
+  return (
+    <section className="relative bg-gradient-to-b from-white to-slate-50 py-20 md:py-32">
+      <div className="container">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="text-center max-w-3xl mx-auto mb-14">
+          <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 text-xs font-bold uppercase tracking-widest text-slate-600">
+            Built for both sides
+          </motion.div>
+          <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
+            One marketplace.<br />Two winning stories.
+          </motion.h2>
+        </motion.div>
+
+        <div className="grid lg:grid-cols-2 gap-6">
+          <AudienceCard
+            icon={Store}
+            colorAccent="from-blue-600 to-indigo-600"
+            tag="For retailers"
+            title="Source better. Sell more. Save margins."
+            items={RETAILER_BENEFITS}
+            ctaHref="/get-started"
+            ctaLabel="Start sourcing"
+          />
+          <AudienceCard
+            icon={Factory}
+            colorAccent="from-amber-500 to-orange-600"
+            tag="For manufacturers"
+            title="Scale nationally, from your factory floor."
+            items={MANUFACTURER_BENEFITS}
+            ctaHref="/get-started"
+            ctaLabel="List your factory"
+            featured
+          />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function AudienceCard({ icon: Icon, colorAccent, tag, title, items, ctaHref, ctaLabel, featured }) {
+  return (
+    <motion.article
+      initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-80px' }}
+      transition={{ duration: 0.55 }}
+      className="relative rounded-3xl overflow-hidden border border-slate-200 bg-white shadow-sm hover:shadow-2xl transition-all group"
+    >
+      {/* Hero band */}
+      <div className={`relative px-7 md:px-8 pt-7 pb-6 bg-gradient-to-br ${colorAccent} text-white overflow-hidden`}>
+        <div className="absolute -top-8 -right-8 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+        <div className="relative inline-flex items-center gap-2 rounded-full bg-white/15 backdrop-blur border border-white/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest">
+          <Icon className="h-3.5 w-3.5" /> {tag}
+        </div>
+        <h3 className="relative mt-4 text-2xl md:text-3xl font-black leading-tight">{title}</h3>
+      </div>
+
+      {/* Body */}
+      <div className="p-7 md:p-8">
+        <ul className="space-y-4">
+          {items.map(({ icon: LineIcon, title: lineTitle, body }) => (
+            <li key={lineTitle} className="flex gap-3">
+              <div className="shrink-0 h-9 w-9 rounded-lg bg-slate-100 grid place-items-center">
+                <LineIcon className="h-4.5 w-4.5 text-slate-700" />
+              </div>
+              <div>
+                <div className="font-bold text-slate-900">{lineTitle}</div>
+                <p className="mt-0.5 text-sm text-slate-600 leading-relaxed">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <Link
+          href={ctaHref}
+          className="mt-8 inline-flex items-center gap-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white h-11 px-6 text-sm font-bold transition-all group-hover:-translate-y-0.5"
+        >
+          {ctaLabel} <ArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
+    </motion.article>
+  )
+}
+
+/* -------------------- Values -------------------- */
+
+function Values() {
+  return (
+    <section className="relative bg-slate-950 text-white py-20 md:py-32 overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 opacity-30"
+        style={{ backgroundImage: 'radial-gradient(circle at 50% 0%, rgba(37,99,235,.45), transparent 55%)' }} />
+
+      <div className="container relative">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="max-w-3xl">
+          <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-slate-300">
+            Our values
+          </motion.div>
+          <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black tracking-tight">
+            Principles we won&rsquo;t compromise on.
+          </motion.h2>
+          <motion.p variants={fadeUp} className="mt-4 text-slate-400 max-w-2xl">
+            These four values decide every feature we ship and every partnership we accept. When there&rsquo;s a conflict, they win.
+          </motion.p>
+        </motion.div>
+
+        <ul className="mt-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {VALUES.map(({ icon: Icon, title, body }, i) => (
+            <motion.li
+              key={title}
+              initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
+              transition={{ duration: 0.45, delay: i * 0.08 }}
+              className="group relative rounded-2xl border border-slate-800 bg-slate-900/60 backdrop-blur p-6 hover:border-blue-400/50 hover:bg-slate-900 transition-colors overflow-hidden"
+            >
+              {/* Sheen */}
+              <div className="absolute -top-16 -right-16 h-32 w-32 rounded-full bg-blue-500/10 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div className="relative h-11 w-11 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 text-white grid place-items-center shadow-lg">
+                <Icon className="h-5 w-5" />
+              </div>
+              <h3 className="relative mt-5 text-lg font-bold">{title}</h3>
+              <p className="relative mt-1.5 text-sm text-slate-400 leading-relaxed">{body}</p>
+            </motion.li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
+/* -------------------- Impact numbers -------------------- */
+
+function Impact() {
+  return (
+    <section className="relative bg-white py-20 md:py-32">
+      <div className="container">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="text-center max-w-2xl mx-auto mb-14">
+          <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-widest text-emerald-700">
+            The Procur impact
+          </motion.div>
+          <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
+            Numbers that matter.
+          </motion.h2>
+        </motion.div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {IMPACT.map((s, i) => {
+            const Icon = s.icon
+            return (
+              <motion.div
+                key={s.key}
+                initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 0.5, delay: i * 0.08 }}
+                className="relative rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-6 hover:shadow-xl transition-all"
+              >
+                <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 text-white grid place-items-center shadow-lg">
+                  <Icon className="h-5 w-5" />
+                </div>
+                <div className="mt-5 text-4xl md:text-5xl font-black text-slate-900 tracking-tight">{s.value}</div>
+                <div className="mt-2 text-sm text-slate-600 leading-relaxed">{s.label}</div>
+              </motion.div>
+            )
+          })}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* -------------------- Presence / Cities -------------------- */
+
+function PresenceMap() {
+  return (
+    <section className="relative bg-slate-50 py-20 md:py-32 overflow-hidden">
+      <div className="container grid lg:grid-cols-12 gap-12 items-center">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="lg:col-span-6">
+          <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-bold uppercase tracking-widest text-slate-600">
+            <MapPin className="h-3.5 w-3.5 text-blue-600" /> Where we operate
+          </motion.div>
+          <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
+            A pan-India network,<br /> powered from Bengaluru.
+          </motion.h2>
+          <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-lg leading-relaxed">
+            Our fulfilment partners cover 12+ cities, from manufacturing hubs like Agra, Kanpur, and Ambur to consumption metros like Delhi NCR, Mumbai, and Bengaluru.
+          </motion.p>
+        </motion.div>
+
+        <motion.div initial={{ opacity: 0, scale: 0.96 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true, margin: '-80px' }} transition={{ duration: 0.7 }} className="lg:col-span-6">
+          <div className="rounded-3xl bg-gradient-to-br from-blue-50 via-white to-purple-50 border border-slate-200 p-6 md:p-8 shadow-sm">
+            <div className="grid grid-cols-2 gap-3">
+              {CITIES.map((c, i) => (
+                <motion.div
+                  key={c}
+                  initial={{ opacity: 0, x: -12 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}
+                  transition={{ delay: i * 0.03, duration: 0.35 }}
+                  className="flex items-center gap-2 rounded-xl bg-white/80 backdrop-blur border border-slate-200 px-3 py-2.5 hover:border-blue-300 hover:bg-white transition-all group"
+                >
+                  <div className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)] group-hover:scale-125 transition-transform" />
+                  <span className="text-sm font-semibold text-slate-800">{c}</span>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* -------------------- Final CTA -------------------- */
+
+function FinalCTA() {
+  return (
+    <section className="relative py-20 md:py-32 overflow-hidden">
+      <div className="container">
+        <motion.div
+          initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-100px' }} transition={{ duration: 0.65 }}
+          className="relative rounded-3xl md:rounded-[2.5rem] bg-slate-950 text-white p-10 md:p-16 lg:p-20 overflow-hidden"
+        >
+          {/* Animated background */}
+          <motion.div
+            className="pointer-events-none absolute -top-20 -left-20 h-80 w-80 rounded-full bg-blue-600 opacity-30 blur-3xl"
+            animate={{ scale: [1, 1.3, 1], x: [0, 30, 0] }}
+            transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
+          />
+          <motion.div
+            className="pointer-events-none absolute -bottom-20 -right-20 h-80 w-80 rounded-full bg-purple-600 opacity-30 blur-3xl"
+            animate={{ scale: [1, 1.2, 1], x: [0, -20, 0] }}
+            transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
+          />
+
+          <div className="relative max-w-3xl">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-slate-300">
+              <Sparkles className="h-3 w-3 text-amber-300" /> Join us
+            </div>
+            <h2 className="mt-5 text-3xl md:text-5xl lg:text-6xl font-black tracking-tight leading-[1.05]">
+              Ready to build a{' '}
+              <span className="bg-gradient-to-r from-blue-300 to-purple-300 bg-clip-text text-transparent">fairer footwear supply chain</span>
+              {' '}with us?
+            </h2>
+            <p className="mt-5 text-lg text-slate-300 leading-relaxed">
+              Whether you&rsquo;re a retailer sourcing your next season or a manufacturer scaling nationwide,
+              Procur is the platform built for you.
+            </p>
+            <div className="mt-9 flex flex-wrap gap-3">
+              <Link
+                href="/get-started"
+                className="group inline-flex items-center gap-2 h-12 px-7 rounded-full bg-white text-slate-900 text-sm font-bold shadow-2xl shadow-blue-600/40 hover:-translate-y-0.5 transition-all"
+              >
+                Get Started <ArrowRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+              <Link
+                href="/warehouse"
+                className="inline-flex items-center gap-2 h-12 px-6 rounded-full border border-white/20 bg-white/5 backdrop-blur text-sm font-semibold hover:bg-white/10 transition-all"
+              >
+                Warehouse with us <ChevronRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
