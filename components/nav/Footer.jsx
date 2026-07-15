@@ -17,7 +17,7 @@ import Link from 'next/link'
 import {
   Mail, PhoneCall, MapPin, Linkedin, Facebook, Instagram, Youtube,
   ShieldCheck, Globe, ArrowRight, Sparkles, Warehouse, Rocket,
-  Users, Award, Lock, Zap, Send,
+  Users, Award, Lock, Zap, Send, Receipt, Building2, Briefcase,
 } from 'lucide-react'
 
 /* ---------- Config ---------- */
@@ -104,10 +104,33 @@ const SERVICES = [
 ]
 
 const TRUST_BADGES = [
-  { Icon: ShieldCheck, label: 'ISO 27001 Certified',  color: 'text-emerald-400' },
-  { Icon: Lock,        label: 'PCI-DSS Compliant',    color: 'text-blue-400'    },
-  { Icon: Award,       label: 'MSME Registered',      color: 'text-amber-400'   },
-  { Icon: Users,       label: '500+ Verified brands', color: 'text-purple-400'  },
+  {
+    Icon: Receipt,
+    label: 'GSTIN',
+    value: '29FRZPS87383ZP',
+    color: 'text-emerald-400',
+    mono: true,
+  },
+  {
+    Icon: Building2,
+    label: 'Registered as',
+    value: 'OneOto India',
+    color: 'text-blue-400',
+  },
+  {
+    Icon: Sparkles,
+    label: 'Creators',
+    value: 'creator@procur.in',
+    href: 'mailto:creator@procur.in',
+    color: 'text-amber-400',
+  },
+  {
+    Icon: Briefcase,
+    label: 'Business',
+    value: 'business@procur.in',
+    href: 'mailto:business@procur.in',
+    color: 'text-purple-400',
+  },
 ]
 
 /* ---------- Component ---------- */
@@ -271,15 +294,23 @@ export default function Footer() {
 
         {/* ---------- Trust badges strip ---------- */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pb-8">
-          {TRUST_BADGES.map(({ Icon, label, color }) => (
-            <div
-              key={label}
-              className="flex items-center gap-2.5 rounded-xl bg-white/[.03] border border-white/10 px-4 py-3 hover:bg-white/[.06] transition-colors"
-            >
-              <Icon className={`h-4 w-4 shrink-0 ${color}`} />
-              <span className="text-xs font-semibold text-slate-300">{label}</span>
-            </div>
-          ))}
+          {TRUST_BADGES.map(({ Icon, label, value, href, color, mono }) => {
+            const inner = (
+              <>
+                <Icon className={`h-4 w-4 shrink-0 ${color}`} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{label}</div>
+                  <div className={`mt-0.5 text-xs font-semibold text-slate-200 truncate ${mono ? 'font-mono tracking-wide' : ''}`}>{value}</div>
+                </div>
+              </>
+            )
+            const cls = 'flex items-center gap-2.5 rounded-xl bg-white/[.03] border border-white/10 px-4 py-3 hover:bg-white/[.06] hover:border-white/20 transition-colors'
+            return href ? (
+              <a key={label} href={href} className={cls}>{inner}</a>
+            ) : (
+              <div key={label} className={cls}>{inner}</div>
+            )
+          })}
         </div>
 
         {/* ---------- Sub-footer ---------- */}
