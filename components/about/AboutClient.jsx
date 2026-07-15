@@ -277,7 +277,7 @@ function Pillars() {
 
         <div className="mt-14 grid md:grid-cols-3 gap-6">
           {PILLARS.map((p, i) => (
-            <PillarCard key={p.key} {...p} delay={i * 0.1} />
+            <PillarCard key={p.key} icon={p.icon} accent={p.accent} glow={p.glow} tone={p.tone} label={p.label} tagline={p.tagline} body={p.body} delay={i * 0.1} />
           ))}
         </div>
       </div>
