@@ -38,7 +38,7 @@ export const MARKETPLACE_GROUPS = [
     key: 'services',
     label: 'Services',
     items: [
-      { key: 'warehouse', label: 'Warehouse', href: '#services-warehouse', icon: Warehouse,
+      { key: 'warehouse', label: 'Warehouse', href: '/warehouse', icon: Warehouse,
         description: 'Store inventory in our fulfilment centres.' },
       { key: 'quick-delivery', label: 'Quick Delivery', href: '/procur-express', icon: Rocket,
         description: '30-minute EV-powered B2B delivery.' },
@@ -83,7 +83,7 @@ export const PRIMARY_NAV = [
 /**
  * Given the current in-page anchor / route, walk the nav config and
  * return a crumb list like:
- *   [{ label: 'Marketplace', href: '#marketplace' }, { label: 'Warehouse', href: '#services-warehouse' }]
+ *   [{ label: 'Marketplace', href: '#marketplace' }, { label: 'Warehouse', href: '/warehouse' }]
  */
 export function resolveBreadcrumbs(active) {
   const clean = String(active || '').replace(/^\/#/, '#')
