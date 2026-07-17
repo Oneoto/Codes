@@ -86,3 +86,15 @@
 }
 .animate-float { animation: float 6s ease-in-out infinite; }
 .animate-float-slow { animation: float 9s ease-in-out infinite; }
+
+/* Procur Express — route-dot animation along motion path (SVG offset-distance) */
+@keyframes pe-offset-move {
+  from { offset-distance: 0%; }
+  to   { offset-distance: 100%; }
+}
+.pe-hero-route-dot { animation: pe-offset-move 6s linear infinite; }
+.pe-map-route-dot  { animation: pe-offset-move 5s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pe-hero-route-dot, .pe-map-route-dot { animation: none; }
+}
+

@@ -170,10 +170,7 @@ function HeroIllustration() {
             <path d="M60 420 C 90 320, 150 380, 200 260 S 320 200, 340 80"
               fill="none" stroke="url(#routeGrad)" strokeWidth="3" strokeDasharray="6 6"
               strokeLinecap="round" />
-            <motion.circle r="5" fill="#a7f3d0"
-              initial={{ offsetDistance: '0%' }}
-              animate={{ offsetDistance: '100%' }}
-              transition={{ duration: 6, repeat: Infinity, ease: 'linear' }}
+            <circle r="5" fill="#a7f3d0" className="pe-hero-route-dot"
               style={{ offsetPath: "path('M60 420 C 90 320, 150 380, 200 260 S 320 200, 340 80')" }}
             />
           </svg>
@@ -389,10 +386,7 @@ function LiveTracking() {
                 </linearGradient>
               </defs>
               <path d="M40 170 C 150 120, 250 200, 340 100 S 500 60, 560 40" stroke="url(#routeMap)" strokeWidth="3" fill="none" strokeDasharray="6 6" strokeLinecap="round" />
-              <motion.circle r="6" fill="#10b981"
-                animate={{ offsetDistance: '100%' }}
-                initial={{ offsetDistance: '0%' }}
-                transition={{ duration: 5, repeat: Infinity, ease: 'linear' }}
+              <circle r="6" fill="#10b981" className="pe-map-route-dot"
                 style={{ offsetPath: "path('M40 170 C 150 120, 250 200, 340 100 S 500 60, 560 40')" }} />
             </svg>
             <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-700">
