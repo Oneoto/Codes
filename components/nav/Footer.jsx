@@ -29,8 +29,6 @@ const COLUMNS = [
       { label: 'About',    href: '/about' },
       { label: 'Careers',  href: '/careers' },
       { label: 'Blog',     href: '/blog' },
-      { label: 'Press',    href: '/press' },
-      { label: 'Partners', href: '/partners' },
     ],
   },
   {
@@ -40,7 +38,6 @@ const COLUMNS = [
       { label: 'For Retailers',      href: '/#retailers' },
       { label: 'Categories',         href: '/#categories' },
       { label: 'How it works',       href: '/#workflow' },
-      { label: 'Pricing',            href: '/#pricing' },
     ],
   },
   {
@@ -49,7 +46,6 @@ const COLUMNS = [
       { label: 'Procur Warehouse', href: '/warehouse', highlight: true },
       { label: 'Procur Express',    href: '/procur-express' },
       { label: 'Creator Connect',   href: '/creator-connect' },
-      { label: 'API access',        href: '/#api' },
     ],
   },
   {
@@ -68,9 +64,6 @@ const LEGAL = [
   { label: 'Privacy Policy',       href: '/privacy-policy' },
   { label: 'Refund Policy',        href: '/refund-policy'  },
   { label: 'Terms and Conditions', href: '/terms-and-conditions' },
-  { label: 'GDPR',                 href: '/legal/gdpr'     },
-  { label: 'Security',             href: '/legal/security' },
-  { label: 'Cookies',              href: '/legal/cookies'  },
 ]
 
 const SOCIALS = [
