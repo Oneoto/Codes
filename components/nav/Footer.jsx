@@ -101,7 +101,7 @@ const TRUST_BADGES = [
   {
     Icon: Receipt,
     label: 'GSTIN',
-    value: '29FRZPS87383ZP',
+    value: '29FRZPS87383ZL',
     color: 'text-emerald-400',
     mono: true,
   },
