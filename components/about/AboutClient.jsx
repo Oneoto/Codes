@@ -6,10 +6,11 @@ import { motion, useScroll, useTransform, useInView, useReducedMotion } from 'fr
 import {
   Compass, Target, HeartHandshake, ArrowRight, Store, Factory,
   MapPin, ShieldCheck, Sparkles, ChevronRight, Play, Quote,
+  Linkedin, Building2, User,
 } from 'lucide-react'
 import {
   PILLARS, STATS, RETAILER_BENEFITS, MANUFACTURER_BENEFITS, VALUES,
-  TIMELINE, CITIES, IMPACT,
+  TEAM, BACKERS, CITIES, IMPACT,
 } from './content'
 
 /* -------------------- Reveal helper -------------------- */
@@ -56,7 +57,8 @@ export default function AboutClient() {
       <Hero />
       <Manifesto />
       <Pillars />
-      <StoryTimeline />
+      <LeadershipTeam />
+      <FundedBy />
       <SplitAudience />
       <Values />
       <Impact />
@@ -323,65 +325,134 @@ function PillarCard({ icon: Icon, accent, glow, tone, label, tagline, body, dela
 
 /* -------------------- Story timeline -------------------- */
 
-function StoryTimeline() {
+/* -------------------- Leadership Team + Funded By -------------------- */
+
+function LeadershipTeam() {
   return (
-    <section id="story" className="relative bg-white py-20 md:py-32 overflow-hidden">
+    <section id="team" className="relative bg-white py-20 md:py-32 overflow-hidden">
       <div className="container">
         <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="max-w-3xl">
           <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 text-xs font-bold uppercase tracking-widest text-slate-600">
-            The journey
+            Our Team
           </motion.div>
           <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
-            From an idea in a Bengaluru room<br /> to shoes on shelves across India.
+            Meet the Team Building Procur
           </motion.h2>
+          <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed">
+            A multidisciplinary team bringing experience across commerce, strategy, technology, product, data, marketing, revenue and supply-chain operations.
+          </motion.p>
         </motion.div>
 
-        <div className="mt-14 relative">
-          {/* Center rail */}
-          <div className="absolute left-4 md:left-1/2 md:-translate-x-1/2 top-0 bottom-0 w-0.5 bg-gradient-to-b from-blue-200 via-purple-200 to-emerald-200" />
-          <ol className="space-y-10 md:space-y-16">
-            {TIMELINE.map((m, i) => (
-              <TimelineItem key={m.date} milestone={m} idx={i} />
-            ))}
-          </ol>
-        </div>
+        <motion.ul
+          initial="hidden" whileInView="show" viewport={{ once: true, margin: '-60px' }} variants={stagger}
+          className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {TEAM.map((m) => (
+            <motion.li key={m.key} variants={fadeUp}>
+              <TeamCard member={m} />
+            </motion.li>
+          ))}
+        </motion.ul>
       </div>
     </section>
   )
 }
 
-const COLOR_MAP = {
-  blue:    { ring: 'ring-blue-100',    bg: 'bg-blue-500',    text: 'text-blue-600',    pill: 'bg-blue-50 text-blue-700 border-blue-100' },
-  purple:  { ring: 'ring-purple-100',  bg: 'bg-purple-500',  text: 'text-purple-600',  pill: 'bg-purple-50 text-purple-700 border-purple-100' },
-  emerald: { ring: 'ring-emerald-100', bg: 'bg-emerald-500', text: 'text-emerald-600', pill: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
-  amber:   { ring: 'ring-amber-100',   bg: 'bg-amber-500',   text: 'text-amber-600',   pill: 'bg-amber-50 text-amber-700 border-amber-100' },
-  rose:    { ring: 'ring-rose-100',    bg: 'bg-rose-500',    text: 'text-rose-600',    pill: 'bg-rose-50 text-rose-700 border-rose-100' },
+function TeamCard({ member }) {
+  const { name, role, prev, initials, tone, photo, linkedin } = member
+  return (
+    <article className="group relative rounded-2xl border border-slate-200 bg-white p-5 md:p-6 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:border-blue-200 motion-reduce:transform-none motion-reduce:transition-none">
+      <div className="flex items-start gap-4">
+        {/* Avatar */}
+        {photo ? (
+          <img
+            src={photo}
+            alt={`${name}, ${role} at Procur`}
+            className="h-16 w-16 rounded-2xl object-cover ring-4 ring-white shadow-md shrink-0"
+            loading="lazy"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className={`h-16 w-16 rounded-2xl bg-gradient-to-br ${tone} text-white grid place-items-center font-black text-xl tracking-tight ring-4 ring-white shadow-md shrink-0`}
+          >
+            {initials}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-bold text-slate-900 leading-tight truncate">{name}</h3>
+          <p className="mt-0.5 text-sm text-slate-600 leading-snug">{role}</p>
+          <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-slate-700">
+            {prev}
+          </div>
+        </div>
+      </div>
+
+      {linkedin && (
+        <div className="mt-4 pt-4 border-t border-slate-100">
+          <a
+            href={linkedin}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`${name} on LinkedIn`}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 rounded"
+          >
+            <Linkedin className="h-3.5 w-3.5" /> LinkedIn
+          </a>
+        </div>
+      )}
+    </article>
+  )
 }
 
-function TimelineItem({ milestone, idx }) {
-  const c = COLOR_MAP[milestone.color] || COLOR_MAP.blue
-  const isLeft = idx % 2 === 0
-  const Icon = milestone.icon
+function FundedBy() {
   return (
-    <motion.li
-      initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-80px' }}
-      transition={{ duration: 0.5 }}
-      className="relative pl-14 md:pl-0 md:grid md:grid-cols-2 md:gap-8"
-    >
-      {/* Node */}
-      <div className={`absolute left-0 md:left-1/2 md:-translate-x-1/2 top-1 h-8 w-8 rounded-full ${c.bg} ring-8 ${c.ring} grid place-items-center shadow-lg`}>
-        <Icon className="h-4 w-4 text-white" />
-      </div>
+    <section id="backers" className="relative bg-slate-50 py-20 md:py-28 overflow-hidden">
+      <div className="container">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="max-w-3xl">
+          <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold uppercase tracking-widest text-emerald-700">
+            Our Backers
+          </motion.div>
+          <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
+            Funded By
+          </motion.h2>
+          <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed">
+            Supported by partners who share our vision for building a connected and technology-enabled commerce ecosystem.
+          </motion.p>
+        </motion.div>
 
-      {/* Content — alternating sides on desktop */}
-      <div className={`${isLeft ? 'md:pr-12 md:text-right' : 'md:col-start-2 md:pl-12'}`}>
-        <div className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${c.pill}`}>
-          {milestone.date}
-        </div>
-        <h3 className="mt-3 text-xl md:text-2xl font-bold text-slate-900">{milestone.title}</h3>
-        <p className="mt-2 text-slate-600 leading-relaxed">{milestone.body}</p>
+        <motion.ul
+          initial="hidden" whileInView="show" viewport={{ once: true, margin: '-60px' }} variants={stagger}
+          className="mt-12 grid gap-5 md:grid-cols-2 max-w-4xl"
+        >
+          {BACKERS.map((b) => (
+            <motion.li key={b.key} variants={fadeUp}>
+              <BackerCard backer={b} />
+            </motion.li>
+          ))}
+        </motion.ul>
       </div>
-    </motion.li>
+    </section>
+  )
+}
+
+function BackerCard({ backer }) {
+  const { name, type, kind, initials, tone } = backer
+  const Icon = kind === 'company' ? Building2 : User
+  return (
+    <article className="rounded-2xl border border-slate-200 bg-white p-6 md:p-7 flex items-center gap-5 transition-shadow hover:shadow-md">
+      <div
+        aria-hidden="true"
+        className={`h-16 w-16 md:h-20 md:w-20 rounded-2xl bg-gradient-to-br ${tone} text-white grid place-items-center shrink-0 shadow-md relative`}
+      >
+        <Icon className="h-7 w-7 md:h-8 md:w-8 opacity-80 absolute" />
+        <span className="relative font-black text-lg md:text-xl tracking-tight drop-shadow">{initials}</span>
+      </div>
+      <div className="min-w-0">
+        <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{type}</div>
+        <h3 className="mt-1 text-lg md:text-xl font-bold text-slate-900 leading-tight">{name}</h3>
+      </div>
+    </article>
   )
 }
 

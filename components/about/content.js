@@ -6,7 +6,7 @@
 import {
   Compass, Target, HeartHandshake, ShieldCheck, Sparkles, TrendingUp,
   Users, Factory, Store, Truck, Wallet, PackageCheck, BarChart3, Globe,
-  Award, MapPin, Zap, Lightbulb, Rocket, Heart,
+  Award, MapPin, Zap, Heart,
 } from 'lucide-react'
 
 export const PILLARS = [
@@ -72,22 +72,19 @@ export const VALUES = [
   { icon: Award,       title: 'Excellence',   body: 'India-quality, world-standard. From leather to logistics, no shortcuts.' },
 ]
 
-export const TIMELINE = [
-  { date: 'Jan 2025', title: 'Procur founded',
-    body: 'A small team of engineers, footwear industry veterans, and supply-chain leaders comes together in Bengaluru.',
-    icon: Lightbulb, color: 'blue' },
-  { date: 'Apr 2025', title: 'First 100 verified manufacturers',
-    body: 'KYC + GST-verified factories from Agra, Kanpur, Bahadurgarh, and Ambur go live on the platform.',
-    icon: Factory,   color: 'purple' },
-  { date: 'Jul 2025', title: '10,000+ orders delivered',
-    body: 'End-to-end fulfilment kicks in. 48-hour dispatch SLA, escrow payments, weekly manufacturer payouts.',
-    icon: PackageCheck, color: 'emerald' },
-  { date: 'Oct 2025', title: 'Procur Express launches',
-    body: '30-minute B2B hyperlocal delivery goes live in Delhi NCR. Powered by our own EV fleet.',
-    icon: Zap,       color: 'amber' },
-  { date: '2026', title: 'Warehouse network expands',
-    body: '12+ cities. Ship-from-Procur unlocks Express delivery for every brand we warehouse.',
-    icon: Rocket,    color: 'rose' },
+export const TEAM = [
+  { key: 'siddharth', initials: 'SD', name: 'Siddharth D', role: 'Chief Executive Officer', prev: 'Ex-Meesho',    tone: 'from-blue-500 to-indigo-500',  photo: null, linkedin: null },
+  { key: 'manas',     initials: 'JM', name: 'J Manas',     role: 'Head of Business',        prev: 'Ex-BCG',       tone: 'from-emerald-500 to-teal-500', photo: null, linkedin: null },
+  { key: 'thavshi',   initials: 'T',  name: 'Thavshi',     role: 'Product Manager',         prev: 'Ex-Nokia',     tone: 'from-purple-500 to-fuchsia-500', photo: null, linkedin: null },
+  { key: 'jhanvi',    initials: 'J',  name: 'Jhanvi',      role: 'Data Scientist',          prev: 'Ex-Qyuki',     tone: 'from-cyan-500 to-sky-500',     photo: null, linkedin: null },
+  { key: 'piyush',    initials: 'P',  name: 'Piyush',      role: 'Marketing Manager',       prev: 'Ex-Indiabulls',tone: 'from-amber-500 to-orange-500', photo: null, linkedin: null },
+  { key: 'sheryas',   initials: 'S',  name: 'Sheryas',     role: 'Head of Revenue',         prev: 'Ex-Chota CFO', tone: 'from-rose-500 to-pink-500',    photo: null, linkedin: null },
+  { key: 'pratyush',  initials: 'P',  name: 'Pratyush',    role: 'Head of Supply',          prev: 'Ex-Noon',      tone: 'from-slate-700 to-slate-900',  photo: null, linkedin: null },
+]
+
+export const BACKERS = [
+  { key: 'aniket',   name: 'Aniket Bag',                       type: 'Individual Backer',    kind: 'person',  initials: 'AB', tone: 'from-blue-500 to-indigo-600' },
+  { key: 'scrapoto', name: 'Scrapoto India Private Limited',   type: 'Institutional Backer', kind: 'company', initials: 'SI', tone: 'from-emerald-500 to-teal-600' },
 ]
 
 export const CITIES = [
