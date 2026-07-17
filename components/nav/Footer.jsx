@@ -310,8 +310,8 @@ export default function Footer() {
         {/* ---------- Sub-footer ---------- */}
         <div className="border-t border-white/10 pt-6 pb-8 flex flex-col md:flex-row items-center md:items-start justify-between gap-4">
           <div className="text-center md:text-left">
-            <div className="text-xs text-slate-500">
-              &copy; {new Date().getFullYear()} Procur &middot; A Devottam Siddharth Product &middot; All rights reserved.
+            <div className="text-xs text-white">
+              &copy; {new Date().getFullYear()} Procur &middot; Proudly Developed In Bengaluru With <span aria-label="love" role="img" className="text-red-500">&hearts;</span> &middot; All rights reserved.
             </div>
             <ul className="mt-2 flex flex-wrap items-center justify-center md:justify-start gap-x-4 gap-y-1">
               {LEGAL.map((l) => (
