@@ -65,11 +65,11 @@ const COLUMNS = [
 ]
 
 const LEGAL = [
-  { label: 'Privacy',  href: '/legal/privacy'  },
-  { label: 'Terms',    href: '/legal/terms'    },
-  { label: 'GDPR',     href: '/legal/gdpr'     },
-  { label: 'Security', href: '/legal/security' },
-  { label: 'Cookies',  href: '/legal/cookies'  },
+  { label: 'Privacy Policy', href: '/privacy-policy' },
+  { label: 'Terms',          href: '/legal/terms'    },
+  { label: 'GDPR',           href: '/legal/gdpr'     },
+  { label: 'Security',       href: '/legal/security' },
+  { label: 'Cookies',        href: '/legal/cookies'  },
 ]
 
 const SOCIALS = [
