@@ -15,6 +15,7 @@ export default function sitemap() {
     { url: '/login',            priority: 0.60, changeFrequency: 'yearly'  },
     { url: '/get-started',      priority: 0.70, changeFrequency: 'yearly'  },
     { url: '/careers',          priority: 0.70, changeFrequency: 'weekly'  },
+    { url: '/community',        priority: 0.70, changeFrequency: 'weekly'  },
     { url: '/forgot-password',  priority: 0.30, changeFrequency: 'yearly'  },
     { url: '/privacy-policy',   priority: 0.40, changeFrequency: 'yearly', lastModified: '2026-07-18T00:00:00.000Z' },
     { url: '/refund-policy',    priority: 0.40, changeFrequency: 'yearly', lastModified: '2026-07-18T00:00:00.000Z' },

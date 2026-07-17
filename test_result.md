@@ -4702,3 +4702,184 @@ agent_communication:
         - Home page has a discoverable Services section with anchor links to both /warehouse and /procur-express
       No new backend testing requested at this time — all endpoints follow the exact same auth + validation + admin-guard pattern that has already been thoroughly tested for /admin/creators.
 
+
+
+backend:
+  - task: "POST /api/community/register — public Community registration form"
+    implemented: true
+    working: true
+    file: "app/api/community/register/route.js, lib/community/community-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          New endpoint that accepts the /community landing form. Uses the same pattern as the
+          warehouse registration endpoint (createRateLimiter + json/readJson/clientIp helpers,
+          Mongo insert into `community_members`, Resend email to D@procur.in + applicant).
+        -working: true
+        -agent: "testing"
+        -comment: |
+          ✅ ALL BACKEND TESTS PASSED (7/7, 100%)
+          
+          Comprehensive end-to-end testing completed for POST /api/community/register endpoint.
+          
+          **Test Results:**
+          
+          1. ✅ Happy path - valid payload
+             - POST /api/community/register with all valid fields → 200 with ok:true
+             - Response includes member.id as UUID (36 chars)
+             - member.status === 'new', member.source === 'community_form'
+             - member.consent === true, consentAt timestamp present
+             - PII fields (_id, ip, userAgent) NOT in response ✅
+             - MongoDB persistence verified with all required fields ✅
+             - Emails sent: 2 (internal notification + applicant confirmation) ✅
+          
+          2. ✅ Duplicate email within 24h
+             - Resubmit same email with different phone → 409 DUPLICATE
+             - Error message: "A submission with this email or phone was received recently..."
+          
+          3. ✅ Duplicate phone within 24h
+             - Resubmit different email with same phone → 409 DUPLICATE
+             - Same error message as duplicate email ✅
+          
+          4. ✅ Multiple validation errors
+             - Missing required fields (fullName, email, city, state) → 400 VALIDATION
+             - Invalid phone format (letters, too short) → errors.phone set
+             - Invalid enum values:
+               • memberType: 'CEO' → errors.memberType: "Please select who you are."
+               • primaryInterest: 'Anything' → errors.primaryInterest: "Please select a primary interest."
+               • experienceStage: 'Guru' → errors.experienceStage: "Invalid stage."
+             - consent: false → errors.consent: "Consent is required to join the community."
+             - All 8 validation errors correctly detected in single request ✅
+          
+          5. ✅ Phone prefix handling (+91)
+             - Submitted phone: "+919876543214" (13 chars with +91 prefix)
+             - Server correctly stripped prefix → stored as "9876543214" (10 digits)
+             - Response member.phone === "9876543214" ✅
+          
+          6. ✅ MongoDB persistence verification
+             - All required fields present in community_members collection:
+               id, fullName, email, phone, city, state, memberType, primaryInterest,
+               experienceStage, organisation, website, message, consent, consentAt,
+               status, source, createdAt, updatedAt
+             - status: 'new', source: 'community_form' ✅
+             - consent: true, consentAt: ISO timestamp ✅
+          
+          7. ✅ Rate limit enforcement
+             - 7th request from same IP within hour → 429 RATE_LIMITED
+             - Error: "Too many requests. Please try again in 3590s."
+             - Rate limit: 6 submissions per hour per IP ✅
+          
+          **Key Features Verified:**
+          - Server-side validation for all required fields (fullName, email, phone, city, state, memberType, primaryInterest, consent)
+          - Enum validation for memberType, primaryInterest, experienceStage
+          - Phone number validation (10-digit Indian mobile, ^[6-9]\d{9}$)
+          - Phone prefix stripping (+91 / 91 prefix removed before validation)
+          - Email normalization (lowercased before storage)
+          - Duplicate detection within 24h window (email OR phone)
+          - Rate limiting (6 per hour per IP)
+          - PII protection (_id, ip, userAgent not in API response)
+          - MongoDB persistence with all fields
+          - Best-effort email notifications (2 emails sent: internal + applicant)
+          - Consent timestamp (consentAt) recorded
+          - Status and source tracking (status:'new', source:'community_form')
+          
+          **Response Contract Verified:**
+          - 200 → { ok: true, member: {...}, emailsSent: 2 }
+          - 400 → { ok: false, code: 'VALIDATION', errors: { field: 'msg', ... } }
+          - 409 → { ok: false, code: 'DUPLICATE', error: '...' }
+          - 429 → { ok: false, code: 'RATE_LIMITED', error: '...' }
+          
+          **No bugs found.** All POST /api/community/register functionality is working correctly and ready for production.
+
+          Validation contract:
+            - fullName (required, min 2)
+            - email    (required, RFC-lite regex, lowercased)
+            - phone    (required, 10-digit Indian mobile; strips '+91' prefix; regex ^[6-9]\d{9}$)
+            - city, state (required, min 2 each)
+            - memberType     (must be in ['Manufacturer','Retailer','D2C Brand','Creator','Warehouse Partner','Logistics Partner','Industry Professional','Student','Other'])
+            - primaryInterest (must be in ['Business Connections','Manufacturer Connect','Retail Growth','Creator and Brand Connect','Warehousing and Fulfilment','Marketing','Technology and Data','Events and Workshops','General Community Updates'])
+            - experienceStage (optional but if present must be in ['Exploring an Idea','Early Stage','Growing','Established','Industry Professional','Student or Learner'])
+            - organisation, website, message (optional, trimmed + length-capped)
+            - consent  (required boolean = true)
+
+          Response codes:
+            - 200  { ok: true, member, emailsSent }
+            - 400  { ok: false, code: 'VALIDATION', errors: { field: 'msg', ... } }  (any field-level validation failure)
+            - 409  { ok: false, code: 'DUPLICATE', error }  (same email OR same phone submitted in last 24h)
+            - 429  { ok: false, code: 'RATE_LIMITED', error }  (>6 submissions/hour per IP)
+
+          Duplicate detection: `community_members` is queried for {$or:[{email},{phone}], createdAt:{$gte: now-24h}}.
+          Emails: Best-effort Resend send to D@procur.in (internal notification with all fields including consent timestamp)
+          AND courtesy welcome email to the applicant. Failures are swallowed so a Resend outage cannot fail the request.
+
+          Please verify:
+            1) VALID payload succeeds and stores a document (200 + ok:true + member.id UUID).
+            2) Duplicate detection returns 409 with code=DUPLICATE when the same email or phone is retried within 24h.
+            3) Missing required fields returns 400 with code=VALIDATION and per-field error map.
+            4) Invalid enum values (memberType / primaryInterest / experienceStage) return 400 VALIDATION.
+            5) Invalid phone formats (letters, <10 digits, leading 0/1-5) return 400 with errors.phone set.
+            6) Rate limit kicks in at the 7th submission from the same IP within an hour (429).
+            7) Confirm insertion into MongoDB collection `community_members` and that `ip` / `userAgent` are stripped from the response payload.
+
+frontend:
+  - task: "Community landing page UI + registration form"
+    implemented: true
+    working: "NA"
+    file: "app/community/page.js, components/community/CommunityClient.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          Not requesting frontend automated testing for this iteration. Manual visual verification
+          via screenshot tool confirmed:
+            - H1 is unique ("Commerce Grows Stronger Together")
+            - "Explore Community Benefits" scrolls to #community-benefits
+            - Programme card "Express Interest" scrolls to #join-community and preselects the correct value in the Primary Interest dropdown (verified with "Business Connections")
+            - Zero console errors / warnings, zero pageerror events
+            - Footer already had a Community link → /community; nav-config Resources dropdown updated to include Community
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      New public endpoint POST /api/community/register is ready for testing.
+      Same architectural pattern as /api/warehouse/register (rate-limit -> validate -> Mongo insert -> best-effort emails).
+      Collection: community_members. Notification recipient: D@procur.in.
+      Please focus on the seven scenarios listed above. No admin/list endpoints exist yet for Community — that will be a follow-up (Community > Members admin dashboard).
+    -agent: "testing"
+    -message: |
+      ✅ POST /api/community/register BACKEND TESTING COMPLETE - ALL TESTS PASSED (7/7, 100%)
+      
+      Executed comprehensive test suite covering all validation scenarios, duplicate detection, rate limiting, and persistence.
+      
+      **Test Coverage:**
+      1. ✅ Happy path - valid payload (200 with UUID, status:'new', PII stripped from response)
+      2. ✅ Duplicate email within 24h (409 DUPLICATE)
+      3. ✅ Duplicate phone within 24h (409 DUPLICATE)
+      4. ✅ Multiple validation errors (8 errors detected: missing fields + invalid enums + invalid phone + consent false)
+      5. ✅ Phone prefix handling (+91 correctly stripped)
+      6. ✅ MongoDB persistence (all required fields present)
+      7. ✅ Rate limit enforcement (7th request → 429 RATE_LIMITED)
+      
+      **Key Findings:**
+      - All validation rules working correctly (required fields, enums, phone format, consent)
+      - Duplicate detection working for both email and phone within 24h window
+      - Phone prefix stripping working (+91XXXXXXXXXX → XXXXXXXXXX)
+      - Rate limiting enforced at 6 requests per hour per IP
+      - PII protection working (_id, ip, userAgent not in response)
+      - MongoDB persistence verified with all fields (status:'new', source:'community_form', consentAt timestamp)
+      - Best-effort emails sent (2 emails: internal notification + applicant confirmation)
+      
+      **Response Contract Verified:**
+      - 200 → { ok: true, member: {...}, emailsSent: 2 }
+      - 400 → { ok: false, code: 'VALIDATION', errors: {...} }
+      - 409 → { ok: false, code: 'DUPLICATE', error: '...' }
+      - 429 → { ok: false, code: 'RATE_LIMITED', error: '...' }
+      
+      **No bugs found.** All functionality working correctly and ready for production.
