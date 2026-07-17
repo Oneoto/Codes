@@ -16,7 +16,7 @@ export const SECTIONS = [
     { kind: 'ul', items: [
       'Legal Company Name: Oneoto India',
       'Operating Brand: Procur',
-      'GSTIN: 29FRZPS8738C3ZP',
+      'GSTIN: 29FRZPS87383ZL',
       'Registered Address: SY. No. 73, Opposite Madhava Motors, Virgonagar Post, Hirandahalli, Bengaluru, Karnataka – 560049, India',
       'Email: D@procur.in',
       'Phone / WhatsApp: +91 82170 66062',
@@ -623,7 +623,7 @@ export const CONTACT = {
   role:      'Grievance Officer & Legal Contact',
   legalName: 'Oneoto India',
   brand:     'Procur',
-  gstin:     '29FRZPS8738C3ZP',
+  gstin:     '29FRZPS87383ZL',
   email:     'D@procur.in',
   phone:     '+91 82170 66062',
   address:   'SY. No. 73, Opposite Madhava Motors, Virgonagar Post, Hirandahalli, Bengaluru, Karnataka – 560049, India',

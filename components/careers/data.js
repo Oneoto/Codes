@@ -6,7 +6,7 @@ export const HIRING_EMAIL = 'D@procur.in'
 export const COMPANY = {
   legalName: 'Oneoto India',
   brand:     'Procur',
-  gstin:     '29FRZPS8738C3ZP',
+  gstin:     '29FRZPS87383ZL',
   address:   'SY. No. 73, Opposite Madhava Motors, Virgonagar Post, Hirandahalli, Bengaluru, Karnataka – 560049, India',
   city:      'Bengaluru',
   region:    'Karnataka',

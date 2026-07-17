@@ -252,7 +252,7 @@ export const GRIEVANCE_OFFICER = {
   role: 'Grievance Officer',
   legalName: 'Oneoto India',
   brand: 'Procur',
-  gstin: '29FRZPS8738C3ZP',
+  gstin: '29FRZPS87383ZL',
   email: 'D@procur.in',
   phone: '+91 82170 66062',
   address: 'SY. No. 73, Opposite Madhava Motors, Virgonagar Post, Hirandahalli, Bengaluru, Karnataka – 560049, India',
@@ -261,7 +261,7 @@ export const GRIEVANCE_OFFICER = {
 
 export const FOOTER_LEGAL_NOTICE = [
   'Oneoto India, operating under the brand name Procur',
-  'GSTIN: 29FRZPS8738C3ZP',
+  'GSTIN: 29FRZPS87383ZL',
   'SY. No. 73, Opposite Madhava Motors, Virgonagar Post, Hirandahalli, Bengaluru, Karnataka – 560049, India',
   'Email: D@procur.in',
   'Phone/WhatsApp: +91 82170 66062',
