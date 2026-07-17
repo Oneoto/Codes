@@ -66,6 +66,7 @@ const COLUMNS = [
 
 const LEGAL = [
   { label: 'Privacy Policy', href: '/privacy-policy' },
+  { label: 'Refund Policy',  href: '/refund-policy'  },
   { label: 'Terms',          href: '/legal/terms'    },
   { label: 'GDPR',           href: '/legal/gdpr'     },
   { label: 'Security',       href: '/legal/security' },
