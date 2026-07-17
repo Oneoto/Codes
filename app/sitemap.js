@@ -17,6 +17,7 @@ export default function sitemap() {
     { url: '/forgot-password',  priority: 0.30, changeFrequency: 'yearly'  },
     { url: '/privacy-policy',   priority: 0.40, changeFrequency: 'yearly', lastModified: '2026-07-18T00:00:00.000Z' },
     { url: '/refund-policy',    priority: 0.40, changeFrequency: 'yearly', lastModified: '2026-07-18T00:00:00.000Z' },
+    { url: '/terms-and-conditions', priority: 0.40, changeFrequency: 'yearly', lastModified: '2026-07-18T00:00:00.000Z' },
   ]
   return routes.map((r) => ({
     url: `${SITE_URL.replace(/\/+$/, '')}${r.url}`,
