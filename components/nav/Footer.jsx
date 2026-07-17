@@ -54,7 +54,7 @@ const COLUMNS = [
       { label: 'Contact',      href: '/#contact' },
       { label: 'Help Center',  href: '/#contact' },
       { label: 'Community',    href: '/community' },
-      { label: 'Status',       href: '/status' },
+      { label: 'System Status', href: '/status' },
       { label: 'Report Issue', href: '/report-issue' },
     ],
   },
