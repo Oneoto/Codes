@@ -53,7 +53,7 @@ function Counter({ to, prefix = '', suffix = '', durationMs = 1400 }) {
 
 export default function AboutClient() {
   return (
-    <main id="about">
+    <main id="about" className="[&_p]:text-justify [&_p]:hyphens-auto">
       <Hero />
       <Manifesto />
       <Pillars />
