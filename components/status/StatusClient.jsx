@@ -181,8 +181,8 @@ export default function StatusClient() {
         {isDev && <DevStatePreview value={devPreview} onChange={setDevPreview} />}
 
         <IndividualServices services={snapshot?.services || []} devOverride={devPreview} loading={showLoading} />
-        <RecentIncidents />
-        <ScheduledMaintenance />
+        <RecentIncidents incidents={snapshot?.incidents || []} />
+        <ScheduledMaintenance items={snapshot?.scheduledMaintenance || []} />
         <SupportCard />
       </div>
     </main>
@@ -317,33 +317,121 @@ function ServiceRow({ service }) {
 }
 
 /* -------------------- RECENT INCIDENTS -------------------- */
-function RecentIncidents() {
-  return (
-    <section className="mt-12">
-      <h3 className="text-xl md:text-2xl font-bold text-slate-900">Recent Incidents</h3>
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-8 text-center">
-        <div className="mx-auto h-10 w-10 rounded-xl bg-emerald-50 border border-emerald-100 grid place-items-center">
-          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+const INCIDENT_STATE_STYLE = {
+  investigating: { label: 'Investigating', cls: 'bg-red-50 text-red-700 border-red-200'         },
+  identified:    { label: 'Identified',    cls: 'bg-orange-50 text-orange-700 border-orange-200'},
+  monitoring:    { label: 'Monitoring',    cls: 'bg-amber-50 text-amber-800 border-amber-200'   },
+  resolved:      { label: 'Resolved',      cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+}
+const SEV_STYLE = {
+  minor:    { label: 'Minor',    cls: 'bg-yellow-50 text-yellow-800 border-yellow-200' },
+  major:    { label: 'Major',    cls: 'bg-orange-50 text-orange-800 border-orange-200' },
+  critical: { label: 'Critical', cls: 'bg-red-100 text-red-800 border-red-200'         },
+}
+
+function RecentIncidents({ incidents = [] }) {
+  if (!incidents.length) {
+    return (
+      <section className="mt-12">
+        <h3 className="text-xl md:text-2xl font-bold text-slate-900">Recent Incidents</h3>
+        <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-8 text-center">
+          <div className="mx-auto h-10 w-10 rounded-xl bg-emerald-50 border border-emerald-100 grid place-items-center">
+            <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+          </div>
+          <div className="mt-3 font-semibold text-slate-900">No incidents have been reported.</div>
+          <p className="mt-1 text-sm text-slate-500">Current service availability is shown above.</p>
         </div>
-        <div className="mt-3 font-semibold text-slate-900">No incidents have been reported.</div>
-        <p className="mt-1 text-sm text-slate-500">Current service availability is shown above.</p>
-      </div>
+      </section>
+    )
+  }
+  return (
+    <section className="mt-12" aria-live="polite">
+      <h3 className="text-xl md:text-2xl font-bold text-slate-900">Recent Incidents</h3>
+      <ul className="mt-4 space-y-3">
+        {incidents.map((i) => {
+          const st  = INCIDENT_STATE_STYLE[i.state] || INCIDENT_STATE_STYLE.investigating
+          const sev = SEV_STYLE[i.severity] || SEV_STYLE.minor
+          return (
+            <li key={i.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${st.cls}`}>
+                      <AlertTriangle className="h-3 w-3" /> {st.label}
+                    </span>
+                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${sev.cls}`}>
+                      {sev.label}
+                    </span>
+                  </div>
+                  <div className="mt-2 font-bold text-slate-900">{i.title}</div>
+                  {i.affectedServices?.length > 0 && (
+                    <div className="mt-1 text-xs text-slate-500">Affects: {i.affectedServices.join(', ')}</div>
+                  )}
+                </div>
+                <div className="text-xs text-slate-500 text-right shrink-0">
+                  Started {formatTimeIST(i.startedAt)}
+                </div>
+              </div>
+              {i.updates?.length > 0 && (
+                <ol className="mt-4 border-t border-slate-100 pt-3 space-y-2">
+                  {i.updates.slice().reverse().map((u, idx) => (
+                    <li key={idx} className="text-sm text-slate-700">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mr-2">{u.state}</span>
+                      <span>{u.message}</span>
+                      <span className="ml-2 text-[10px] text-slate-400">{formatTimeIST(u.at)}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }
 
 /* -------------------- SCHEDULED MAINTENANCE -------------------- */
-function ScheduledMaintenance() {
-  return (
-    <section className="mt-12">
-      <h3 className="text-xl md:text-2xl font-bold text-slate-900">Scheduled Maintenance</h3>
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-8 text-center">
-        <div className="mx-auto h-10 w-10 rounded-xl bg-blue-50 border border-blue-100 grid place-items-center">
-          <Wrench className="h-5 w-5 text-blue-600" />
+function ScheduledMaintenance({ items = [] }) {
+  if (!items.length) {
+    return (
+      <section className="mt-12">
+        <h3 className="text-xl md:text-2xl font-bold text-slate-900">Scheduled Maintenance</h3>
+        <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-8 text-center">
+          <div className="mx-auto h-10 w-10 rounded-xl bg-blue-50 border border-blue-100 grid place-items-center">
+            <Wrench className="h-5 w-5 text-blue-600" />
+          </div>
+          <div className="mt-3 font-semibold text-slate-900">No maintenance is currently scheduled.</div>
+          <p className="mt-1 text-sm text-slate-500">Planned maintenance windows will appear here in advance.</p>
         </div>
-        <div className="mt-3 font-semibold text-slate-900">No maintenance is currently scheduled.</div>
-        <p className="mt-1 text-sm text-slate-500">Planned maintenance windows will appear here in advance.</p>
-      </div>
+      </section>
+    )
+  }
+  return (
+    <section className="mt-12" aria-live="polite">
+      <h3 className="text-xl md:text-2xl font-bold text-slate-900">Scheduled Maintenance</h3>
+      <ul className="mt-4 space-y-3">
+        {items.map((m) => (
+          <li key={m.id} className="rounded-2xl border border-blue-200 bg-blue-50/30 p-5">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 text-blue-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest">
+                  <Wrench className="h-3 w-3" /> {m.state === 'in_progress' ? 'In progress' : m.state === 'scheduled' ? 'Scheduled' : m.state}
+                </span>
+                <div className="mt-2 font-bold text-slate-900">{m.title}</div>
+                {m.affectedServices?.length > 0 && (
+                  <div className="mt-1 text-xs text-slate-500">Affects: {m.affectedServices.join(', ')}</div>
+                )}
+                {m.customerImpact && <p className="mt-2 text-sm text-slate-700 leading-relaxed">{m.customerImpact}</p>}
+              </div>
+              <div className="text-xs text-slate-600 text-right shrink-0 leading-relaxed">
+                <div>Start: <span className="font-semibold text-slate-800">{formatTimeIST(m.startAt)}</span></div>
+                <div>End: <span className="font-semibold text-slate-800">{formatTimeIST(m.endAt)}</span></div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
