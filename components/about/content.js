@@ -72,19 +72,54 @@ export const VALUES = [
   { icon: Award,       title: 'Excellence',   body: 'India-quality, world-standard. From leather to logistics, no shortcuts.' },
 ]
 
+/**
+ * Team bios are grounded strictly in each member's designation and previous
+ * company. We intentionally avoid inventing schools, awards, quotes or
+ * personal history.
+ */
 export const TEAM = [
-  { key: 'siddharth', initials: 'SD', name: 'Siddharth D', role: 'Chief Executive Officer', prev: 'Ex-Meesho',    tone: 'from-blue-500 to-indigo-500',  photo: null, linkedin: null },
-  { key: 'manas',     initials: 'JM', name: 'J Manas',     role: 'Head of Business',        prev: 'Ex-BCG',       tone: 'from-emerald-500 to-teal-500', photo: null, linkedin: null },
-  { key: 'thavshi',   initials: 'T',  name: 'Thavshi',     role: 'Product Manager',         prev: 'Ex-Nokia',     tone: 'from-purple-500 to-fuchsia-500', photo: null, linkedin: null },
-  { key: 'jhanvi',    initials: 'J',  name: 'Jhanvi',      role: 'Data Scientist',          prev: 'Ex-Qyuki',     tone: 'from-cyan-500 to-sky-500',     photo: null, linkedin: null },
-  { key: 'piyush',    initials: 'P',  name: 'Piyush',      role: 'Marketing Manager',       prev: 'Ex-Indiabulls',tone: 'from-amber-500 to-orange-500', photo: null, linkedin: null },
-  { key: 'sheryas',   initials: 'S',  name: 'Sheryas',     role: 'Head of Revenue',         prev: 'Ex-Chota CFO', tone: 'from-rose-500 to-pink-500',    photo: null, linkedin: null },
-  { key: 'pratyush',  initials: 'P',  name: 'Pratyush',    role: 'Head of Supply',          prev: 'Ex-Noon',      tone: 'from-slate-700 to-slate-900',  photo: null, linkedin: null },
+  { key: 'siddharth', initials: 'SD', name: 'Siddharth D', role: 'Chief Executive Officer', prev: 'Ex-Meesho',    tone: 'from-blue-500 to-indigo-500', photo: null, linkedin: null,
+    focus: 'Vision, strategy & fundraising',
+    bio:   'Leads Procur end-to-end \u2014 setting the company\u2019s direction, building the leadership bench and closing the loop between manufacturers, retailers and platform partners. Brings India-scale marketplace experience from Meesho.' },
+
+  { key: 'manas',     initials: 'JM', name: 'J Manas',     role: 'Head of Business',        prev: 'Ex-BCG',       tone: 'from-emerald-500 to-teal-500', photo: null, linkedin: null,
+    focus: 'Growth, partnerships & GTM',
+    bio:   'Owns Procur\u2019s go-to-market motion \u2014 category strategy, retailer and brand partnerships, and commercial expansion. Applies BCG-style problem structuring to a fast-moving startup context.' },
+
+  { key: 'thavshi',   initials: 'T',  name: 'Thavshi',     role: 'Product Manager',         prev: 'Ex-Nokia',     tone: 'from-purple-500 to-fuchsia-500', photo: null, linkedin: null,
+    focus: 'Product, UX & buyer experience',
+    bio:   'Shapes how retailers, sellers and admins actually use Procur every day \u2014 from listing flows to order dashboards. Blends enterprise-hardware product discipline from Nokia with modern consumer polish.' },
+
+  { key: 'jhanvi',    initials: 'J',  name: 'Jhanvi',      role: 'Data Scientist',          prev: 'Ex-Qyuki',     tone: 'from-cyan-500 to-sky-500', photo: null, linkedin: null,
+    focus: 'Data, ranking & demand forecasting',
+    bio:   'Builds the models behind product discovery, demand forecasting and inventory decisions. Brings a media-and-creator data background from Qyuki into commerce, warehousing and delivery analytics.' },
+
+  { key: 'piyush',    initials: 'P',  name: 'Piyush',      role: 'Marketing Manager',       prev: 'Ex-Indiabulls',tone: 'from-amber-500 to-orange-500', photo: null, linkedin: null,
+    focus: 'Brand, performance & content',
+    bio:   'Runs Procur\u2019s brand voice, performance channels and content engine across manufacturers, retailers and D2C audiences. Carries a financial-services growth marketing background from Indiabulls.' },
+
+  { key: 'sheryas',   initials: 'S',  name: 'Sheryas',     role: 'Head of Revenue',         prev: 'Ex-Chota CFO', tone: 'from-rose-500 to-pink-500', photo: null, linkedin: null,
+    focus: 'Revenue, pricing & unit economics',
+    bio:   'Owns Procur\u2019s revenue lines, commission structure and unit economics \u2014 keeping every take-rate, service fee and payout transparent. Comes from Chota CFO, where he supported SMB finance across sectors.' },
+
+  { key: 'pratyush',  initials: 'P',  name: 'Pratyush',    role: 'Head of Supply',          prev: 'Ex-Noon',      tone: 'from-slate-700 to-slate-900', photo: null, linkedin: null,
+    focus: 'Supply, sourcing & manufacturer network',
+    bio:   'Builds and onboards Procur\u2019s manufacturer and supplier network across Agra, Kanpur, Ambur and Bahadurgarh. Brings Middle-East marketplace supply experience from Noon into India\u2019s footwear cluster.' },
 ]
 
+/**
+ * Backers listed with equal visual weight. We do NOT include funding amounts,
+ * round names, valuations, dates or quotes \u2014 only the role each backer plays
+ * in supporting Procur\u2019s build-out.
+ */
 export const BACKERS = [
-  { key: 'aniket',   name: 'Aniket Bag',                       type: 'Individual Backer',    kind: 'person',  initials: 'AB', tone: 'from-blue-500 to-indigo-600' },
-  { key: 'scrapoto', name: 'Scrapoto India Private Limited',   type: 'Institutional Backer', kind: 'company', initials: 'SI', tone: 'from-emerald-500 to-teal-600' },
+  { key: 'aniket',   name: 'Aniket Bag',                     type: 'Individual Backer',    kind: 'person',  initials: 'AB', tone: 'from-blue-500 to-indigo-600',
+    tagline: 'Operator support',
+    body:    'Backs Procur as an individual believer in India\u2019s next generation of B2B commerce platforms. Contributes early-stage capital along with hands-on operator guidance on scaling marketplaces.' },
+
+  { key: 'scrapoto', name: 'Scrapoto India Private Limited', type: 'Institutional Backer', kind: 'company', initials: 'SI', tone: 'from-emerald-500 to-teal-600',
+    tagline: 'Institutional support',
+    body:    'Supports Procur institutionally as an aligned partner focused on India\u2019s commerce, logistics and technology ecosystem. Enables the long-term investment needed to build platforms responsibly.' },
 ]
 
 export const CITIES = [

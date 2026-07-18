@@ -341,6 +341,11 @@ function LeadershipTeam() {
           <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed">
             A multidisciplinary team bringing experience across commerce, strategy, technology, product, data, marketing, revenue and supply-chain operations.
           </motion.p>
+          <motion.p variants={fadeUp} className="mt-3 text-slate-500 text-sm md:text-base leading-relaxed">
+            We&rsquo;ve come together from consumer marketplaces, management consulting, mobile technology, media,
+            financial services and cross-border commerce &mdash; united by a single conviction: India&rsquo;s next
+            generation of businesses deserve a B2B platform that is fair, transparent and technology-first.
+          </motion.p>
         </motion.div>
 
         <motion.ul
@@ -353,15 +358,24 @@ function LeadershipTeam() {
             </motion.li>
           ))}
         </motion.ul>
+
+        <motion.p
+          initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, margin: '-40px' }} transition={{ duration: 0.5 }}
+          className="mt-10 text-xs text-slate-500 max-w-3xl"
+        >
+          Company references indicate each team member&rsquo;s prior professional experience and are shown for background
+          only. They do not imply endorsement, affiliation or ongoing engagement with those organisations.
+        </motion.p>
       </div>
     </section>
   )
 }
 
 function TeamCard({ member }) {
-  const { name, role, prev, initials, tone, photo, linkedin } = member
+  const { name, role, prev, initials, tone, photo, linkedin, focus, bio } = member
   return (
-    <article className="group relative rounded-2xl border border-slate-200 bg-white p-5 md:p-6 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:border-blue-200 motion-reduce:transform-none motion-reduce:transition-none">
+    <article className="group relative h-full flex flex-col rounded-2xl border border-slate-200 bg-white p-5 md:p-6 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:border-blue-200 motion-reduce:transform-none motion-reduce:transition-none">
       <div className="flex items-start gap-4">
         {/* Avatar */}
         {photo ? (
@@ -387,6 +401,20 @@ function TeamCard({ member }) {
           </div>
         </div>
       </div>
+
+      {focus && (
+        <div className="mt-4 flex items-start gap-2">
+          <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-blue-700">Focus at Procur</div>
+            <div className="mt-0.5 text-sm font-semibold text-slate-800 leading-snug">{focus}</div>
+          </div>
+        </div>
+      )}
+
+      {bio && (
+        <p className="mt-3 text-sm text-slate-600 leading-relaxed flex-1">{bio}</p>
+      )}
 
       {linkedin && (
         <div className="mt-4 pt-4 border-t border-slate-100">
@@ -419,11 +447,16 @@ function FundedBy() {
           <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed">
             Supported by partners who share our vision for building a connected and technology-enabled commerce ecosystem.
           </motion.p>
+          <motion.p variants={fadeUp} className="mt-3 text-slate-500 text-sm md:text-base leading-relaxed">
+            Our backers give us more than capital &mdash; they give us patience and perspective. They believe that
+            building fair, transparent B2B commerce infrastructure for India takes time, and they support the team
+            with independent, aligned guidance as we scale across manufacturers, retailers, warehousing and delivery.
+          </motion.p>
         </motion.div>
 
         <motion.ul
           initial="hidden" whileInView="show" viewport={{ once: true, margin: '-60px' }} variants={stagger}
-          className="mt-12 grid gap-5 md:grid-cols-2 max-w-4xl"
+          className="mt-12 grid gap-5 md:grid-cols-2"
         >
           {BACKERS.map((b) => (
             <motion.li key={b.key} variants={fadeUp}>
@@ -431,27 +464,47 @@ function FundedBy() {
             </motion.li>
           ))}
         </motion.ul>
+
+        <motion.p
+          initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, margin: '-40px' }} transition={{ duration: 0.5 }}
+          className="mt-8 text-xs text-slate-500 max-w-3xl"
+        >
+          Backer disclosures are shared for transparency about who supports Procur. Specific investment amounts,
+          rounds, valuations and commercial terms are not published on this page and remain confidential between
+          Procur and each backer.
+        </motion.p>
       </div>
     </section>
   )
 }
 
 function BackerCard({ backer }) {
-  const { name, type, kind, initials, tone } = backer
+  const { name, type, kind, initials, tone, tagline, body } = backer
   const Icon = kind === 'company' ? Building2 : User
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-6 md:p-7 flex items-center gap-5 transition-shadow hover:shadow-md">
-      <div
-        aria-hidden="true"
-        className={`h-16 w-16 md:h-20 md:w-20 rounded-2xl bg-gradient-to-br ${tone} text-white grid place-items-center shrink-0 shadow-md relative`}
-      >
-        <Icon className="h-7 w-7 md:h-8 md:w-8 opacity-80 absolute" />
-        <span className="relative font-black text-lg md:text-xl tracking-tight drop-shadow">{initials}</span>
+    <article className="rounded-2xl border border-slate-200 bg-white p-6 md:p-7 flex flex-col transition-shadow hover:shadow-md h-full">
+      <div className="flex items-start gap-5">
+        <div
+          aria-hidden="true"
+          className={`h-16 w-16 md:h-20 md:w-20 rounded-2xl bg-gradient-to-br ${tone} text-white grid place-items-center shrink-0 shadow-md relative`}
+        >
+          <Icon className="h-7 w-7 md:h-8 md:w-8 opacity-80 absolute" />
+          <span className="relative font-black text-lg md:text-xl tracking-tight drop-shadow">{initials}</span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{type}</div>
+          <h3 className="mt-1 text-lg md:text-xl font-bold text-slate-900 leading-tight">{name}</h3>
+          {tagline && (
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-emerald-700">
+              {tagline}
+            </div>
+          )}
+        </div>
       </div>
-      <div className="min-w-0">
-        <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{type}</div>
-        <h3 className="mt-1 text-lg md:text-xl font-bold text-slate-900 leading-tight">{name}</h3>
-      </div>
+      {body && (
+        <p className="mt-5 text-sm text-slate-600 leading-relaxed">{body}</p>
+      )}
     </article>
   )
 }
