@@ -331,17 +331,17 @@ function LeadershipTeam() {
   return (
     <section id="team" className="relative bg-white py-20 md:py-32 overflow-hidden">
       <div className="container">
-        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="max-w-3xl">
+        <motion.div initial="hidden" whileInView="show" viewport={{ once: true, margin: '-80px' }} variants={stagger} className="max-w-3xl mx-auto text-center">
           <motion.div variants={fadeUp} className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 text-xs font-bold uppercase tracking-widest text-slate-600">
             Our Team
           </motion.div>
           <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
             Meet the Team Building Procur
           </motion.h2>
-          <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed">
+          <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed !text-center">
             A multidisciplinary team bringing experience across commerce, strategy, technology, product, data, marketing, revenue and supply-chain operations.
           </motion.p>
-          <motion.p variants={fadeUp} className="mt-3 text-slate-500 text-sm md:text-base leading-relaxed">
+          <motion.p variants={fadeUp} className="mt-3 text-slate-500 text-sm md:text-base leading-relaxed !text-center">
             We&rsquo;ve come together from consumer marketplaces, management consulting, mobile technology, media,
             financial services and cross-border commerce &mdash; united by a single conviction: India&rsquo;s next
             generation of businesses deserve a B2B platform that is fair, transparent and technology-first.
