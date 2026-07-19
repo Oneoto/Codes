@@ -77,7 +77,7 @@ const SERVICES = [
   {
     Icon: Warehouse,
     title: 'Procur Warehouse',
-    body: 'Storage + last-mile in 12+ cities',
+    body: 'Zero-lock-in storage with hyperlocal last-mile fulfilment',
     href: '/warehouse',
     accent: 'from-blue-500/20 to-indigo-500/20 border-blue-400/30 text-blue-300',
   },

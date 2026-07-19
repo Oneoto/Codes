@@ -9,7 +9,7 @@ import {
   Linkedin, Building2, User,
 } from 'lucide-react'
 import {
-  PILLARS, STATS, RETAILER_BENEFITS, MANUFACTURER_BENEFITS, VALUES,
+  PILLARS, RETAILER_BENEFITS, MANUFACTURER_BENEFITS, VALUES,
   TEAM, BACKERS, CITIES, IMPACT,
 } from './content'
 
@@ -164,44 +164,47 @@ function Hero() {
             </motion.div>
           </motion.div>
 
-          {/* Right: floating stat badges */}
+          {/* Right: floating principle badges (no invented numbers) */}
           <motion.div
             initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.7, delay: 0.3 }}
             className="lg:col-span-4 relative h-[360px] hidden lg:block"
           >
             <FloatingStat delay={0.15} className="absolute top-0 left-4">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-blue-300">Verified brands</div>
-              <div className="mt-1 text-3xl font-black"><Counter to={500} suffix="+" /></div>
+              <div className="text-[11px] font-bold uppercase tracking-widest text-blue-300">Verified</div>
+              <div className="mt-1 text-xl font-black leading-tight">KYC + GST checked before every listing</div>
             </FloatingStat>
             <FloatingStat delay={0.35} className="absolute top-24 right-0" tint="from-purple-500/20 to-purple-600/5" border="border-purple-400/25">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-purple-300">Live cities</div>
-              <div className="mt-1 text-3xl font-black"><Counter to={12} suffix="+" /></div>
+              <div className="text-[11px] font-bold uppercase tracking-widest text-purple-300">Direct</div>
+              <div className="mt-1 text-xl font-black leading-tight">Factory to retailer &mdash; no middlemen</div>
             </FloatingStat>
             <FloatingStat delay={0.55} className="absolute bottom-16 left-0" tint="from-emerald-500/20 to-emerald-600/5" border="border-emerald-400/25">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">Monthly GMV</div>
-              <div className="mt-1 text-3xl font-black">&#8377;<Counter to={4} suffix="Cr+" /></div>
+              <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">Safe</div>
+              <div className="mt-1 text-xl font-black leading-tight">Escrow-backed payments</div>
             </FloatingStat>
             <FloatingStat delay={0.75} className="absolute bottom-0 right-6" tint="from-amber-500/20 to-amber-600/5" border="border-amber-400/25">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-amber-300">Dispatch SLA</div>
-              <div className="mt-1 text-3xl font-black"><Counter to={48} suffix=" hr" /></div>
+              <div className="text-[11px] font-bold uppercase tracking-widest text-amber-300">Fast</div>
+              <div className="mt-1 text-xl font-black leading-tight">Dispatch you can plan around</div>
             </FloatingStat>
           </motion.div>
         </div>
 
-        {/* Bottom stats (mobile) */}
-        <motion.dl
+        {/* Mobile: principle chips (no invented stats) */}
+        <motion.ul
           initial="hidden" whileInView="show" viewport={{ once: true }} variants={stagger}
           className="mt-14 grid grid-cols-2 md:grid-cols-4 lg:hidden gap-3"
         >
-          {STATS.map((s) => (
-            <motion.div key={s.key} variants={fadeUp} className="rounded-2xl bg-white/5 backdrop-blur border border-white/10 p-4">
-              <dt className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">{s.label}</dt>
-              <dd className="mt-1 text-2xl font-black">
-                <Counter to={s.value} prefix={s.prefix} suffix={s.suffix} />
-              </dd>
-            </motion.div>
+          {[
+            { label: 'Verified', body: 'KYC + GST checked' },
+            { label: 'Direct',   body: 'Factory to retailer' },
+            { label: 'Safe',     body: 'Escrow-backed payments' },
+            { label: 'Fast',     body: 'Planned dispatch SLAs' },
+          ].map((s) => (
+            <motion.li key={s.label} variants={fadeUp} className="rounded-2xl bg-white/5 backdrop-blur border border-white/10 p-4">
+              <div className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">{s.label}</div>
+              <div className="mt-1 text-sm font-semibold text-slate-100 leading-snug">{s.body}</div>
+            </motion.li>
           ))}
-        </motion.dl>
+        </motion.ul>
       </div>
     </section>
   )
@@ -236,14 +239,13 @@ function Manifesto() {
             <Quote className="h-10 w-10 md:h-14 md:w-14 text-blue-500 mx-auto opacity-40" />
           </motion.div>
           <motion.p variants={fadeUp} className="mt-6 text-2xl md:text-4xl lg:text-5xl font-bold text-slate-900 leading-[1.15] tracking-tight">
-            The Indian footwear industry is worth{' '}
-            <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">&#8377;1.5 lakh crore</span>
-            {' '}and employs over{' '}
-            <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">4 million people</span>.
-            Yet most of that value never reaches the makers.
+            India&rsquo;s footwear industry runs on the labour of{' '}
+            <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">craftspeople, families and clusters</span>
+            {' '}spread across the country.{' '}
+            <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">Yet most of that value</span> never reaches the makers.
           </motion.p>
           <motion.p variants={fadeUp} className="mt-8 text-lg md:text-xl text-slate-600 leading-relaxed max-w-3xl mx-auto">
-            We founded Procur in 2025 to fix that. To reroute value back to the makers. To let a shopkeeper in
+            We built Procur to fix that. To reroute value back to the makers. To let a shopkeeper in
             Guwahati source at the same price as a chain in Delhi. To turn wholesale footwear commerce into
             something as simple and honest as buying anything else on the internet.
           </motion.p>
@@ -636,7 +638,7 @@ function Values() {
   )
 }
 
-/* -------------------- Impact numbers -------------------- */
+/* -------------------- Impact principles (no invented numbers) -------------------- */
 
 function Impact() {
   return (
@@ -647,8 +649,11 @@ function Impact() {
             The Procur impact
           </motion.div>
           <motion.h2 variants={fadeUp} className="mt-4 text-3xl md:text-5xl font-black text-slate-900 tracking-tight">
-            Numbers that matter.
+            The change we&rsquo;re building for.
           </motion.h2>
+          <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed">
+            Not a set of numbers to celebrate today, but a set of outcomes we work toward every day.
+          </motion.p>
         </motion.div>
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -664,8 +669,8 @@ function Impact() {
                 <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 text-white grid place-items-center shadow-lg">
                   <Icon className="h-5 w-5" />
                 </div>
-                <div className="mt-5 text-4xl md:text-5xl font-black text-slate-900 tracking-tight">{s.value}</div>
-                <div className="mt-2 text-sm text-slate-600 leading-relaxed">{s.label}</div>
+                <h3 className="mt-5 text-lg md:text-xl font-bold text-slate-900 tracking-tight">{s.title}</h3>
+                <p className="mt-2 text-sm text-slate-600 leading-relaxed">{s.body}</p>
               </motion.div>
             )
           })}
@@ -689,7 +694,7 @@ function PresenceMap() {
             A pan-India network,<br /> powered from Bengaluru.
           </motion.h2>
           <motion.p variants={fadeUp} className="mt-4 text-slate-600 text-lg leading-relaxed">
-            Our fulfilment partners cover 12+ cities, from manufacturing hubs like Agra, Kanpur, and Ambur to consumption metros like Delhi NCR, Mumbai, and Bengaluru.
+            Our fulfilment partners cover key manufacturing hubs like Agra, Kanpur and Ambur, along with consumption metros like Delhi NCR, Mumbai and Bengaluru \u2014 with new cities being added as we grow.
           </motion.p>
         </motion.div>
 
