@@ -15,7 +15,7 @@
  */
 import Link from 'next/link'
 import {
-  Mail, PhoneCall, MapPin, Linkedin, Facebook, Instagram, Youtube,
+  Mail, PhoneCall, MapPin, Linkedin, Facebook, Instagram,
   ShieldCheck, Globe, ArrowRight, Sparkles, Warehouse, Rocket,
   Users, Award, Lock, Zap, Send, Receipt, Building2, Briefcase,
 } from 'lucide-react'
@@ -67,10 +67,9 @@ const LEGAL = [
 ]
 
 const SOCIALS = [
-  { Icon: Linkedin,  href: 'https://linkedin.com/company/procur',  label: 'LinkedIn'  },
-  { Icon: Facebook,  href: 'https://facebook.com/procur',           label: 'Facebook'  },
-  { Icon: Instagram, href: 'https://instagram.com/procur',          label: 'Instagram' },
-  { Icon: Youtube,   href: 'https://youtube.com/@procur',           label: 'YouTube'   },
+  { Icon: Linkedin,  href: 'https://www.linkedin.com/company/procur-in/',        label: 'LinkedIn'  },
+  { Icon: Facebook,  href: 'https://www.facebook.com/profile.php?id=61592233225963', label: 'Facebook'  },
+  { Icon: Instagram, href: 'https://www.instagram.com/procurindia',              label: 'Instagram' },
 ]
 
 const SERVICES = [

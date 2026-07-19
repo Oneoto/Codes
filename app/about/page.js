@@ -83,10 +83,9 @@ function buildJsonLd() {
       availableLanguage: ['English', 'Hindi'],
     }],
     sameAs: [
-      'https://linkedin.com/company/procur',
-      'https://facebook.com/procur',
-      'https://instagram.com/procur',
-      'https://youtube.com/@procur',
+      'https://www.linkedin.com/company/procur-in/',
+      'https://www.facebook.com/profile.php?id=61592233225963',
+      'https://www.instagram.com/procurindia',
     ],
     knowsAbout: ['Footwear wholesale', 'B2B marketplace', 'Manufacturer to retailer', 'Wholesale shoe distribution'],
   }
