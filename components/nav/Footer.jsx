@@ -213,8 +213,8 @@ export default function Footer() {
               </div>
               <span className="text-2xl font-black text-white tracking-tight">Procur</span>
             </Link>
-            <p className="mt-5 text-sm text-slate-400 max-w-sm leading-relaxed">
-              India&rsquo;s smart B2B marketplace connecting footwear manufacturers with retailers, wholesalers, and distributors &mdash; with transparent pricing and guaranteed logistics.
+            <p className="mt-5 text-sm text-slate-300 max-w-sm leading-relaxed">
+              The operating system for footwear brands&mdash;Marketplace, Warehousing, 30-Minute EV Delivery, and Creator Connect, all in one platform.
             </p>
             <address className="mt-6 not-italic space-y-2.5 text-sm">
               <a href="mailto:hello@procur.in" className="flex items-center gap-2 text-slate-400 hover:text-blue-400 transition group">
@@ -223,11 +223,11 @@ export default function Footer() {
                 </div>
                 hello@procur.in
               </a>
-              <a href="tel:+918001234567" className="flex items-center gap-2 text-slate-400 hover:text-blue-400 transition group">
+              <a href="tel:+911169313205" className="flex items-center gap-2 text-slate-400 hover:text-blue-400 transition group">
                 <div className="h-8 w-8 rounded-lg bg-white/5 border border-white/10 grid place-items-center group-hover:bg-blue-500/20 group-hover:border-blue-400/30 transition-colors">
                   <PhoneCall className="h-3.5 w-3.5" />
                 </div>
-                +91 800 123 4567
+                011-693 13 205
               </a>
               <div className="flex items-center gap-2 text-slate-400">
                 <div className="h-8 w-8 rounded-lg bg-white/5 border border-white/10 grid place-items-center">
