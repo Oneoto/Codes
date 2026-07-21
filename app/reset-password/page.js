@@ -1,4 +1,5 @@
 'use client'
+export const dynamic = 'force-dynamic';
 /**
  * /reset-password?token=xxx
  * Validates token → prompts new password → confirms → logs user in.
