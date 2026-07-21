@@ -1,288 +1,291 @@
 #!/usr/bin/env python3
 """
-Comprehensive backend test for POST /api/community/register endpoint
-Optimized to fit within the 6 requests/hour rate limit
+Backend API Sanity Tests - Deployment Bug Fix Verification
+Tests that Suspense boundary changes didn't break backend APIs
 """
+
 import requests
 import json
-from pymongo import MongoClient
+from datetime import datetime
 
-# Configuration
+# Base URL from .env
 BASE_URL = "https://vendor-marketplace-221.preview.emergentagent.com/api"
-MONGO_URL = "mongodb://localhost:27017"
-DB_NAME = "your_database_name"
 
-def get_db():
-    """Get MongoDB database connection"""
-    client = MongoClient(MONGO_URL)
-    return client[DB_NAME]
+def print_test(name, passed, details=""):
+    """Print test result"""
+    status = "✅ PASS" if passed else "❌ FAIL"
+    print(f"{status}: {name}")
+    if details:
+        print(f"   {details}")
+    print()
 
-def test_community_registration():
-    """Test POST /api/community/register endpoint - all scenarios in 6 requests"""
+def test_retailer_login():
+    """Test POST /api/auth/login with retailer credentials"""
+    print("=" * 80)
+    print("TEST 1: Retailer Login (POST /api/auth/login)")
+    print("=" * 80)
     
-    print("\n" + "="*80)
-    print("TESTING: POST /api/community/register (Comprehensive)")
-    print("="*80)
-    
-    # Clean up test data
-    db = get_db()
-    db.community_members.delete_many({"email": {"$regex": "^test.*@community\\.test$"}})
-    print("✓ Cleaned up previous test data\n")
-    
-    test_results = []
-    
-    # REQUEST 1: Happy path - valid payload
-    print("[REQUEST 1/6] Happy path - valid payload")
     try:
-        valid_payload = {
-            "fullName": "Rajesh Kumar",
-            "email": "test1@community.test",
-            "phone": "9876543210",
-            "city": "Mumbai",
-            "state": "Maharashtra",
-            "memberType": "Manufacturer",
-            "primaryInterest": "Business Connections",
-            "experienceStage": "Growing",
-            "organisation": "Kumar Footwear Pvt Ltd",
-            "website": "https://kumarfootwear.com",
-            "message": "Looking forward to connecting with retailers.",
-            "consent": True
+        url = f"{BASE_URL}/auth/login"
+        payload = {
+            "email": "demo@procur.in",
+            "password": "Demo@2026"
         }
         
-        response = requests.post(f"{BASE_URL}/community/register", json=valid_payload)
-        data = response.json()
+        response = requests.post(url, json=payload)
+        print(f"Status: {response.status_code}")
+        print(f"Response: {json.dumps(response.json(), indent=2)}")
         
-        if response.status_code == 200 and data.get("ok"):
-            member = data.get("member", {})
-            assert len(member["id"]) == 36, "Invalid UUID"
-            assert member["status"] == "new", "Status should be 'new'"
-            assert member["consent"] == True, "Consent should be True"
-            assert "_id" not in member and "ip" not in member, "PII fields should not be in response"
-            
-            # Verify MongoDB
-            db_doc = db.community_members.find_one({"id": member["id"]})
-            assert db_doc is not None, "Document not in MongoDB"
-            
-            print(f"✅ PASS - Valid payload accepted (ID: {member['id'][:8]}...)")
-            test_results.append(("Happy path", "PASS"))
-        else:
-            print(f"❌ FAIL - Expected 200, got {response.status_code}")
-            test_results.append(("Happy path", "FAIL"))
+        # Check for success
+        passed = (
+            response.status_code == 200 and
+            response.json().get("ok") == True and
+            "Set-Cookie" in response.headers
+        )
+        
+        cookies = response.cookies.get_dict()
+        has_cookies = "procur_at" in cookies or "procur_rt" in cookies
+        
+        print_test(
+            "Retailer login",
+            passed and has_cookies,
+            f"Status: {response.status_code}, Cookies: {list(cookies.keys())}"
+        )
+        
+        return passed and has_cookies, response.cookies
+        
     except Exception as e:
-        print(f"❌ FAIL - {e}")
-        test_results.append(("Happy path", "FAIL"))
+        print(f"ERROR: {str(e)}")
+        print_test("Retailer login", False, f"Exception: {str(e)}")
+        return False, None
+
+def test_admin_login():
+    """Test POST /api/admin/auth/login with admin credentials"""
+    print("=" * 80)
+    print("TEST 2: Admin Login (POST /api/admin/auth/login)")
+    print("=" * 80)
     
-    # REQUEST 2: Duplicate email
-    print("\n[REQUEST 2/6] Duplicate email within 24h")
     try:
-        dup_payload = {
-            "fullName": "Another Person",
-            "email": "test1@community.test",  # Same email
-            "phone": "9123456789",
-            "city": "Delhi",
-            "state": "Delhi",
+        url = f"{BASE_URL}/admin/auth/login"
+        payload = {
+            "username": "stupidsid",
+            "password": "NYE@2022"
+        }
+        
+        response = requests.post(url, json=payload)
+        print(f"Status: {response.status_code}")
+        print(f"Response: {json.dumps(response.json(), indent=2)}")
+        
+        # Check for success
+        passed = (
+            response.status_code == 200 and
+            response.json().get("ok") == True and
+            "Set-Cookie" in response.headers
+        )
+        
+        cookies = response.cookies.get_dict()
+        has_cookies = "procur_at" in cookies or "procur_rt" in cookies
+        
+        print_test(
+            "Admin login",
+            passed and has_cookies,
+            f"Status: {response.status_code}, Cookies: {list(cookies.keys())}"
+        )
+        
+        return passed and has_cookies, response.cookies
+        
+    except Exception as e:
+        print(f"ERROR: {str(e)}")
+        print_test("Admin login", False, f"Exception: {str(e)}")
+        return False, None
+
+def test_community_register():
+    """Test POST /api/community/register (public endpoint)"""
+    print("=" * 80)
+    print("TEST 3: Community Register (POST /api/community/register)")
+    print("=" * 80)
+    
+    try:
+        url = f"{BASE_URL}/community/register"
+        
+        # Generate unique email with timestamp
+        timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+        payload = {
+            "fullName": f"Test User {timestamp}",
+            "email": f"test.{timestamp}@example.com",
+            "phone": f"98765{timestamp[-5:]}",
+            "organisation": f"Test Business {timestamp}",
+            "city": "Mumbai",
+            "state": "Maharashtra",
             "memberType": "Retailer",
             "primaryInterest": "Retail Growth",
-            "consent": True
-        }
-        
-        response = requests.post(f"{BASE_URL}/community/register", json=dup_payload)
-        data = response.json()
-        
-        if response.status_code == 409 and data.get("code") == "DUPLICATE":
-            print(f"✅ PASS - Duplicate email rejected with 409 DUPLICATE")
-            test_results.append(("Duplicate email", "PASS"))
-        else:
-            print(f"❌ FAIL - Expected 409 DUPLICATE, got {response.status_code}")
-            test_results.append(("Duplicate email", "FAIL"))
-    except Exception as e:
-        print(f"❌ FAIL - {e}")
-        test_results.append(("Duplicate email", "FAIL"))
-    
-    # REQUEST 3: Duplicate phone
-    print("\n[REQUEST 3/6] Duplicate phone within 24h")
-    try:
-        dup_phone_payload = {
-            "fullName": "Yet Another Person",
-            "email": "test2@community.test",
-            "phone": "9876543210",  # Same phone as request 1
-            "city": "Bangalore",
-            "state": "Karnataka",
-            "memberType": "D2C Brand",
-            "primaryInterest": "Marketing",
-            "consent": True
-        }
-        
-        response = requests.post(f"{BASE_URL}/community/register", json=dup_phone_payload)
-        data = response.json()
-        
-        if response.status_code == 409 and data.get("code") == "DUPLICATE":
-            print(f"✅ PASS - Duplicate phone rejected with 409 DUPLICATE")
-            test_results.append(("Duplicate phone", "PASS"))
-        else:
-            print(f"❌ FAIL - Expected 409 DUPLICATE, got {response.status_code}")
-            test_results.append(("Duplicate phone", "FAIL"))
-    except Exception as e:
-        print(f"❌ FAIL - {e}")
-        test_results.append(("Duplicate phone", "FAIL"))
-    
-    # REQUEST 4: Multiple validation errors (missing fields + invalid enums + invalid phone + no consent)
-    print("\n[REQUEST 4/6] Multiple validation errors")
-    try:
-        invalid_payload = {
-            # Missing: fullName, email, city, state
-            "phone": "abc123",  # Invalid phone (letters + too short)
-            "memberType": "CEO",  # Invalid enum
-            "primaryInterest": "Anything",  # Invalid enum
-            "experienceStage": "Guru",  # Invalid enum
-            "consent": False  # Invalid (must be true)
-        }
-        
-        response = requests.post(f"{BASE_URL}/community/register", json=invalid_payload)
-        data = response.json()
-        
-        if response.status_code == 400 and data.get("code") == "VALIDATION":
-            errors = data.get("errors", {})
-            checks = [
-                ("fullName" in errors, "fullName missing"),
-                ("email" in errors, "email missing"),
-                ("phone" in errors, "phone invalid"),
-                ("city" in errors, "city missing"),
-                ("state" in errors, "state missing"),
-                ("memberType" in errors, "memberType invalid enum"),
-                ("primaryInterest" in errors, "primaryInterest invalid enum"),
-                ("consent" in errors, "consent false"),
-            ]
-            
-            passed = all(check[0] for check in checks)
-            if passed:
-                print(f"✅ PASS - All validation errors detected:")
-                for check in checks:
-                    print(f"   ✓ {check[1]}: {errors.get(check[1].split()[0], 'N/A')}")
-                test_results.append(("Validation errors", "PASS"))
-            else:
-                print(f"❌ FAIL - Some validations missing:")
-                for check in checks:
-                    status = "✓" if check[0] else "✗"
-                    print(f"   {status} {check[1]}")
-                test_results.append(("Validation errors", "FAIL"))
-        else:
-            print(f"❌ FAIL - Expected 400 VALIDATION, got {response.status_code}")
-            test_results.append(("Validation errors", "FAIL"))
-    except Exception as e:
-        print(f"❌ FAIL - {e}")
-        test_results.append(("Validation errors", "FAIL"))
-    
-    # REQUEST 5: Phone prefix handling (+91 should be stripped)
-    print("\n[REQUEST 5/6] Phone prefix handling (+91)")
-    try:
-        prefix_payload = {
-            "fullName": "Prefix Test User",
-            "email": "testprefix@community.test",
-            "phone": "+919876543214",  # 13 chars with +91
-            "city": "Mumbai",
-            "state": "Maharashtra",
-            "memberType": "Manufacturer",
-            "primaryInterest": "Business Connections",
-            "consent": True
-        }
-        
-        response = requests.post(f"{BASE_URL}/community/register", json=prefix_payload)
-        data = response.json()
-        
-        if response.status_code == 200 and data.get("ok"):
-            member = data.get("member", {})
-            if member.get("phone") == "9876543214":
-                print(f"✅ PASS - +91 prefix correctly stripped: {member['phone']}")
-                test_results.append(("Phone prefix handling", "PASS"))
-            else:
-                print(f"❌ FAIL - +91 prefix not stripped: {member.get('phone')}")
-                test_results.append(("Phone prefix handling", "FAIL"))
-        else:
-            print(f"❌ FAIL - Expected 200, got {response.status_code}")
-            test_results.append(("Phone prefix handling", "FAIL"))
-    except Exception as e:
-        print(f"❌ FAIL - {e}")
-        test_results.append(("Phone prefix handling", "FAIL"))
-    
-    # REQUEST 6: Verify MongoDB persistence with all fields
-    print("\n[REQUEST 6/6] MongoDB persistence verification")
-    try:
-        # Create one more valid submission to verify persistence
-        final_payload = {
-            "fullName": "Final Test User",
-            "email": "testfinal@community.test",
-            "phone": "9876543215",
-            "city": "Chennai",
-            "state": "Tamil Nadu",
-            "memberType": "Logistics Partner",
-            "primaryInterest": "Warehousing and Fulfilment",
             "experienceStage": "Established",
-            "organisation": "Test Logistics Ltd",
-            "website": "https://testlogistics.com",
-            "message": "Interested in warehouse partnerships",
             "consent": True
         }
         
-        response = requests.post(f"{BASE_URL}/community/register", json=final_payload)
-        data = response.json()
+        print(f"Payload: {json.dumps(payload, indent=2)}")
         
-        if response.status_code == 200 and data.get("ok"):
-            member = data.get("member", {})
-            db_doc = db.community_members.find_one({"id": member["id"]})
-            
-            required_fields = [
-                "id", "fullName", "email", "phone", "city", "state",
-                "memberType", "primaryInterest", "experienceStage",
-                "organisation", "website", "message",
-                "consent", "consentAt", "status", "source",
-                "createdAt", "updatedAt"
-            ]
-            
-            missing = [f for f in required_fields if f not in db_doc]
-            
-            if not missing:
-                print(f"✅ PASS - All required fields present in MongoDB")
-                print(f"   Status: {db_doc['status']}, Source: {db_doc['source']}")
-                print(f"   Consent: {db_doc['consent']}, ConsentAt: {db_doc['consentAt']}")
-                test_results.append(("MongoDB persistence", "PASS"))
-            else:
-                print(f"❌ FAIL - Missing fields: {missing}")
-                test_results.append(("MongoDB persistence", "FAIL"))
-        else:
-            print(f"❌ FAIL - Expected 200, got {response.status_code}")
-            test_results.append(("MongoDB persistence", "FAIL"))
+        response = requests.post(url, json=payload)
+        print(f"Status: {response.status_code}")
+        print(f"Response: {json.dumps(response.json(), indent=2)}")
+        
+        # Check for success (201 or 200)
+        passed = response.status_code in [200, 201] and response.json().get("ok") == True
+        
+        print_test(
+            "Community register (valid submission)",
+            passed,
+            f"Status: {response.status_code}"
+        )
+        
+        # Test duplicate submission (should return 409)
+        print("\nTesting duplicate submission (should return 409)...")
+        response2 = requests.post(url, json=payload)
+        print(f"Status: {response2.status_code}")
+        print(f"Response: {json.dumps(response2.json(), indent=2)}")
+        
+        duplicate_handled = response2.status_code == 409
+        
+        print_test(
+            "Community register (duplicate rejection)",
+            duplicate_handled,
+            f"Status: {response2.status_code}"
+        )
+        
+        return passed and duplicate_handled
+        
     except Exception as e:
-        print(f"❌ FAIL - {e}")
-        test_results.append(("MongoDB persistence", "FAIL"))
-    
-    # Summary
-    print("\n" + "="*80)
-    print("TEST SUMMARY")
-    print("="*80)
-    
-    passed = sum(1 for _, result in test_results if result == "PASS")
-    total = len(test_results)
-    
-    for test_name, result in test_results:
-        status = "✅" if result == "PASS" else "❌"
-        print(f"{status} {test_name}: {result}")
-    
-    print(f"\nTotal: {passed}/{total} tests passed ({passed*100//total}%)")
-    
-    if passed == total:
-        print("\n🎉 ALL TESTS PASSED!")
-        return True
-    else:
-        print(f"\n⚠️  {total - passed} test(s) failed")
+        print(f"ERROR: {str(e)}")
+        print_test("Community register", False, f"Exception: {str(e)}")
         return False
 
-if __name__ == "__main__":
+def test_health_check():
+    """Test GET /api/health"""
+    print("=" * 80)
+    print("TEST 4: Health Check (GET /api/health)")
+    print("=" * 80)
+    
     try:
-        success = test_community_registration()
-        exit(0 if success else 1)
+        url = f"{BASE_URL}/health"
+        
+        response = requests.get(url)
+        print(f"Status: {response.status_code}")
+        print(f"Response: {json.dumps(response.json(), indent=2)}")
+        
+        data = response.json()
+        
+        # Check for expected structure
+        passed = (
+            response.status_code == 200 and
+            data.get("overallStatus") == "operational" and
+            "services" in data and
+            len(data.get("services", [])) == 13 and
+            "incidents" in data and
+            "scheduledMaintenance" in data
+        )
+        
+        print_test(
+            "Health check",
+            passed,
+            f"Status: {response.status_code}, Services: {len(data.get('services', []))}, Overall: {data.get('overallStatus')}"
+        )
+        
+        return passed
+        
     except Exception as e:
-        print(f"\n❌ FATAL ERROR: {e}")
-        import traceback
-        traceback.print_exc()
-        exit(1)
+        print(f"ERROR: {str(e)}")
+        print_test("Health check", False, f"Exception: {str(e)}")
+        return False
+
+def test_admin_community_members(admin_cookies):
+    """Test GET /api/admin/community-members with admin cookie"""
+    print("=" * 80)
+    print("TEST 5: Admin Community Members (GET /api/admin/community-members)")
+    print("=" * 80)
+    
+    if not admin_cookies:
+        print("SKIP: No admin cookies available")
+        print_test("Admin community members", False, "No admin cookies")
+        return False
+    
+    try:
+        url = f"{BASE_URL}/admin/community-members"
+        
+        response = requests.get(url, cookies=admin_cookies)
+        print(f"Status: {response.status_code}")
+        print(f"Response: {json.dumps(response.json(), indent=2)[:500]}...")  # Truncate long response
+        
+        data = response.json()
+        
+        # Check for expected structure
+        passed = (
+            response.status_code == 200 and
+            data.get("ok") == True and
+            "items" in data and
+            "counts" in data and
+            "facets" in data
+        )
+        
+        print_test(
+            "Admin community members",
+            passed,
+            f"Status: {response.status_code}, Items: {len(data.get('items', []))}"
+        )
+        
+        return passed
+        
+    except Exception as e:
+        print(f"ERROR: {str(e)}")
+        print_test("Admin community members", False, f"Exception: {str(e)}")
+        return False
+
+def main():
+    """Run all backend sanity tests"""
+    print("\n" + "=" * 80)
+    print("BACKEND API SANITY TESTS - DEPLOYMENT BUG FIX VERIFICATION")
+    print("Testing that Suspense boundary changes didn't break backend APIs")
+    print("=" * 80 + "\n")
+    
+    results = []
+    
+    # Test 1: Retailer login
+    retailer_login_passed, retailer_cookies = test_retailer_login()
+    results.append(("Retailer Login", retailer_login_passed))
+    
+    # Test 2: Admin login
+    admin_login_passed, admin_cookies = test_admin_login()
+    results.append(("Admin Login", admin_login_passed))
+    
+    # Test 3: Community register
+    community_register_passed = test_community_register()
+    results.append(("Community Register", community_register_passed))
+    
+    # Test 4: Health check
+    health_check_passed = test_health_check()
+    results.append(("Health Check", health_check_passed))
+    
+    # Test 5: Admin community members
+    admin_community_passed = test_admin_community_members(admin_cookies)
+    results.append(("Admin Community Members", admin_community_passed))
+    
+    # Summary
+    print("\n" + "=" * 80)
+    print("TEST SUMMARY")
+    print("=" * 80)
+    
+    passed_count = sum(1 for _, passed in results if passed)
+    total_count = len(results)
+    
+    for name, passed in results:
+        status = "✅ PASS" if passed else "❌ FAIL"
+        print(f"{status}: {name}")
+    
+    print("\n" + "=" * 80)
+    print(f"TOTAL: {passed_count}/{total_count} tests passed ({passed_count/total_count*100:.1f}%)")
+    print("=" * 80 + "\n")
+    
+    return passed_count == total_count
+
+if __name__ == "__main__":
+    success = main()
+    exit(0 if success else 1)

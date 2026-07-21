@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { Shield, User, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from 'lucide-react'
@@ -8,6 +8,14 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 export default function AdminLoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen grid place-items-center bg-slate-950 text-slate-400 text-sm">Loading…</div>}>
+      <AdminLoginInner />
+    </Suspense>
+  )
+}
+
+function AdminLoginInner() {
   const router = useRouter()
   const params = useSearchParams()
   const next = params.get('next') || '/admin/dashboard'

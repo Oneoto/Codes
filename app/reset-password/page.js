@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
  * /reset-password?token=xxx
  * Validates token → prompts new password → confirms → logs user in.
  */
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { motion } from 'framer-motion'
@@ -29,6 +29,14 @@ const strength = (pw) => {
 }
 
 export default function ResetPasswordPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen grid place-items-center bg-slate-950 text-slate-400 text-sm">Loading…</div>}>
+      <ResetPasswordInner />
+    </Suspense>
+  )
+}
+
+function ResetPasswordInner() {
   const params = useSearchParams()
   const router = useRouter()
   const token = params.get('token') || ''

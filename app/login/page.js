@@ -1,7 +1,7 @@
 'use client'
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -391,9 +391,17 @@ function LeftPanel() {
 
 /* ------------------------------ PAGE ------------------------------ */
 export default function LoginPage() {
-  const [mode, setMode] = useState('email')
+  return (
+    <Suspense fallback={<div className="min-h-screen grid place-items-center bg-slate-950 text-slate-400 text-sm">Loading…</div>}>
+      <LoginInner />
+    </Suspense>
+  )
+}
+
+function LoginInner() {
   const router = useRouter()
   const params = useSearchParams()
+  const [mode, setMode] = useState('email')
   const next = params.get('next')
 
   function onSuccess(user) {
