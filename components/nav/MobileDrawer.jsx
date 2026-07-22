@@ -72,7 +72,7 @@ export default function MobileDrawer({ open, onClose, activeHref = '' }) {
 
             <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
               {/* Home */}
-              <DrawerLink href="#home" active={isActive('#home')} onClose={onClose} icon={<Home className="h-4 w-4" />}>Home</DrawerLink>
+              <DrawerLink href="/#home" active={isActive('#home') || isActive('/')} onClose={onClose} icon={<Home className="h-4 w-4" />}>Home</DrawerLink>
 
               {/* Marketplace accordion */}
               <MobileAccordion title="Marketplace" defaultOpen={MARKETPLACE_ITEMS.some((i) => isActive(i.href))}>

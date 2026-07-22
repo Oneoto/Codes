@@ -62,8 +62,8 @@ export default function Header({ showBreadcrumbs = false, invert = false }) {
                 : 'bg-transparent py-3',
             )}
           >
-            {/* Left — Logo (preserved) */}
-            <Link href="#home" aria-label="Procur home" className="flex items-center gap-2 group outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-2xl">
+            {/* Left — Logo (preserved). Always route to home '/' so it works from any sub-page. */}
+            <Link href="/" aria-label="Procur home" className="flex items-center gap-2 group outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-2xl">
               <div className="relative h-14 w-14 rounded-2xl bg-white grid place-items-center shadow-soft border border-slate-100 overflow-hidden transition-transform group-hover:scale-105">
                 <img src="/procur-logo.png" alt="Procur" className="h-11 w-11 object-contain" />
               </div>
@@ -71,7 +71,7 @@ export default function Header({ showBreadcrumbs = false, invert = false }) {
 
             {/* Center — Primary nav */}
             <nav aria-label="Primary" className="hidden lg:flex items-center gap-1">
-              <NavItem href="#home" active={active === '#home'} invert={invert}>Home</NavItem>
+              <NavItem href="/#home" active={active === '#home' || active === '/'} invert={invert}>Home</NavItem>
               <MarketplaceDropdown activeHref={active} invert={invert} />
               <CreatorConnectItem active={active === '#creator-connect'} invert={invert} />
               <ResourcesDropdown activeHref={active} invert={invert} />
@@ -100,7 +100,7 @@ export default function Header({ showBreadcrumbs = false, invert = false }) {
           {crumbs.length > 0 && (
             <nav aria-label="Breadcrumb" className="mt-2 px-2">
               <ol className="flex items-center gap-1.5 text-xs text-slate-500">
-                <li><a href="#home" className="hover:text-blue-700">Home</a></li>
+                <li><a href="/#home" className="hover:text-blue-700">Home</a></li>
                 {crumbs.map((c, i) => (
                   <li key={c.href} className="inline-flex items-center gap-1.5">
                     <span aria-hidden="true" className="text-slate-300">/</span>

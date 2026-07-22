@@ -5000,3 +5000,94 @@ agent_communication:
       All backend APIs are working correctly with no regressions. The application
       is ready for production deployment.
 
+
+frontend:
+  - task: "Header navigation + Logo routing bug fix (subpage → homepage anchors)"
+    implemented: true
+    working: "NA"
+    file: "/app/components/nav/nav-config.js, /app/components/nav/Header.jsx, /app/components/nav/MobileDrawer.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          User reported that on sub-pages (e.g. /creator-connect):
+            - Clicking the Logo did not navigate back to the homepage.
+            - Clicking "Home" in the top nav did nothing.
+            - Clicking "For Retailers" (Marketplace → For Retailers) did nothing.
+          Root cause: nav items used bare hash hrefs like "#home", "#retailers",
+          "#manufacturers", "#categories", "#workflow", "#faq", "#contact".
+          Those anchors only exist on the landing page (/), so on any other
+          route the browser had nothing to scroll to and no navigation happened.
+
+          FIX (kept minimal, no visual/UX change):
+            1. /app/components/nav/nav-config.js — MARKETPLACE_GROUPS,
+               RESOURCE_ITEMS and PRIMARY_NAV: every '#xxx' href replaced with
+               '/#xxx' so it always routes to homepage + anchor.
+               resolveBreadcrumbs() updated to normalise both variants.
+            2. /app/components/nav/Header.jsx — Logo <Link href="#home"> → "/"
+               so it does a proper SPA navigation to homepage.  Home NavItem
+               href="#home" → "/#home"; active state now also matches "/".
+               Breadcrumb Home <a href="#home"> → "/#home".
+            3. /app/components/nav/MobileDrawer.jsx — Home DrawerLink same
+               update ("#home" → "/#home", active also true when pathname "/").
+
+          Manual verification via headless browser:
+            - From /creator-connect → click "Home" → lands on /#home ✅
+            - From /creator-connect → hover Marketplace → click "For Retailers"
+              → lands on /#retailers and scrolls to the section ✅
+            - Logo href now resolves to "/" (not "#home") ✅
+            - Logo image (/procur-logo.png) still renders (44×44 in header).
+
+          Needs the frontend testing agent to verify the same flows from
+          multiple sub-pages (/creator-connect, /warehouse, /procur-express,
+          /about, /careers, /community) and to confirm the mobile drawer.
+
+metadata:
+  updated_by: "main_agent"
+  navbar_fix_test_sequence: 1
+
+test_plan:
+  current_focus:
+    - "Header navigation + Logo routing bug fix (subpage → homepage anchors)"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Please verify the Header navigation + Logo bug fix on the landing site.
+      No credentials required — this is a public marketing-site test.
+
+      Base URL: process.env.NEXT_PUBLIC_BASE_URL
+
+      TEST FLOW (from at LEAST 2 different sub-pages, e.g. /creator-connect
+      and /procur-express):
+
+        A. Load the sub-page.  Assert the logo image "/procur-logo.png" is
+           rendered inside the header (element visible, natural size > 0).
+        B. Click the Logo (a[aria-label="Procur home"]).
+           -> URL must become "/" (root).  Header must still be visible.
+        C. Go back to the sub-page.  Click the "Home" nav link
+           (visible link with href="/#home", NOT the sr-only skip link).
+           -> URL must contain "/#home".
+        D. Go back to the sub-page.  Hover (or click on touch) the
+           "Marketplace" trigger.  The mega menu opens.  Click "For Retailers"
+           (a[href="/#retailers"]).
+           -> URL must contain "/#retailers".  The retailers section must be
+              visible / scrolled into view on the homepage.
+        E. Repeat D with "For Manufacturers" (/#manufacturers) and
+           "Categories" (/#categories) and "How It Works" (/#workflow).
+        F. From /creator-connect click the Resources dropdown → click "FAQ"
+           (/#faq).  URL must contain "/#faq".
+        G. Mobile drawer (viewport 390×844):
+           - Load /creator-connect, tap the hamburger button.
+           - Drawer opens, tap "Home" → URL "/#home".
+           - Reopen drawer on /creator-connect, expand Marketplace, tap
+             "For Retailers" → URL "/#retailers".
+
+      Report any link whose href is still a bare "#xxx" (missing leading "/")
+      or whose click does NOT change the URL.
