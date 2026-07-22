@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Settings, Save, Loader2, CheckCircle2, AlertCircle, Percent, IndianRupee, Power, UserPlus } from 'lucide-react'
+import { Settings, Save, Loader2, CheckCircle2, AlertCircle, Percent, IndianRupee, Power, UserPlus, Trash2, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -96,8 +96,173 @@ export default function AdminSettings() {
         </div>
       </CardContent></Card>
 
+      <DangerZone />
+
       <div className="text-xs text-slate-500 text-center">Changes are applied immediately when saved.</div>
     </div>
+  )
+}
+
+/* ---------- Danger Zone: Reset Demo Data ---------- */
+function DangerZone() {
+  const [open, setOpen] = useState(false)
+  const [confirmText, setConfirmText] = useState('')
+  const [running, setRunning] = useState(false)
+  const [result, setResult] = useState(null)  // { ok, message?, error?, deleted? }
+
+  async function runReset() {
+    setRunning(true); setResult(null)
+    try {
+      const res = await fetch('/api/admin/reset-demo-data', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE-ALL' }),
+      })
+      const d = await res.json()
+      if (!res.ok || !d.ok) {
+        setResult({ ok: false, error: d.error || 'Reset failed.' })
+      } else {
+        setResult({ ok: true, message: d.message, deleted: d.deleted })
+        setConfirmText('')
+        setTimeout(() => setOpen(false), 3500)
+      }
+    } catch (e) {
+      setResult({ ok: false, error: e.message || 'Network error.' })
+    } finally { setRunning(false) }
+  }
+
+  const canRun = confirmText === 'DELETE-ALL' && !running
+
+  return (
+    <>
+      <Card className="rounded-2xl border-red-200 bg-red-50/30">
+        <CardContent className="p-6">
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-xl bg-red-100 text-red-700 grid place-items-center shrink-0">
+              <ShieldAlert className="h-5 w-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-lg font-bold text-slate-900">Danger Zone</h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Irreversible actions. Please read the description carefully before proceeding.
+              </p>
+
+              <div className="mt-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 rounded-xl bg-white border border-red-200 p-4">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900">Reset Demo Data</div>
+                  <div className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Wipes ALL products, orders, seller orders, RFQs, bargains, notifications,
+                    warehouse inquiries, promo redemptions and creators — plus resets their
+                    counters. <span className="font-semibold">Admin, Super Admin and Demo login
+                    accounts are preserved.</span>
+                  </div>
+                </div>
+                <Button
+                  onClick={() => { setOpen(true); setResult(null); setConfirmText('') }}
+                  variant="outline"
+                  className="rounded-xl h-10 border-red-300 text-red-700 hover:bg-red-100 hover:text-red-800 shrink-0"
+                >
+                  <Trash2 className="h-4 w-4 mr-2" /> Reset Demo Data
+                </Button>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Confirmation Modal */}
+      {open && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+             role="dialog" aria-modal="true" onClick={() => !running && setOpen(false)}>
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200"
+               onClick={(e) => e.stopPropagation()}>
+            <div className="p-6 border-b border-slate-100 flex items-start gap-3">
+              <div className="h-11 w-11 rounded-xl bg-red-100 text-red-700 grid place-items-center shrink-0">
+                <ShieldAlert className="h-6 w-6" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-lg font-bold text-slate-900">Reset all demo data?</h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  This will permanently delete every product, order, seller order, RFQ, bargain,
+                  notification, warehouse inquiry, promo redemption and creator profile in the
+                  database. Login accounts (admin / demo users) will be preserved.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">
+                  Type <span className="font-mono text-red-600">DELETE-ALL</span> to confirm
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  disabled={running}
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  placeholder="DELETE-ALL"
+                  className="mt-1 w-full h-11 px-3 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-red-500 focus:ring-4 focus:ring-red-100 disabled:bg-slate-50"
+                />
+              </div>
+
+              {result?.error && (
+                <div className="inline-flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 w-full">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{result.error}</span>
+                </div>
+              )}
+              {result?.ok && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  <div className="inline-flex items-start gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span className="font-semibold">{result.message}</span>
+                  </div>
+                  {result.deleted && (
+                    <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] font-mono">
+                      {Object.entries(result.deleted)
+                        .filter(([, v]) => v > 0)
+                        .map(([k, v]) => (
+                          <div key={k} className="flex justify-between">
+                            <span className="text-emerald-700">{k}</span>
+                            <span className="font-bold">−{v}</span>
+                          </div>
+                        ))}
+                      {Object.values(result.deleted).every((v) => v === 0) && (
+                        <div className="col-span-2 text-emerald-700">Nothing to delete — DB was already empty.</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="p-6 pt-0 flex items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setOpen(false)}
+                disabled={running}
+                className="rounded-xl h-10"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={runReset}
+                disabled={!canRun}
+                className="rounded-xl h-10 bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {running ? (
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Deleting…</>
+                ) : (
+                  <><Trash2 className="h-4 w-4 mr-2" /> Delete Everything</>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
