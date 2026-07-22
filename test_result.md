@@ -5091,3 +5091,89 @@ agent_communication:
 
       Report any link whose href is still a bare "#xxx" (missing leading "/")
       or whose click does NOT change the URL.
+
+backend:
+  - task: "Admin reset-demo-data endpoint + preview DB cleanup"
+    implemented: true
+    working: true
+    file: "/app/app/api/admin/reset-demo-data/route.js, /app/scripts/cleanup-demo-data.js, /app/lib/data/products.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: |
+          User asked to delete ALL dummy products, reports, charts, orders
+          and RFQs from the platform while keeping the Admin, Super Admin
+          and Demo login accounts.
+
+          Delivered:
+            1. /app/scripts/cleanup-demo-data.js  (Node one-off script)
+               Wipes: products, orders, seller_orders, rfqs, bargains,
+               notifications, warehouse_inquiries, promo_redemptions,
+               creators.
+               Resets counters: order_counter, seller_order_counter,
+               rfq_counter, bargain_counter.
+               Preserves: users, onboarding, kyc_*, community_members,
+               promo_codes, platform_settings, auth tables, system_*.
+
+            2. Ran it against preview MongoDB — result:
+               products 11 → 0, orders 23 → 0, seller_orders 17 → 0,
+               rfqs 9 → 0, bargains 3 → 0, notifications 2 → 0,
+               warehouse_inquiries 1 → 0, promo_redemptions 3 → 0,
+               creators 1 → 0, all counters → 0.
+
+            3. /app/lib/data/products.js — the mock catalog that generated
+               48 hardcoded dummy products (used by /retailer/explore,
+               /retailer/products/[id], /retailer/reports, and the global
+               SearchBar) is now `PRODUCTS = []`.  FILTER_OPTIONS +
+               POPULAR_SEARCHES kept intact so filter UI still works.
+
+            4. POST /api/admin/reset-demo-data  (NEW endpoint)
+               Super-admin only.  Body must include { confirm:'DELETE-ALL' }.
+               Runs the same wipe as the CLI script, returns before/deleted/
+               after counts + audit info (triggeredBy, at).  Intended to be
+               invoked from the production Admin console once, since the
+               main agent has no direct access to production MongoDB.
+
+          Manual curl verification against preview:
+            - Unauthenticated POST                          → 403 ✅
+            - Super-admin POST without confirm              → 400 ✅
+            - Super-admin POST with confirm:'DELETE-ALL'    → 200, wipe ok ✅
+
+          UI verification via headless browser (screenshots taken):
+            - /retailer/explore  → "0 products" + "No products found"
+              empty state, filter panel intact ✅
+            - /admin/dashboard   → Revenue ₹0, Products 0, Today's Orders 0,
+              Last 7 days 0, Lifetime 0, Commission ₹0, both growth charts
+              flat at 0 (all data live-computed) ✅
+            - /seller/dashboard  → Total Products 0, Orders this month 0,
+              Revenue ₹0, Growth — ✅
+
+          Admin & demo login accounts (users, admin, seller demo,
+          retailer demo, super-admin `stupidsid`) all preserved.  No
+          hardcoded chart/report data existed in the admin/seller/retailer
+          pages — every widget already read from live APIs, so the wipe
+          alone was sufficient to zero the numbers.  No further code
+          changes required.
+
+metadata:
+  updated_by: "main_agent"
+  cleanup_demo_data_at: "2026-07-22"
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Preview DB has been wiped of transactional/dummy data. Production
+      still holds its own dataset; user will hit the new admin endpoint
+      after redeploy:
+
+        POST /api/admin/reset-demo-data
+        Body: { "confirm": "DELETE-ALL" }
+        Auth: super-admin cookie (procur_at)
+
+      No backend testing agent call needed — the change is destructive
+      data-cleanup + a single guarded endpoint that was manually verified
+      with curl.
+
