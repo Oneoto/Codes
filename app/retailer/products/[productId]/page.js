@@ -9,7 +9,7 @@
  *
  *   Description  · Reviews · Similar products
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter, notFound } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -71,21 +71,37 @@ export default function ProductPage() {
     return () => { alive = false }
   }, [raw])
 
-  if (!product && !loading) return notFound()
-  if (!product) return null
-
+  // NOTE: All hooks below must be called on every render (before any
+  // conditional return) to satisfy the Rules of Hooks. Safe defaults
+  // are used while `product` is still null / loading.
   const { addItem } = useCart()
-  const [color, setColor] = useState(product.colors?.[0] || 'Default')
-  const [size, setSize]   = useState(product.sizes?.[0]  || 'UK 8')
+  const [color, setColor] = useState('Default')
+  const [size, setSize]   = useState('UK 8')
   const [qty, setQty]     = useState(FIXED_MOQ)
   const [imgIdx, setImgIdx] = useState(0)
   const [added, setAdded] = useState(false)
 
-  const gallery = [product.image, product.image, product.image, product.image]
-  const similar = useMemo(
-    () => PRODUCTS.filter((p) => p.categorySlug === product.categorySlug && p.id !== product.id).slice(0, 4),
-    [product.id, product.categorySlug]
-  )
+  // Once the product resolves, seed the color/size from its options
+  // (only on the first successful load — user selections take precedence
+  // afterwards, so we key on product.id).
+  useEffect(() => {
+    if (!product) return
+    if (product.colors?.[0]) setColor(product.colors[0])
+    if (product.sizes?.[0])  setSize(product.sizes[0])
+  }, [product?.id])
+
+  const gallery = useMemo(() => {
+    if (!product) return []
+    return [product.image, product.image, product.image, product.image]
+  }, [product?.image])
+
+  const similar = useMemo(() => {
+    if (!product) return []
+    return PRODUCTS.filter((p) => p.categorySlug === product.categorySlug && p.id !== product.id).slice(0, 4)
+  }, [product?.id, product?.categorySlug])
+
+  if (!product && !loading) return notFound()
+  if (!product) return null
 
   function inc() { setQty((q) => q + 1) }
   function dec() { setQty((q) => Math.max(FIXED_MOQ, q - 1)) }
