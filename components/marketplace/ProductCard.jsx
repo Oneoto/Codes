@@ -40,7 +40,12 @@ export default function ProductCard({ product, index = 0, saved, onToggleSave, c
           {discount >= 40 && (
             <span className="absolute top-3 left-3 rounded-full bg-red-500 text-white text-[10px] font-bold px-2 py-0.5">-{discount}%</span>
           )}
-          {readyStock && (
+          {readyStock === false ? (
+            <>
+              <span className="absolute top-3 right-3 rounded-full bg-red-500/95 text-white text-[10px] font-semibold px-2 py-0.5 backdrop-blur">Out of Stock</span>
+              <span className="absolute inset-0 bg-white/40 pointer-events-none" aria-hidden="true" />
+            </>
+          ) : readyStock && (
             <span className="absolute top-3 right-3 rounded-full bg-emerald-500/95 text-white text-[10px] font-semibold px-2 py-0.5 backdrop-blur">Ready Stock</span>
           )}
           <button onClick={(e) => { e.preventDefault(); onToggleSave?.(p) }} aria-label="Save"

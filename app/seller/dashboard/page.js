@@ -23,10 +23,12 @@ export default function SellerDashboardPage() {
   const { user } = useAuthUser()
   const [hourOfDay, setHourOfDay] = useState(null)
   const [stats, setStats] = useState({
-    totalProducts: 0,
+    totalProducts:   0,
+    liveProducts:    0,
+    outOfStock:      0,
     ordersThisMonth: 0,
-    revenue: 0,
-    growth: null,     // percentage vs previous month, or null when N/A
+    revenue:         0,
+    growth:          null,
   })
   const [loading, setLoading] = useState(true)
 
@@ -79,6 +81,8 @@ export default function SellerDashboardPage() {
 
         setStats({
           totalProducts:   products.length,
+          liveProducts:    products.filter((p) => p.readyStock !== false).length,
+          outOfStock:      products.filter((p) => p.readyStock === false).length,
           ordersThisMonth: thisMonthOrders.length,
           revenue:         monthRevenue,
           growth,
@@ -99,7 +103,9 @@ export default function SellerDashboardPage() {
   }
 
   const kpis = [
-    { label: 'Total Products',    value: String(stats.totalProducts),   icon: Layers,      color: 'from-blue-500 to-indigo-600' },
+    { label: 'Total Products',    value: String(stats.totalProducts),   icon: Layers,      color: 'from-blue-500 to-indigo-600',
+      href: '/seller/products',
+      subtitle: `${stats.liveProducts} live · ${stats.outOfStock} out of stock` },
     { label: 'Orders This Month', value: String(stats.ordersThisMonth), icon: ShoppingBag, color: 'from-emerald-500 to-teal-600' },
     { label: 'Revenue',           value: formatInr(stats.revenue),      icon: IndianRupee, color: 'from-violet-500 to-purple-600' },
     { label: 'Growth',
@@ -108,8 +114,8 @@ export default function SellerDashboardPage() {
   ]
 
   const actions = [
-    { title: 'Add Single Product', description: 'List a new SKU on the marketplace',  icon: Package,      href: '/seller/products/new-single', tone: 'blue' },
-    { title: 'Add Bulk Product',   description: 'Upload multiple products via CSV',    icon: Upload,       href: '/seller/products/new-bulk',   tone: 'violet' },
+    { title: 'My Products',        description: 'View & manage your listed inventory', icon: Layers,       href: '/seller/products',           tone: 'blue' },
+    { title: 'Add Single Product', description: 'List a new SKU on the marketplace',   icon: Package,      href: '/seller/products/new-single', tone: 'violet' },
     { title: 'Order Details',      description: 'Manage incoming purchase orders',     icon: ClipboardList,href: '/seller/orders',              tone: 'amber' },
   ]
 
@@ -126,21 +132,28 @@ export default function SellerDashboardPage() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpis.map((k, i) => (
-          <motion.div key={k.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
-            <Card className="rounded-2xl border-slate-200">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className={cn('h-11 w-11 rounded-xl bg-gradient-to-br grid place-items-center shrink-0 text-white shadow-sm', k.color)}>
-                  <k.icon className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{k.label}</div>
-                  <div className="text-xl font-bold text-slate-900 truncate">{k.value}</div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
+        {kpis.map((k, i) => {
+          const CardWrapper = k.href ? Link : 'div'
+          const wrapperProps = k.href ? { href: k.href } : {}
+          return (
+            <motion.div key={k.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+              <CardWrapper {...wrapperProps} className={cn('block', k.href && 'group')}>
+                <Card className={cn('rounded-2xl border-slate-200 h-full', k.href && 'hover:border-slate-300 hover:shadow-sm transition')}>
+                  <CardContent className="p-4 flex items-center gap-3">
+                    <div className={cn('h-11 w-11 rounded-xl bg-gradient-to-br grid place-items-center shrink-0 text-white shadow-sm', k.color)}>
+                      <k.icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{k.label}</div>
+                      <div className="text-xl font-bold text-slate-900 truncate">{k.value}</div>
+                      {k.subtitle && <div className="mt-0.5 text-[10px] text-slate-500 truncate">{k.subtitle}</div>}
+                    </div>
+                  </CardContent>
+                </Card>
+              </CardWrapper>
+            </motion.div>
+          )
+        })}
       </div>
 
       {/* Welcome banner */}

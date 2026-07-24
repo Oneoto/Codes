@@ -696,6 +696,23 @@ export async function POST(request, { params }) {
       return json({ ok: true, created, failed, total: rows.length }, 201)
     }
 
+    /* -------------------- Seller Products: toggle stock -------------------- */
+    // POST /api/seller/products/{id}/stock   Body: { readyStock: bool }
+    if (path.startsWith('seller/products/') && path.endsWith('/stock')) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can update stock.' }, 403)
+      }
+      const id = path.slice('seller/products/'.length, -('/stock'.length))
+      const { updateProductStock } = await import('@/lib/products/product-service')
+      const readyStock = Boolean(body?.readyStock)
+      const result = await updateProductStock(id, s.userId, readyStock)
+      if (!result.ok) return json(result, result.code === 'NOT_FOUND' ? 404 : 400)
+      return json(result)
+    }
+
     /* -------------------- Seller Orders: status update -------------------- */
     // POST /api/seller/orders/{id}/status   Body: { status, reason? }
     if (path.startsWith('seller/orders/') && path.endsWith('/status')) {
