@@ -295,7 +295,6 @@ function ProductRow({ product: p, busy, onToggle, onEdit }) {
             </div>
             <div className="mt-1.5 text-xs text-slate-600 inline-flex items-center gap-3 flex-wrap">
               <span>Base: <span className="font-bold text-slate-900">₹{Number(p.mrp || 0).toLocaleString('en-IN')}</span></span>
-              <span>Retailer sees: <span className="font-bold text-blue-700">₹{Number(p.retailerPrice || 0).toLocaleString('en-IN')}</span></span>
               <span>You get: <span className="font-bold text-emerald-700">₹{Number(p.payoutPrice || 0).toLocaleString('en-IN')}</span></span>
             </div>
           </div>
@@ -348,8 +347,7 @@ function EditProductModal({ product, onClose, onSaved, onError }) {
   const [errors,      setErrors]      = useState({})
 
   const mrpNum = Number(mrp) || 0
-  const retailerPreview = mrpNum > 0 ? Math.round(mrpNum * 1.2) : 0
-  const payoutPreview   = mrpNum > 0 ? Math.round(mrpNum * 0.9) : 0
+  const payoutPreview = mrpNum > 0 ? Math.round(mrpNum * 0.9) : 0
 
   async function save() {
     const patch = {
@@ -428,7 +426,7 @@ function EditProductModal({ product, onClose, onSaved, onError }) {
           </Field>
 
           {/* Price */}
-          <Field label="Base Price (₹)" error={errors.mrp} hint="Retailers see this +20%, you receive this −10% commission.">
+          <Field label="Base Price (₹)" error={errors.mrp}>
             <div className="relative">
               <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <input
@@ -439,15 +437,9 @@ function EditProductModal({ product, onClose, onSaved, onError }) {
               />
             </div>
             {mrpNum > 0 && (
-              <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
-                <div className="rounded-lg bg-blue-50 border border-blue-100 p-2">
-                  <div className="text-blue-600 font-semibold">Retailer sees</div>
-                  <div className="text-slate-900 font-bold">₹{retailerPreview.toLocaleString('en-IN')}</div>
-                </div>
-                <div className="rounded-lg bg-emerald-50 border border-emerald-100 p-2">
-                  <div className="text-emerald-600 font-semibold">You get (net)</div>
-                  <div className="text-slate-900 font-bold">₹{payoutPreview.toLocaleString('en-IN')}</div>
-                </div>
+              <div className="mt-2 rounded-lg bg-emerald-50 border border-emerald-100 p-2 text-[11px]">
+                <div className="text-emerald-600 font-semibold">You get (net payout)</div>
+                <div className="text-slate-900 font-bold text-sm">₹{payoutPreview.toLocaleString('en-IN')}</div>
               </div>
             )}
           </Field>
