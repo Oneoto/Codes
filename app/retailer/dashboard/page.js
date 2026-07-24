@@ -19,13 +19,52 @@ export default function RetailerDashboardPage() {
   const [now, setNow] = useState(new Date())
   const [refreshing, setRefreshing] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [stats, setStats] = useState({ newProducts: 0, inTransit: 0, totalPaid: 0 })
 
-  useEffect(() => { const t = setTimeout(() => setLoading(false), 500); return () => clearTimeout(t) }, [])
+  async function loadStats() {
+    try {
+      const [ordersRes, productsRes] = await Promise.all([
+        fetch('/api/orders', { credentials: 'include' }).then((r) => r.json()).catch(() => ({})),
+        fetch('/api/products').then((r) => r.json()).catch(() => ({})),
+      ])
+      const orders = Array.isArray(ordersRes?.orders) ? ordersRes.orders : []
+      const products = Array.isArray(productsRes?.products) ? productsRes.products : []
+
+      const inTransitStatuses = new Set(['shipped', 'dispatched', 'in_transit', 'out_for_delivery'])
+      const paidStatuses      = new Set(['delivered', 'completed', 'paid'])
+
+      const inTransit = orders.filter((o) => inTransitStatuses.has(String(o.status || '').toLowerCase())).length
+      const totalPaid = orders
+        .filter((o) => paidStatuses.has(String(o.status || '').toLowerCase()))
+        .reduce((sum, o) => sum + Number(o.total || 0), 0)
+
+      // Count products added in the last 30 days (falls back to total count).
+      const now = Date.now()
+      const THIRTY = 30 * 24 * 60 * 60 * 1000
+      const recent = products.filter((p) => {
+        const ts = p.createdAt ? Date.parse(p.createdAt) : NaN
+        return !isNaN(ts) && (now - ts) <= THIRTY
+      }).length
+
+      setStats({ newProducts: recent || products.length, inTransit, totalPaid })
+    } catch {}
+    setLoading(false)
+  }
+
+  useEffect(() => { loadStats() }, [])
+
+  function formatInr(n) {
+    const v = Number(n) || 0
+    if (v >= 1e7)  return '₹' + (v / 1e7).toFixed(v % 1e7 === 0 ? 0 : 1) + ' Cr'
+    if (v >= 1e5)  return '₹' + (v / 1e5).toFixed(v % 1e5 === 0 ? 0 : 1) + ' L'
+    if (v >= 1000) return '₹' + (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'K'
+    return '₹' + v.toLocaleString('en-IN')
+  }
 
   const kpis = [
-    { label: 'New Products Added by Platform', value: '128', delta: '+18%',  icon: Sparkles,          tone: 'blue'   },
-    { label: 'Orders in Transit',              value: '7',   delta: '-2',    icon: Truck,             tone: 'violet' },
-    { label: 'Total Amount Paid',              value: '₹ 4.8L', delta: '+9.2%', icon: CircleDollarSign, tone: 'green'  },
+    { label: 'Products in Catalogue',          value: String(stats.newProducts), icon: Sparkles,          tone: 'blue'   },
+    { label: 'Orders in Transit',              value: String(stats.inTransit),   icon: Truck,             tone: 'violet' },
+    { label: 'Total Amount Paid',              value: formatInr(stats.totalPaid), icon: CircleDollarSign, tone: 'green'  },
   ]
 
   const actions = [
@@ -36,7 +75,7 @@ export default function RetailerDashboardPage() {
 
   async function refresh() {
     setRefreshing(true)
-    await new Promise((r) => setTimeout(r, 700))
+    await loadStats()
     setNow(new Date())
     setRefreshing(false)
   }
