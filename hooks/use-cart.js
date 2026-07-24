@@ -29,9 +29,20 @@ function writeCart(items) {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(KEY, JSON.stringify(items))
-    // Notify other components/tabs
-    window.dispatchEvent(new CustomEvent('procur:cart-changed', { detail: { items } }))
   } catch { /* ignore quota errors */ }
+  // Notify other components/tabs on the NEXT microtask so we never fan out
+  // a setState into other subscribers while React is still committing the
+  // caller's own render (fixes “Cannot update a component while rendering
+  // a different component” warnings in strict mode).
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(() => {
+      try { window.dispatchEvent(new CustomEvent('procur:cart-changed', { detail: { items } })) } catch {}
+    })
+  } else {
+    setTimeout(() => {
+      try { window.dispatchEvent(new CustomEvent('procur:cart-changed', { detail: { items } })) } catch {}
+    }, 0)
+  }
 }
 
 function lineId(sku, color, size) {
