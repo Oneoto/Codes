@@ -70,23 +70,23 @@ export default function ExploreProductsPage() {
     const q = query.toLowerCase().trim()
     if (q) {
       out = out.filter((p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        p.manufacturer.name.toLowerCase().includes(q) ||
-        p.material.toLowerCase().includes(q))
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.id || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q) ||
+        (p.manufacturer?.name || '').toLowerCase().includes(q) ||
+        (p.material || '').toLowerCase().includes(q))
     }
     if (filters.categories?.length) out = out.filter((p) => filters.categories.includes(p.category))
-    if (filters.manufacturers?.length) out = out.filter((p) => filters.manufacturers.includes(p.manufacturer.name))
+    if (filters.manufacturers?.length) out = out.filter((p) => filters.manufacturers.includes(p.manufacturer?.name))
     if (filters.states?.length) out = out.filter((p) => filters.states.includes(p.state))
     if (filters.materials?.length) out = out.filter((p) => filters.materials.includes(p.material))
-    if (filters.colors?.length) out = out.filter((p) => p.colors.some((c) => filters.colors.includes(c)))
-    if (filters.sizes?.length) out = out.filter((p) => p.sizes.some((s) => filters.sizes.includes(s)))
+    if (filters.colors?.length) out = out.filter((p) => Array.isArray(p.colors) && p.colors.some((c) => filters.colors.includes(c)))
+    if (filters.sizes?.length) out = out.filter((p) => Array.isArray(p.sizes) && p.sizes.some((s) => filters.sizes.includes(s)))
     if (filters.genders?.length) out = out.filter((p) => filters.genders.includes(p.gender))
     if (filters.dispatch?.length) out = out.filter((p) => filters.dispatch.includes(p.dispatch))
-    if (filters.moqMax) out = out.filter((p) => p.moq <= filters.moqMax)
-    if (filters.priceMin) out = out.filter((p) => p.price >= filters.priceMin)
-    if (filters.priceMax) out = out.filter((p) => p.price <= filters.priceMax)
+    if (filters.moqMax) out = out.filter((p) => (p.moq ?? 0) <= filters.moqMax)
+    if (filters.priceMin) out = out.filter((p) => (p.price ?? p.retailerPrice ?? p.mrp ?? 0) >= filters.priceMin)
+    if (filters.priceMax) out = out.filter((p) => (p.price ?? p.retailerPrice ?? p.mrp ?? 0) <= filters.priceMax)
     if (filters.readyStock) out = out.filter((p) => p.readyStock)
     if (filters.verified) out = out.filter((p) => p.verified)
     if (filters.minRating) out = out.filter((p) => +p.rating >= filters.minRating)

@@ -213,7 +213,7 @@ export default function ProductPage() {
             <span className="text-slate-300">·</span>
             <span className="inline-flex items-center gap-1 text-slate-600">
               <TrendingUp className="h-4 w-4 text-emerald-600" />
-              <span className="font-semibold text-slate-900">{product.sold.toLocaleString('en-IN')}+ pairs</span> sold
+              <span className="font-semibold text-slate-900">{Number(product.sold || 0).toLocaleString('en-IN')}+ pairs</span> sold
             </span>
           </div>
 
