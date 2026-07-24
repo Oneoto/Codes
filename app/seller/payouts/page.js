@@ -56,6 +56,10 @@ export default function SellerPayoutsPage() {
       </CardContent>
     </Card>
   )
+  // Defensive — the API might have returned an unexpected shape or the
+  // component was unmounted before the fetch resolved. Fall back to the
+  // skeleton so we never destructure `null`.
+  if (!data) return <PayoutsSkeleton />
 
   const { preview, stats, history } = data
   const totals = preview?.totals || {}
