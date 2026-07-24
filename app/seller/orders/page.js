@@ -14,7 +14,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   ClipboardList, Inbox, ChevronRight, Search, RefreshCw, Filter, XCircle,
   CheckCircle2, Package, Truck, ThumbsUp, ThumbsDown, PackageCheck, MapPin,
-  Phone, Mail, Loader2, AlertCircle, Sparkles, ArrowRight, Store, Banknote,
+  Loader2, AlertCircle, Sparkles, ArrowRight, Store, Banknote,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -345,8 +345,9 @@ function OrderCard({ order, busy, onAccept, onReject, onReady, onDispatch, onDel
             </div>
             <div className="pt-2 border-t border-emerald-200/70 text-[11px] text-slate-600 space-y-0.5">
               <div className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" /> {a.city}, {a.state} — {a.pincode}</div>
-              <div className="inline-flex items-center gap-1"><Phone className="h-3 w-3" /> +91 {a.mobile}</div>
-              <div className="inline-flex items-center gap-1"><Mail className="h-3 w-3 shrink-0" /> <span className="truncate">{a.email}</span></div>
+              <div className="text-[10px] text-slate-500 mt-1">
+                Buyer contact details are kept private by Procur. Our logistics partner will reach the buyer directly at pickup / delivery.
+              </div>
             </div>
           </div>
         </div>
@@ -376,14 +377,14 @@ function OrderCard({ order, busy, onAccept, onReject, onReady, onDispatch, onDel
             </Button>
           )}
           {order.status === 'ready_for_dispatch' && (
-            <Button disabled={busy} onClick={onDispatch} className="rounded-xl bg-violet-600 hover:bg-violet-700 h-10">
-              {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Truck className="h-4 w-4 mr-2" />} Mark Dispatched
-            </Button>
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-violet-50 border border-violet-100 px-3 py-2 text-xs font-semibold text-violet-800">
+              <Truck className="h-4 w-4" /> Waiting for Procur logistics pickup
+            </div>
           )}
           {order.status === 'dispatched' && (
-            <Button disabled={busy} onClick={onDeliver} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 h-10">
-              {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />} Mark Delivered
-            </Button>
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-violet-50 border border-violet-100 px-3 py-2 text-xs font-semibold text-violet-800">
+              <Truck className="h-4 w-4" /> Dispatched by logistics
+            </div>
           )}
           {order.status === 'delivered' && (
             <div className="text-xs text-emerald-700 font-semibold inline-flex items-center gap-1.5">

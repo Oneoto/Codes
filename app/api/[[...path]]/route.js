@@ -711,9 +711,12 @@ export async function POST(request, { params }) {
         id, manufacturerId: s.userId,
         status: String(body?.status || '').trim(),
         reason: body?.reason,
+        role: s.role,
       })
       if (!result.ok) {
-        const status = result.code === 'NOT_FOUND' ? 404 : 400
+        const status = result.code === 'NOT_FOUND' ? 404
+                     : result.code === 'FORBIDDEN_STATUS' ? 403
+                     : 400
         return json(result, status)
       }
       return json(result)
