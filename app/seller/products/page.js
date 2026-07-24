@@ -17,6 +17,7 @@ import Image from 'next/image'
 import {
   Package, PackageCheck, PackageX, PlusCircle, Search, Loader2,
   CheckCircle2, XCircle, Ban, ChevronRight, ImageOff, Layers,
+  Pencil, IndianRupee, Boxes, Hash,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -28,9 +29,10 @@ export default function SellerProductsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState('all')  // 'all' | 'live' | 'out'
-  const [flash, setFlash] = useState(null)      // { type:'success'|'error', text:string }
-  const [busy, setBusy] = useState({})          // { [productId]: true }
+  const [filter, setFilter] = useState('all')      // 'all' | 'live' | 'out'
+  const [flash, setFlash] = useState(null)         // { type:'success'|'error', text:string }
+  const [busy, setBusy] = useState({})             // { [productId]: true }
+  const [editing, setEditing] = useState(null)     // product currently open in the edit modal
 
   async function load() {
     try {
@@ -196,9 +198,33 @@ export default function SellerProductsPage() {
       ) : (
         <div className="grid gap-3">
           {filtered.map((p) => (
-            <ProductRow key={p.id} product={p} busy={!!busy[p.id]} onToggle={() => toggleStock(p)} />
+            <ProductRow
+              key={p.id}
+              product={p}
+              busy={!!busy[p.id]}
+              onToggle={() => toggleStock(p)}
+              onEdit={() => setEditing(p)}
+            />
           ))}
         </div>
+      )}
+
+      {/* Edit Product Modal */}
+      {editing && (
+        <EditProductModal
+          product={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(updated) => {
+            setProducts((list) => list.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)))
+            setFlash({ type: 'success', text: `"${updated.name}" updated.` })
+            setEditing(null)
+            setTimeout(() => setFlash(null), 4000)
+          }}
+          onError={(text) => {
+            setFlash({ type: 'error', text })
+            setTimeout(() => setFlash(null), 5000)
+          }}
+        />
       )}
     </div>
   )
@@ -227,7 +253,7 @@ function Kpi({ label, value, icon: Icon, tone }) {
   )
 }
 
-function ProductRow({ product: p, busy, onToggle }) {
+function ProductRow({ product: p, busy, onToggle, onEdit }) {
   const outOfStock = p.readyStock === false
   const image = (Array.isArray(p.images) && p.images[0]) || null
 
@@ -264,6 +290,8 @@ function ProductRow({ product: p, busy, onToggle }) {
               <span>{p.category || 'Uncategorised'}</span>
               <span className="text-slate-300">·</span>
               <span>MOQ {p.moq ?? 5}</span>
+              <span className="text-slate-300">·</span>
+              <span>Stock {typeof p.stockQuantity === 'number' ? p.stockQuantity : 'unlimited'}</span>
             </div>
             <div className="mt-1.5 text-xs text-slate-600 inline-flex items-center gap-3 flex-wrap">
               <span>Base: <span className="font-bold text-slate-900">₹{Number(p.mrp || 0).toLocaleString('en-IN')}</span></span>
@@ -272,8 +300,16 @@ function ProductRow({ product: p, busy, onToggle }) {
             </div>
           </div>
 
-          {/* Action */}
-          <div className="shrink-0">
+          {/* Actions */}
+          <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center gap-2">
+            <Button
+              onClick={onEdit}
+              disabled={busy}
+              variant="outline"
+              className="rounded-xl h-10 border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              <Pencil className="h-4 w-4 mr-2" /> Edit
+            </Button>
             <Button
               onClick={onToggle}
               disabled={busy}
@@ -297,5 +333,174 @@ function ProductRow({ product: p, busy, onToggle }) {
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+/* ------------------ Edit Product Modal ------------------ */
+
+function EditProductModal({ product, onClose, onSaved, onError }) {
+  const [name,        setName]        = useState(product.name || '')
+  const [description, setDescription] = useState(product.description || '')
+  const [mrp,         setMrp]         = useState(String(product.mrp ?? ''))
+  const [moq,         setMoq]         = useState(String(product.moq ?? 5))
+  const [stockQty,    setStockQty]    = useState(product.stockQuantity == null ? '' : String(product.stockQuantity))
+  const [saving,      setSaving]      = useState(false)
+  const [errors,      setErrors]      = useState({})
+
+  const mrpNum = Number(mrp) || 0
+  const retailerPreview = mrpNum > 0 ? Math.round(mrpNum * 1.2) : 0
+  const payoutPreview   = mrpNum > 0 ? Math.round(mrpNum * 0.9) : 0
+
+  async function save() {
+    const patch = {
+      name:        name.trim(),
+      description: description.trim(),
+      mrp:         Number(mrp),
+      moq:         Number(moq),
+    }
+    // Only send stockQuantity when the user actually filled it in
+    if (String(stockQty).trim() !== '') patch.stockQuantity = Number(stockQty)
+
+    setSaving(true); setErrors({})
+    try {
+      const r = await fetch(`/api/seller/products/${product.id}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      })
+      const d = await r.json()
+      if (!r.ok || !d.ok) {
+        if (d.errors) setErrors(d.errors)
+        onError?.(d.error || 'Could not save the product.')
+        return
+      }
+      onSaved?.(d.product)
+    } catch (e) {
+      onError?.(e.message || 'Network error.')
+    } finally { setSaving(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+         role="dialog" aria-modal="true" onClick={() => !saving && onClose()}>
+      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto"
+           onClick={(e) => e.stopPropagation()}>
+        <div className="p-6 border-b border-slate-100 flex items-start gap-3">
+          <div className="h-11 w-11 rounded-xl bg-blue-100 text-blue-700 grid place-items-center shrink-0">
+            <Pencil className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h4 className="text-lg font-bold text-slate-900">Edit Product</h4>
+            <p className="text-xs text-slate-600 mt-0.5 truncate">{product.sku} — {product.name}</p>
+          </div>
+          <button
+            onClick={onClose}
+            disabled={saving}
+            className="h-8 w-8 rounded-lg hover:bg-slate-100 grid place-items-center text-slate-500"
+            aria-label="Close"
+          >
+            <XCircle className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {/* Name */}
+          <Field label="Product Name" error={errors.name}>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={saving}
+              className="w-full h-11 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+            />
+          </Field>
+
+          {/* Description */}
+          <Field label="Description" error={errors.description} hint="Detail helps retailers understand your product.">
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              disabled={saving}
+              rows={4}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm resize-none focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              placeholder="Materials, construction, care instructions, USP…"
+            />
+          </Field>
+
+          {/* Price */}
+          <Field label="Base Price (₹)" error={errors.mrp} hint="Retailers see this +20%, you receive this −10% commission.">
+            <div className="relative">
+              <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="number" min={1} value={mrp}
+                onChange={(e) => setMrp(e.target.value)}
+                disabled={saving}
+                className="w-full h-11 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              />
+            </div>
+            {mrpNum > 0 && (
+              <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
+                <div className="rounded-lg bg-blue-50 border border-blue-100 p-2">
+                  <div className="text-blue-600 font-semibold">Retailer sees</div>
+                  <div className="text-slate-900 font-bold">₹{retailerPreview.toLocaleString('en-IN')}</div>
+                </div>
+                <div className="rounded-lg bg-emerald-50 border border-emerald-100 p-2">
+                  <div className="text-emerald-600 font-semibold">You get (net)</div>
+                  <div className="text-slate-900 font-bold">₹{payoutPreview.toLocaleString('en-IN')}</div>
+                </div>
+              </div>
+            )}
+          </Field>
+
+          {/* MOQ + Stock */}
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="MOQ (min order)" error={errors.moq}>
+              <div className="relative">
+                <Hash className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="number" min={1} value={moq}
+                  onChange={(e) => setMoq(e.target.value)}
+                  disabled={saving}
+                  className="w-full h-11 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                />
+              </div>
+            </Field>
+            <Field label="Stock Quantity" error={errors.stockQuantity} hint="Set 0 to auto-mark as Out of Stock.">
+              <div className="relative">
+                <Boxes className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="number" min={0} value={stockQty}
+                  onChange={(e) => setStockQty(e.target.value)}
+                  disabled={saving}
+                  placeholder="Leave blank for unlimited"
+                  className="w-full h-11 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                />
+              </div>
+            </Field>
+          </div>
+        </div>
+
+        <div className="p-6 pt-0 flex items-center justify-end gap-2">
+          <Button variant="outline" onClick={onClose} disabled={saving} className="rounded-xl h-10">Cancel</Button>
+          <Button onClick={save} disabled={saving} className="rounded-xl h-10 bg-blue-600 hover:bg-blue-700 text-white">
+            {saving ? (<><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving…</>) : (<><CheckCircle2 className="h-4 w-4 mr-2" /> Save changes</>)}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Field({ label, hint, error, children }) {
+  return (
+    <div>
+      <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">{label}</label>
+      <div className="mt-1">{children}</div>
+      {error ? (
+        <p className="mt-1 text-xs text-red-600">{error}</p>
+      ) : hint ? (
+        <p className="mt-1 text-[11px] text-slate-500">{hint}</p>
+      ) : null}
+    </div>
   )
 }

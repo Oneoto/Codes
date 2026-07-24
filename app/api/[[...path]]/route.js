@@ -713,6 +713,22 @@ export async function POST(request, { params }) {
       return json(result)
     }
 
+    /* -------------------- Seller Products: edit fields -------------------- */
+    // POST /api/seller/products/{id}   Body: { name?, description?, mrp?, moq?, stockQuantity? }
+    if (path.startsWith('seller/products/') && path.split('/').length === 3) {
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Please log in.' }, 401)
+      if (s.role !== 'manufacturer' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only manufacturers can edit products.' }, 403)
+      }
+      const id = path.split('/')[2]
+      const { updateProduct } = await import('@/lib/products/product-service')
+      const result = await updateProduct(id, s.userId, body || {})
+      if (!result.ok) return json(result, result.code === 'NOT_FOUND' ? 404 : 400)
+      return json(result)
+    }
+
     /* -------------------- Seller Orders: status update -------------------- */
     // POST /api/seller/orders/{id}/status   Body: { status, reason? }
     if (path.startsWith('seller/orders/') && path.endsWith('/status')) {
