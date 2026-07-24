@@ -22,13 +22,89 @@ function greeting(name, hourOfDay) {
 export default function SellerDashboardPage() {
   const { user } = useAuthUser()
   const [hourOfDay, setHourOfDay] = useState(null)
+  const [stats, setStats] = useState({
+    totalProducts: 0,
+    ordersThisMonth: 0,
+    revenue: 0,
+    growth: null,     // percentage vs previous month, or null when N/A
+  })
+  const [loading, setLoading] = useState(true)
+
   useEffect(() => { setHourOfDay(new Date().getHours()) }, [])
 
+  useEffect(() => {
+    let alive = true
+    async function load() {
+      try {
+        const [prodRes, orderRes] = await Promise.all([
+          fetch('/api/products/mine', { credentials: 'include' }).then((r) => r.json()).catch(() => ({})),
+          fetch('/api/seller/orders',  { credentials: 'include' }).then((r) => r.json()).catch(() => ({})),
+        ])
+        if (!alive) return
+        const products = Array.isArray(prodRes?.products) ? prodRes.products : []
+        const orders   = Array.isArray(orderRes?.orders)  ? orderRes.orders  : []
+
+        const now  = new Date()
+        const yr   = now.getFullYear()
+        const mn   = now.getMonth()
+        const inMonth = (iso, y, m) => {
+          if (!iso) return false
+          const d = new Date(iso)
+          return d.getFullYear() === y && d.getMonth() === m
+        }
+
+        // Only earn revenue on successful (delivered) orders — everything
+        // else is pending / rejected.
+        const earnedStatuses = new Set(['delivered', 'completed', 'paid'])
+
+        const thisMonthOrders = orders.filter((o) => inMonth(o.createdAt, yr, mn))
+        // Previous month for growth calc
+        const prevYear  = mn === 0 ? yr - 1 : yr
+        const prevMonth = mn === 0 ? 11     : mn - 1
+        const prevOrders = orders.filter((o) => inMonth(o.createdAt, prevYear, prevMonth))
+
+        const monthRevenue = thisMonthOrders
+          .filter((o) => earnedStatuses.has(String(o.status || '').toLowerCase()))
+          .reduce((s, o) => s + Number(o.subtotal || 0), 0)
+        const prevRevenue  = prevOrders
+          .filter((o) => earnedStatuses.has(String(o.status || '').toLowerCase()))
+          .reduce((s, o) => s + Number(o.subtotal || 0), 0)
+
+        let growth = null
+        if (prevRevenue > 0) {
+          growth = ((monthRevenue - prevRevenue) / prevRevenue) * 100
+        } else if (monthRevenue > 0) {
+          growth = 100
+        }
+
+        setStats({
+          totalProducts:   products.length,
+          ordersThisMonth: thisMonthOrders.length,
+          revenue:         monthRevenue,
+          growth,
+        })
+      } catch {}
+      setLoading(false)
+    }
+    load()
+    return () => { alive = false }
+  }, [])
+
+  function formatInr(n) {
+    const v = Number(n) || 0
+    if (v >= 1e7)  return '₹' + (v / 1e7).toFixed(v % 1e7 === 0 ? 0 : 1) + ' Cr'
+    if (v >= 1e5)  return '₹' + (v / 1e5).toFixed(v % 1e5 === 0 ? 0 : 1) + ' L'
+    if (v >= 1000) return '₹' + (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'K'
+    return '₹' + v.toLocaleString('en-IN')
+  }
+
   const kpis = [
-    { label: 'Total Products',   value: '0',    icon: Layers,      color: 'from-blue-500 to-indigo-600' },
-    { label: 'Orders This Month',value: '0',    icon: ShoppingBag, color: 'from-emerald-500 to-teal-600' },
-    { label: 'Revenue',          value: '₹0',   icon: IndianRupee, color: 'from-violet-500 to-purple-600' },
-    { label: 'Growth',           value: '—',    icon: TrendingUp,  color: 'from-amber-500 to-orange-500' },
+    { label: 'Total Products',    value: String(stats.totalProducts),   icon: Layers,      color: 'from-blue-500 to-indigo-600' },
+    { label: 'Orders This Month', value: String(stats.ordersThisMonth), icon: ShoppingBag, color: 'from-emerald-500 to-teal-600' },
+    { label: 'Revenue',           value: formatInr(stats.revenue),      icon: IndianRupee, color: 'from-violet-500 to-purple-600' },
+    { label: 'Growth',
+      value: stats.growth === null ? '—' : `${stats.growth > 0 ? '+' : ''}${stats.growth.toFixed(1)}%`,
+      icon: TrendingUp, color: 'from-amber-500 to-orange-500' },
   ]
 
   const actions = [
