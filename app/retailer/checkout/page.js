@@ -42,7 +42,7 @@ const EMPTY_ADDR = {
 export default function CheckoutPage() {
   const router = useRouter()
   const { user } = useAuthUser()
-  const { items, subtotal, gst, platformFee, handlingFee, total, totalCount, hydrated, clear } = useCart()
+  const { items, subtotal, gst, platformFee, handlingFee, total, totalCount, hydrated, clear, removeItem } = useCart()
   const [method, setMethod] = useState('cod')
   const [addr, setAddr] = useState({ ...EMPTY_ADDR, fullName: user?.name || '', email: user?.email || '' })
   const [submitting, setSubmitting] = useState(false)
@@ -195,6 +195,24 @@ export default function CheckoutPage() {
         if (data.code === 'PROMO_INVALID' || data.code === 'INELIGIBLE' || data.code === 'RACE') {
           setAppliedPromo(null)
           setFlash(data.error || 'The promo code is no longer valid. Please review the total and try again.')
+        } else if (data.code === 'UNKNOWN_SKU') {
+          // Cart contains products that no longer exist in the catalog
+          // (e.g. they were deleted after this cart was created).
+          // Auto-prune those lines so the user can retry immediately.
+          const badSet = new Set(
+            (Array.isArray(data.unknownSkus) ? data.unknownSkus : [])
+              .map((s) => String(s))
+          )
+          const removed = items.filter((it) => badSet.has(String(it.sku)))
+          removed.forEach((it) => removeItem(it.id))
+          const remaining = items.length - removed.length
+          if (removed.length && remaining === 0) {
+            setFlash(`Your cart contained ${removed.length} product${removed.length > 1 ? 's' : ''} that ${removed.length > 1 ? 'are' : 'is'} no longer available. We\u2019ve cleared your cart — please add fresh items to continue.`)
+          } else if (removed.length) {
+            setFlash(`We removed ${removed.length} unavailable product${removed.length > 1 ? 's' : ''} from your cart. Please review your order and place it again.`)
+          } else {
+            setFlash(data.error || 'Some items in your cart are no longer available. Please refresh and try again.')
+          }
         } else {
           setFlash(data.error || 'Something went wrong. Please try again.')
         }
