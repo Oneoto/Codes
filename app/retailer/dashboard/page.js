@@ -8,18 +8,26 @@ import QuickAction from '@/components/dashboard/QuickAction'
 import { Button } from '@/components/ui/button'
 import { useAuthUser } from '@/hooks/use-auth-user'
 
-function greeting(name) {
-  const h = new Date().getHours()
-  const g = h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening'
-  return `${g}👋 ${name || 'there'}`
+function greeting(name, hourOfDay) {
+  // hourOfDay is undefined until the client has mounted — we deliberately
+  // return the same neutral text on the server so hydration doesn't
+  // mismatch when the server (UTC) and browser (e.g. IST) fall in
+  // different parts of the day.
+  const safeName = name || 'there'
+  if (typeof hourOfDay !== 'number') return `Welcome, ${safeName}`
+  const g = hourOfDay < 12 ? 'Good Morning' : hourOfDay < 17 ? 'Good Afternoon' : 'Good Evening'
+  return `${g}👋 ${safeName}`
 }
 
 export default function RetailerDashboardPage() {
   const { user } = useAuthUser()
-  const [now, setNow] = useState(new Date())
+  const [now, setNow] = useState(null)  // set on client to avoid SSR/IST date drift near midnight
   const [refreshing, setRefreshing] = useState(false)
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState({ newProducts: 0, inTransit: 0, totalPaid: 0 })
+  const [hourOfDay, setHourOfDay] = useState(null)  // set on client after mount
+
+  useEffect(() => { setHourOfDay(new Date().getHours()); setNow(new Date()) }, [])
 
   async function loadStats() {
     try {
@@ -85,13 +93,13 @@ export default function RetailerDashboardPage() {
       {/* Greeting */}
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900">{greeting(user?.name)}</h1>
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900">{greeting(user?.name, hourOfDay)}</h1>
           <p className="mt-1 text-sm text-slate-500">Welcome back to Procur.</p>
         </div>
         <div className="flex items-center gap-2 text-sm">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-slate-600">
             <Clock className="h-3.5 w-3.5" />
-            {now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+            {now ? now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
           </div>
           <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing} className="rounded-xl">
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} /> {refreshing ? 'Refreshing' : 'Refresh'}

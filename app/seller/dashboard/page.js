@@ -7,18 +7,22 @@ import {
   ShoppingBag, Layers, ArrowRight, Factory,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useAuthUser } from '@/hooks/use-auth-user'
 import { cn } from '@/lib/utils'
 
-function greeting(name) {
-  const h = new Date().getHours()
-  const g = h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening'
-  return `${g}, ${name || 'Manufacturer'}`
+function greeting(name, hourOfDay) {
+  const safeName = name || 'Manufacturer'
+  if (typeof hourOfDay !== 'number') return `Welcome, ${safeName}`
+  const g = hourOfDay < 12 ? 'Good Morning' : hourOfDay < 17 ? 'Good Afternoon' : 'Good Evening'
+  return `${g}, ${safeName}`
 }
 
 export default function SellerDashboardPage() {
   const { user } = useAuthUser()
+  const [hourOfDay, setHourOfDay] = useState(null)
+  useEffect(() => { setHourOfDay(new Date().getHours()) }, [])
 
   const kpis = [
     { label: 'Total Products',   value: '0',    icon: Layers,      color: 'from-blue-500 to-indigo-600' },
@@ -40,7 +44,7 @@ export default function SellerDashboardPage() {
         <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 border border-blue-100 text-blue-700 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
           <Factory className="h-3 w-3" /> Manufacturer Panel
         </div>
-        <h1 className="mt-2 text-2xl md:text-3xl font-bold tracking-tight text-slate-900">{greeting(user?.name)}</h1>
+        <h1 className="mt-2 text-2xl md:text-3xl font-bold tracking-tight text-slate-900">{greeting(user?.name, hourOfDay)}</h1>
         <p className="mt-1 text-sm text-slate-500">Welcome to your Procur seller workspace.</p>
       </div>
 
