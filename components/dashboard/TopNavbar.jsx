@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { Bell, MessageSquare, Search, HelpCircle, Menu, ChevronDown, User, Settings, LifeBuoy, LogOut, ShoppingCart } from 'lucide-react'
+import { Search, Menu, ChevronDown, User, Settings, LifeBuoy, LogOut, ShoppingCart } from 'lucide-react'
 import Link from 'next/link'
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
@@ -76,9 +76,6 @@ export default function TopNavbar({ user, onOpenMobileMenu, showCart = true }) {
               )}
             </Link>
           )}
-          <IconBtn label="Messages" badge={5}><MessageSquare className="h-5 w-5 text-slate-600" /></IconBtn>
-          <IconBtn label="Notifications" badge={3}><Bell className="h-5 w-5 text-slate-600" /></IconBtn>
-          <IconBtn label="Help"><HelpCircle className="h-5 w-5 text-slate-600" /></IconBtn>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
