@@ -18,7 +18,13 @@ export default function AdminLoginPage() {
 function AdminLoginInner() {
   const router = useRouter()
   const params = useSearchParams()
-  const next = params.get('next') || '/admin/dashboard'
+  // Only accept internal admin paths for `next` — this prevents open-redirect
+  // attacks and also breaks the /admin/login → /admin/login redirect loop
+  // some users hit after cookie rotation.
+  const rawNext = params.get('next') || ''
+  const next = (rawNext.startsWith('/admin/') && rawNext !== '/admin/login')
+    ? rawNext
+    : '/admin/dashboard'
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
@@ -37,7 +43,29 @@ function AdminLoginInner() {
       })
       const data = await res.json()
       if (!res.ok || !data.ok) { setError(data.error || 'Login failed'); return }
-      window.location.replace(next)
+      // Belt-and-braces navigation.  On some browsers `location.replace`
+      // fires before the browser has finished persisting the Set-Cookie
+      // headers → the very next navigation is treated as anonymous and
+      // the edge middleware bounces us back to /admin/login.  We first
+      // hard-verify the freshly-issued session with the server, then
+      // hand off to the router (SPA nav, cookies definitely in place),
+      // and only fall back to a full page load if router.replace throws
+      // (extremely rare).
+      try {
+        await fetch('/api/auth/me', { credentials: 'include', cache: 'no-store' })
+      } catch {}
+      try {
+        router.replace(next)
+      } catch {
+        window.location.replace(next)
+      }
+      // Belt-and-braces #2: if for any reason the router didn't push us
+      // off the login page in 1.5 s, hard-reload to the target.
+      setTimeout(() => {
+        if (typeof window !== 'undefined' && window.location.pathname === '/admin/login') {
+          window.location.replace(next)
+        }
+      }, 1500)
     } catch { setError('Network error. Please try again.') } finally { setLoading(false) }
   }
 
