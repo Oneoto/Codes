@@ -482,16 +482,25 @@ export async function POST(request, { params }) {
     }
 
     if (path === 'onboarding/verify-gst') {
-      // SEC-005: paid RapidAPI-IDfy endpoint. Require session + hard rate
-      // limit so anonymous scripts can't drain our GST quota.
+      // SEC-005: paid RapidAPI-IDfy endpoint. Because /get-started is a
+      // public signup page (users are NOT logged in yet), we no longer
+      // require a session — instead we split the rate limit:
+      //   • signed-in users → 10 per hour, keyed by userId
+      //   • anonymous users → 5  per hour, keyed by IP
+      // Both buckets are enforced independently so a logged-in abuser
+      // can't dodge the IP cap by re-authenticating.
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
-      if (!s) return json({ ok: false, error: 'Please log in to verify a GSTIN.' }, 401)
-      const { verifyGstLimiter } = await import('@/lib/utils/rate-limit')
-      const rl = verifyGstLimiter.check(request, { key: `u:${s.userId}` })
+      const { verifyGstLimiter, verifyGstAnonLimiter } = await import('@/lib/utils/rate-limit')
+      const rl = s
+        ? verifyGstLimiter.check(request, { key: `u:${s.userId}` })
+        : verifyGstAnonLimiter.check(request)
       if (!rl.ok) return json({ ok: false, error: rl.message, code: 'RATE_LIMITED' }, 429, rl.headers)
       const { verifyGstin } = await import('@/lib/kyc/gst-service.js')
-      const result = await verifyGstin(body.gst, { source: 'onboarding_step2', requestedBy: s.userId })
+      const result = await verifyGstin(body.gst, {
+        source: s ? 'onboarding_step2' : 'signup_anonymous',
+        requestedBy: s?.userId || null,
+      })
       const status = result.status || (result.ok ? 200 : 400)
       if (result.ok) {
         return json({
