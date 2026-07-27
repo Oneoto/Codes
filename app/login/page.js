@@ -486,7 +486,7 @@ function LoginInner() {
             </div>
 
             <div className="mt-6 text-center text-xs text-slate-500">
-              By continuing you agree to our <a href="#" className="underline hover:text-slate-700">Terms</a> and <a href="#" className="underline hover:text-slate-700">Privacy Policy</a>.
+              By continuing you agree to our <Link href="/terms-and-conditions" className="underline hover:text-slate-700">Terms</Link> and <Link href="/privacy-policy" className="underline hover:text-slate-700">Privacy Policy</Link>.
             </div>
           </motion.div>
         </div>

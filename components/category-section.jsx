@@ -1,6 +1,7 @@
 'use client'
 
 import { motion } from 'framer-motion'
+import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import SectionHeader from '@/components/section-header'
 import CategoryCard from '@/components/category-card'
@@ -34,13 +35,13 @@ export default function CategorySection() {
           transition={{ duration: 0.5, delay: 0.2 }}
           className="mt-14 flex justify-center"
         >
-          <a
-            href="#"
+          <Link
+            href="/retailer/explore"
             className="group inline-flex items-center gap-2 px-6 h-12 rounded-full border-2 border-slate-300 text-slate-800 font-semibold text-sm hover:bg-blue-600 hover:border-blue-600 hover:text-white transition-all duration-300 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
           >
             View All Categories
             <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
-          </a>
+          </Link>
         </motion.div>
       </div>
     </section>

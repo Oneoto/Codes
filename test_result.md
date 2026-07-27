@@ -5554,3 +5554,131 @@ agent_communication:
       **NO BACKEND ISSUES FOUND.** The reported navigation bug was purely client-side
       and has been fixed without affecting the backend contract.
 
+
+frontend:
+  - task: "Fix 4 dead/broken links (View All Categories, Terms, Privacy, Get Started step2)"
+    implemented: true
+    working: "NA"
+    file: "/app/components/category-section.jsx, /app/app/login/page.js, /app/app/get-started/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          User-reported bug bundle (production):
+            (1) Homepage "View All Categories" link → href="#" (dead link).
+            (2) Login page "Terms" link → href="#" (dead link).
+            (3) Login page "Privacy Policy" link → href="#" (dead link).
+            (4) /get-started: selecting Manufacturer and pressing Continue
+                changed the step indicator to "STEP 2 OF 4" but the page
+                still showed the Step 1 (Business Type) screen.
+
+          FIXES applied (preview):
+            (1) /app/components/category-section.jsx
+                Added `import Link from 'next/link'` and replaced the dead
+                <a href="#"> with <Link href="/retailer/explore">.  The
+                middleware then correctly guards the destination — signed-in
+                users land on /retailer/explore, signed-out users are
+                bounced to /login?next=/retailer/explore.  Both paths are
+                proper navigations, not `#`.
+
+            (2)+(3) /app/app/login/page.js
+                Swapped both dead `<a href="#">` for <Link> with the real
+                pages:
+                  Terms   → /terms-and-conditions
+                  Privacy → /privacy-policy
+
+            (4) /app/app/get-started/page.js
+                Could NOT reproduce on preview.  A fresh headless run
+                (localStorage cleared) navigates:
+                    Manufacturer card click → Continue → STEP 2 OF 4 +
+                    "Tell us about your business" heading, GST verification
+                    form, Business Details form all render.
+                The reported behaviour is consistent with the production
+                bundle being older than the current preview code (multiple
+                deploys in the last day fixed several Step-2 code paths —
+                hooks-order, hydration mismatch, empty PRODUCTS array).
+                No preview-side change was required.  Re-deploying the
+                preview code to production should restore the correct
+                flow.  Included in this test task so the agent can also
+                re-verify the Get Started step2 nav on production after
+                the next deploy.
+
+          Manual verification (headless):
+            • Homepage → "View All Categories" href = /retailer/explore ✅
+            • Login → Terms href = /terms-and-conditions ✅
+            • Login → Privacy href = /privacy-policy ✅
+            • /get-started → click Manufacturer → click Continue
+                → STEP 2 OF 4 + h2 "Tell us about your business" ✅
+
+metadata:
+  updated_by: "main_agent"
+  dead_links_fix_at: "2026-07-27"
+
+test_plan:
+  current_focus:
+    - "Fix 4 dead/broken links (View All Categories, Terms, Privacy, Get Started step2)"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Please verify all four bug fixes as a purely FRONTEND / navigation
+      test.  Base URL = process.env.NEXT_PUBLIC_BASE_URL (front-end).
+
+      No auth required for cases (1)-(3).  Only case (4) requires clicking
+      through the UI — no credentials needed either since /get-started is
+      a public onboarding flow.  If a login is somehow prompted, use
+      demo@procur.in / Demo@2026 (retailer demo, see test_credentials.md).
+
+      TEST MATRIX:
+
+        (1) Load  {BASE_URL}/
+            Scroll to the "Top Categories" section (id="categories").
+            Locate the button/link that reads "View All Categories".
+            Assert its href attribute equals "/retailer/explore" — NOT "#".
+            Click it.  Expected: navigation off the homepage.  If not
+            signed-in, the browser should land on
+              /login?next=%2Fretailer%2Fexplore
+            If signed-in as a retailer, it should land on /retailer/explore.
+            Either outcome passes.  URL still being "/" or "/#..." FAILS.
+
+        (2) Load  {BASE_URL}/login
+            Locate the two footer links "Terms" and "Privacy Policy" in
+            the small legal line at the bottom of the auth card.
+            Assert:
+              • Terms          → href="/terms-and-conditions"
+              • Privacy Policy → href="/privacy-policy"
+            Click each; each should navigate to a real content page (not
+            "#", not stay on /login).  A 404 or client-side redirect to
+            /login FAILS.
+
+        (3) Load  {BASE_URL}/get-started
+            Wait for full hydration, clear localStorage
+            (window.localStorage.clear() then reload) to make sure no
+            saved draft interferes.
+            Click the "Manufacturer" card, then click "Continue".
+            Assert BOTH:
+              • The step indicator text contains "STEP 2 OF 4" AND
+              • The visible <h2> equals "Tell us about your business".
+              • The Step-1 heading "Choose Your Business Type" is NOT
+                visible any more.
+              • The GST-verification input (placeholder mentioning "GST
+                Number (15 chars)") is rendered.
+            If the indicator says STEP 2 but the h2 still says "Choose
+            Your Business Type", that is the exact reported bug and
+            FAILS.
+
+        (4) Regression: from case (3)'s state, click "Back" (or the
+            equivalent Prev button).  Expected: return to STEP 1 with
+            the Manufacturer card still selected.  Re-click Continue —
+            it should navigate to STEP 2 again.  This ensures no
+            state-drift.
+
+      Report screenshots + console errors for any failing case.
+      Do NOT modify any file — this is verification-only.
+
