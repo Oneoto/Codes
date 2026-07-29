@@ -49,9 +49,9 @@ export default function ServicesSection() {
     <section id="services" className="py-20 bg-gradient-to-b from-white via-slate-50/60 to-white">
       <div className="max-w-7xl mx-auto px-6">
         <SectionHeader
-          eyebrow="Beyond the Marketplace"
-          title="Services built for footwear businesses"
-          subtitle="Fulfilment and last-mile services designed for wholesale sellers and retailers — so you focus on selling, we handle the ops."
+          eyebrow="Services"
+          title="More than a marketplace"
+          subtitle="Fulfillment infrastructure that turns your listings into 30-minute deliveries."
         />
 
         <div className="mt-14 grid md:grid-cols-2 gap-6">
