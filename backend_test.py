@@ -1,568 +1,393 @@
 #!/usr/bin/env python3
 """
-Super Admin Login Backend Contract Test
-Tests the backend API contract after client-side navigation hardening.
+Backend test for Invoice PDF v3 endpoint (GET /api/orders/{orderId}/invoice)
+Tests the redesigned invoice generator with softer palette, fixed alignments, and embedded signature.
 """
 
-import os
-import sys
 import requests
-import json
-import time
-from typing import Dict, Any, Optional
+import os
+import hashlib
+from uuid import uuid4
 
 # Base URL from environment
 BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
 API_BASE = f"{BASE_URL}/api"
 
 # Test credentials
-SUPER_ADMIN_USERNAME = "stupidsid"
-SUPER_ADMIN_PASSWORD = "NYE@2022"
-WRONG_PASSWORD = "wrong-password-here"
+RETAILER_EMAIL = "demo@procur.in"
+RETAILER_PASSWORD = "Demo@2026"
+SELLER_EMAIL = "seller@procur.in"
+SELLER_PASSWORD = "Seller@2026"
 
-# ANSI colors for output
-GREEN = '\033[92m'
-RED = '\033[91m'
-YELLOW = '\033[93m'
-BLUE = '\033[94m'
-RESET = '\033[0m'
+def print_test(name, passed, details=""):
+    """Print test result"""
+    status = "✅ PASS" if passed else "❌ FAIL"
+    print(f"\n{status}: {name}")
+    if details:
+        print(f"  {details}")
 
-def print_test(name: str):
-    """Print test case header"""
-    print(f"\n{BLUE}{'='*80}{RESET}")
-    print(f"{BLUE}TEST: {name}{RESET}")
-    print(f"{BLUE}{'='*80}{RESET}")
-
-def print_pass(msg: str):
-    """Print pass message"""
-    print(f"{GREEN}✅ PASS: {msg}{RESET}")
-
-def print_fail(msg: str):
-    """Print fail message"""
-    print(f"{RED}❌ FAIL: {msg}{RESET}")
-
-def print_info(msg: str):
-    """Print info message"""
-    print(f"{YELLOW}ℹ️  INFO: {msg}{RESET}")
-
-def truncate_body(body: str, max_len: int = 300) -> str:
-    """Truncate body to max_len characters"""
-    if len(body) <= max_len:
-        return body
-    return body[:max_len] + "..."
-
-def validate_jwt(token: str) -> bool:
-    """Validate JWT format (three dot-separated segments)"""
-    parts = token.split('.')
-    return len(parts) == 3 and all(len(p) > 0 for p in parts)
-
-def extract_cookies(response: requests.Response) -> Dict[str, str]:
-    """Extract cookies from response"""
-    cookies = {}
-    for cookie in response.cookies:
-        cookies[cookie.name] = cookie.value
-    return cookies
-
-def test_case_a() -> Optional[Dict[str, str]]:
-    """
-    Case A: POST /api/admin/auth/login with correct credentials
-    Assert:
-      - HTTP 200
-      - JSON body has ok:true and user.role === 'admin'
-      - Response includes TWO Set-Cookie headers: procur_at and procur_rt
-      - Both tokens must be non-empty JWTs (three dot-separated segments)
-    """
-    print_test("Case A: Successful Super Admin Login")
-    
+def login(email, password):
+    """Login and return session with cookies"""
+    session = requests.Session()
     try:
-        url = f"{API_BASE}/admin/auth/login"
-        payload = {
-            "username": SUPER_ADMIN_USERNAME,
-            "password": SUPER_ADMIN_PASSWORD,
-            "remember": True
-        }
-        
-        print_info(f"POST {url}")
-        print_info(f"Body: {json.dumps(payload, indent=2)}")
-        
-        response = requests.post(url, json=payload, timeout=10)
-        
-        print_info(f"Status: {response.status_code}")
-        body = response.text
-        print_info(f"Body: {truncate_body(body)}")
-        
-        # Assert HTTP 200
-        if response.status_code != 200:
-            print_fail(f"Expected status 200, got {response.status_code}")
-            return None
-        print_pass("Status code is 200")
-        
-        # Parse JSON
-        try:
-            data = response.json()
-        except Exception as e:
-            print_fail(f"Failed to parse JSON: {e}")
-            return None
-        
-        # Assert ok:true
-        if not data.get('ok'):
-            print_fail(f"Expected ok:true, got ok:{data.get('ok')}")
-            return None
-        print_pass("Response has ok:true")
-        
-        # Assert user.role === 'admin'
-        user = data.get('user', {})
-        if user.get('role') != 'admin':
-            print_fail(f"Expected user.role='admin', got '{user.get('role')}'")
-            return None
-        print_pass("user.role === 'admin'")
-        
-        # Extract cookies
-        cookies = extract_cookies(response)
-        print_info(f"Cookies received: {list(cookies.keys())}")
-        
-        # Assert procur_at cookie exists
-        if 'procur_at' not in cookies:
-            print_fail("Missing procur_at cookie")
-            return None
-        print_pass("procur_at cookie present")
-        
-        # Assert procur_rt cookie exists
-        if 'procur_rt' not in cookies:
-            print_fail("Missing procur_rt cookie")
-            return None
-        print_pass("procur_rt cookie present")
-        
-        # Validate JWT format for procur_at
-        at_token = cookies['procur_at']
-        if not validate_jwt(at_token):
-            print_fail(f"procur_at is not a valid JWT: {at_token[:50]}...")
-            return None
-        print_pass(f"procur_at is valid JWT (3 segments)")
-        
-        # Validate JWT format for procur_rt
-        rt_token = cookies['procur_rt']
-        if not validate_jwt(rt_token):
-            print_fail(f"procur_rt is not a valid JWT: {rt_token[:50]}...")
-            return None
-        print_pass(f"procur_rt is valid JWT (3 segments)")
-        
-        # Check Set-Cookie headers for security flags
-        set_cookie_headers = response.headers.get_list('Set-Cookie') if hasattr(response.headers, 'get_list') else []
-        if not set_cookie_headers:
-            # Fallback: check raw headers
-            set_cookie_headers = [v for k, v in response.raw.headers.items() if k.lower() == 'set-cookie']
-        
-        print_info(f"Set-Cookie headers count: {len(set_cookie_headers)}")
-        for header in set_cookie_headers:
-            cookie_name = header.split('=')[0]
-            flags = []
-            if 'Secure' in header:
-                flags.append('Secure')
-            if 'HttpOnly' in header:
-                flags.append('HttpOnly')
-            if 'SameSite=Lax' in header or 'SameSite=lax' in header:
-                flags.append('SameSite=Lax')
-            if 'Path=/' in header:
-                flags.append('Path=/')
-            print_info(f"  {cookie_name}: {', '.join(flags)}")
-        
-        print_pass("Case A: ALL ASSERTIONS PASSED")
-        return cookies
-        
+        resp = session.post(f"{API_BASE}/auth/login", json={"email": email, "password": password}, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok'):
+                print(f"✅ Logged in as {email}")
+                return session
+        print(f"❌ Login failed for {email}: {resp.status_code} {resp.text[:200]}")
+        return None
     except Exception as e:
-        print_fail(f"Exception: {e}")
-        import traceback
-        traceback.print_exc()
+        print(f"❌ Login exception for {email}: {e}")
         return None
 
-def test_case_b():
-    """
-    Case B: POST /api/admin/auth/login with WRONG password
-    Assert:
-      - HTTP NON-200 (401 or 400)
-      - JSON body has ok:false with a helpful error string
-      - NO auth cookies (no procur_at or procur_rt Set-Cookie)
-    """
-    print_test("Case B: Failed Login with Wrong Password")
-    
+def get_or_create_order(session):
+    """Get existing order or create a new one for testing"""
     try:
-        url = f"{API_BASE}/admin/auth/login"
-        payload = {
-            "username": SUPER_ADMIN_USERNAME,
-            "password": WRONG_PASSWORD,
-            "remember": True
+        # Try to get existing orders
+        resp = session.get(f"{API_BASE}/orders", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            orders = data.get('orders', [])
+            if orders and len(orders) > 0:
+                order_id = orders[0].get('id')
+                order_number = orders[0].get('orderNumber')
+                print(f"✅ Found existing order: {order_number} (ID: {order_id})")
+                return order_id, order_number
+        
+        # No orders found, create a new one
+        print("📝 No existing orders found, creating a new order...")
+        
+        # First, get a product to order
+        products_resp = session.get(f"{API_BASE}/products", timeout=10)
+        if products_resp.status_code != 200:
+            print(f"❌ Failed to fetch products: {products_resp.status_code}")
+            return None, None
+        
+        products = products_resp.json().get('products', [])
+        if not products:
+            print("❌ No products available in the system")
+            return None, None
+        
+        # Use the first product with SKU DEMO1010 if available, otherwise first product
+        product = None
+        for p in products:
+            if p.get('sku') == 'DEMO1010':
+                product = p
+                break
+        if not product:
+            product = products[0]
+        
+        # Create order payload
+        order_payload = {
+            "paymentMethod": "cod",
+            "address": {
+                "fullName": "Test Retailer",
+                "email": RETAILER_EMAIL,
+                "mobile": "9999999999",
+                "address": "123 Test Street, Test Area",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pincode": "400001",
+                "country": "India"
+            },
+            "items": [
+                {
+                    "sku": product.get('sku'),
+                    "name": product.get('name'),
+                    "mrp": product.get('mrp', 599),
+                    "quantity": 5,  # Minimum order quantity
+                    "image": product.get('images', [None])[0] if product.get('images') else None
+                }
+            ]
         }
         
-        print_info(f"POST {url}")
-        print_info(f"Body: {json.dumps(payload, indent=2)}")
-        
-        response = requests.post(url, json=payload, timeout=10)
-        
-        print_info(f"Status: {response.status_code}")
-        body = response.text
-        print_info(f"Body: {truncate_body(body)}")
-        
-        # Assert HTTP NON-200 (401 or 400)
-        if response.status_code == 200:
-            print_fail(f"Expected non-200 status (401 or 400), got {response.status_code}")
-            return False
-        if response.status_code not in [400, 401, 429]:
-            print_fail(f"Expected status 400/401/429, got {response.status_code}")
-            return False
-        print_pass(f"Status code is {response.status_code} (non-200)")
-        
-        # Parse JSON
-        try:
-            data = response.json()
-        except Exception as e:
-            print_fail(f"Failed to parse JSON: {e}")
-            return False
-        
-        # Assert ok:false
-        if data.get('ok') != False:
-            print_fail(f"Expected ok:false, got ok:{data.get('ok')}")
-            return False
-        print_pass("Response has ok:false")
-        
-        # Assert error message exists
-        error = data.get('error', '')
-        if not error:
-            print_fail("Expected error message, got empty string")
-            return False
-        print_pass(f"Error message present: '{error}'")
-        
-        # Assert NO auth cookies
-        cookies = extract_cookies(response)
-        if 'procur_at' in cookies:
-            print_fail("Unexpected procur_at cookie in failed login")
-            return False
-        if 'procur_rt' in cookies:
-            print_fail("Unexpected procur_rt cookie in failed login")
-            return False
-        print_pass("No auth cookies (procur_at, procur_rt) in response")
-        
-        print_pass("Case B: ALL ASSERTIONS PASSED")
-        return True
-        
-    except Exception as e:
-        print_fail(f"Exception: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def test_case_c(cookies: Dict[str, str]):
-    """
-    Case C: GET /api/auth/me WITH the cookies from Case A
-    Assert:
-      - HTTP 200
-      - JSON body has ok:true, authenticated:true, user.role === 'admin'
-    """
-    print_test("Case C: GET /api/auth/me with valid cookies")
-    
-    if not cookies:
-        print_fail("No cookies provided from Case A")
-        return False
-    
-    try:
-        url = f"{API_BASE}/auth/me"
-        
-        print_info(f"GET {url}")
-        print_info(f"Cookies: {list(cookies.keys())}")
-        
-        response = requests.get(url, cookies=cookies, timeout=10)
-        
-        print_info(f"Status: {response.status_code}")
-        body = response.text
-        print_info(f"Body: {truncate_body(body)}")
-        
-        # Assert HTTP 200
-        if response.status_code != 200:
-            print_fail(f"Expected status 200, got {response.status_code}")
-            return False
-        print_pass("Status code is 200")
-        
-        # Parse JSON
-        try:
-            data = response.json()
-        except Exception as e:
-            print_fail(f"Failed to parse JSON: {e}")
-            return False
-        
-        # Assert ok:true
-        if not data.get('ok'):
-            print_fail(f"Expected ok:true, got ok:{data.get('ok')}")
-            return False
-        print_pass("Response has ok:true")
-        
-        # Assert authenticated:true
-        if not data.get('authenticated'):
-            print_fail(f"Expected authenticated:true, got authenticated:{data.get('authenticated')}")
-            return False
-        print_pass("authenticated:true")
-        
-        # Assert user.role === 'admin'
-        user = data.get('user', {})
-        if user.get('role') != 'admin':
-            print_fail(f"Expected user.role='admin', got '{user.get('role')}'")
-            return False
-        print_pass("user.role === 'admin'")
-        
-        print_pass("Case C: ALL ASSERTIONS PASSED")
-        return True
-        
-    except Exception as e:
-        print_fail(f"Exception: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def test_case_d():
-    """
-    Case D: GET /api/auth/me without any cookies
-    Assert:
-      - HTTP 200 or 401 — but MUST NOT be a 500 crash
-      - JSON body must indicate not-authenticated (ok:false OR authenticated:false)
-    """
-    print_test("Case D: GET /api/auth/me without cookies")
-    
-    try:
-        url = f"{API_BASE}/auth/me"
-        
-        print_info(f"GET {url}")
-        print_info("No cookies sent")
-        
-        response = requests.get(url, timeout=10)
-        
-        print_info(f"Status: {response.status_code}")
-        body = response.text
-        print_info(f"Body: {truncate_body(body)}")
-        
-        # Assert NOT 500
-        if response.status_code == 500:
-            print_fail("Server crashed with 500 error")
-            return False
-        print_pass(f"Status code is {response.status_code} (not 500)")
-        
-        # Assert 200 or 401
-        if response.status_code not in [200, 401]:
-            print_fail(f"Expected status 200 or 401, got {response.status_code}")
-            return False
-        print_pass(f"Status code is {response.status_code} (200 or 401)")
-        
-        # Parse JSON
-        try:
-            data = response.json()
-        except Exception as e:
-            print_fail(f"Failed to parse JSON: {e}")
-            return False
-        
-        # Assert not-authenticated (ok:false OR authenticated:false)
-        ok = data.get('ok')
-        authenticated = data.get('authenticated')
-        
-        if ok == False or authenticated == False:
-            print_pass(f"Response indicates not-authenticated (ok:{ok}, authenticated:{authenticated})")
+        create_resp = session.post(f"{API_BASE}/orders", json=order_payload, timeout=10)
+        if create_resp.status_code == 201:
+            order_data = create_resp.json().get('order', {})
+            order_id = order_data.get('id')
+            order_number = order_data.get('orderNumber')
+            print(f"✅ Created new order: {order_number} (ID: {order_id})")
+            return order_id, order_number
         else:
-            print_fail(f"Expected not-authenticated, got ok:{ok}, authenticated:{authenticated}")
-            return False
-        
-        print_pass("Case D: ALL ASSERTIONS PASSED")
-        return True
-        
+            print(f"❌ Failed to create order: {create_resp.status_code} {create_resp.text[:200]}")
+            return None, None
+            
     except Exception as e:
-        print_fail(f"Exception: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def test_case_e():
-    """
-    Case E: Rate-limit sanity — fire 15 login POSTs with WRONG password
-    Assert:
-      - At least one late request should return 429 with code:'RATE_LIMITED'
-      - Non-blocking: if the limiter is intentionally lenient, still report what you observed
-    """
-    print_test("Case E: Rate-limit test (15 failed login attempts)")
-    
-    try:
-        url = f"{API_BASE}/admin/auth/login"
-        payload = {
-            "username": SUPER_ADMIN_USERNAME,
-            "password": WRONG_PASSWORD,
-            "remember": True
-        }
-        
-        print_info(f"Firing 15 POST requests to {url}")
-        print_info(f"Body: {json.dumps(payload, indent=2)}")
-        
-        results = []
-        rate_limited = False
-        
-        for i in range(1, 16):
-            response = requests.post(url, json=payload, timeout=10)
-            status = response.status_code
-            
-            try:
-                data = response.json()
-                code = data.get('code', '')
-            except Exception:
-                code = ''
-            
-            results.append((i, status, code))
-            print_info(f"  Request #{i}: Status {status}, Code: '{code}'")
-            
-            if status == 429:
-                rate_limited = True
-                if code == 'RATE_LIMITED' or code == 'LOCKED':
-                    print_pass(f"Request #{i} returned 429 with code:'{code}'")
-            
-            # Small delay to avoid overwhelming the server
-            time.sleep(0.1)
-        
-        # Report summary
-        status_counts = {}
-        for _, status, _ in results:
-            status_counts[status] = status_counts.get(status, 0) + 1
-        
-        print_info(f"Summary: {status_counts}")
-        
-        if rate_limited:
-            print_pass("Rate limiting is working (at least one 429 response)")
-        else:
-            print_info("No 429 responses observed. Rate limiter may be lenient or disabled.")
-            print_info("This is non-blocking as per test spec.")
-        
-        print_pass("Case E: TEST COMPLETE (non-blocking)")
-        return True
-        
-    except Exception as e:
-        print_fail(f"Exception: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def test_case_f(cookies: Dict[str, str]):
-    """
-    Case F: Session persistence — using the cookies from Case A, GET a protected
-    admin endpoint that we know works (e.g. GET /api/admin/dashboard OR
-    GET /api/admin/community-members).
-    Assert:
-      - HTTP 200 with a non-error body
-      - MUST NOT 401 with cookies present
-    """
-    print_test("Case F: Session persistence on protected admin endpoint")
-    
-    if not cookies:
-        print_fail("No cookies provided from Case A")
-        return False
-    
-    try:
-        # Try /api/admin/dashboard first
-        url = f"{API_BASE}/admin/dashboard"
-        
-        print_info(f"GET {url}")
-        print_info(f"Cookies: {list(cookies.keys())}")
-        
-        response = requests.get(url, cookies=cookies, timeout=10)
-        
-        print_info(f"Status: {response.status_code}")
-        body = response.text
-        print_info(f"Body: {truncate_body(body)}")
-        
-        # Assert NOT 401
-        if response.status_code == 401:
-            print_fail("Got 401 with valid cookies - session not persisting")
-            return False
-        print_pass("Status is not 401 (session persisting)")
-        
-        # Assert HTTP 200
-        if response.status_code != 200:
-            print_fail(f"Expected status 200, got {response.status_code}")
-            return False
-        print_pass("Status code is 200")
-        
-        # Parse JSON and check for non-error body
-        try:
-            data = response.json()
-            if data.get('ok') == False:
-                print_fail(f"Response has ok:false with error: {data.get('error')}")
-                return False
-            print_pass("Response body is non-error (ok:true)")
-        except Exception as e:
-            print_fail(f"Failed to parse JSON: {e}")
-            return False
-        
-        print_pass("Case F: ALL ASSERTIONS PASSED")
-        return True
-        
-    except Exception as e:
-        print_fail(f"Exception: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
+        print(f"❌ Exception in get_or_create_order: {e}")
+        return None, None
 
 def main():
-    """Run all test cases"""
-    print(f"\n{BLUE}{'='*80}{RESET}")
-    print(f"{BLUE}SUPER ADMIN LOGIN BACKEND CONTRACT TEST{RESET}")
-    print(f"{BLUE}Base URL: {BASE_URL}{RESET}")
-    print(f"{BLUE}API Base: {API_BASE}{RESET}")
-    print(f"{BLUE}{'='*80}{RESET}")
+    print("=" * 80)
+    print("INVOICE PDF v3 BACKEND TESTING")
+    print("Testing GET /api/orders/{orderId}/invoice endpoint")
+    print("=" * 80)
     
-    results = {}
+    test_results = []
     
-    # Case A: Successful login
-    cookies = test_case_a()
-    results['A'] = cookies is not None
+    # ========== SETUP: Login as retailer ==========
+    print("\n" + "=" * 80)
+    print("SETUP: Login and get/create order")
+    print("=" * 80)
     
-    # Case B: Failed login
-    results['B'] = test_case_b()
+    retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
+    if not retailer_session:
+        print("❌ CRITICAL: Cannot proceed without retailer login")
+        return
     
-    # Case C: GET /api/auth/me with cookies (only if Case A passed)
-    if cookies:
-        results['C'] = test_case_c(cookies)
-    else:
-        print_test("Case C: SKIPPED (Case A failed)")
-        results['C'] = False
+    order_id, order_number = get_or_create_order(retailer_session)
+    if not order_id:
+        print("❌ CRITICAL: Cannot proceed without an order")
+        return
     
-    # Case D: GET /api/auth/me without cookies
-    results['D'] = test_case_d()
+    # ========== TEST A: Valid request with retailer cookies ==========
+    print("\n" + "=" * 80)
+    print("TEST A: GET /api/orders/{orderId}/invoice with valid cookies")
+    print("=" * 80)
     
-    # Case E: Rate-limit test
-    results['E'] = test_case_e()
+    try:
+        invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
+        resp = retailer_session.get(invoice_url, timeout=30)
+        
+        print(f"Status Code: {resp.status_code}")
+        print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
+        print(f"Content-Disposition: {resp.headers.get('Content-Disposition', 'N/A')}")
+        print(f"Content-Length: {resp.headers.get('Content-Length', 'N/A')}")
+        print(f"Body length (measured): {len(resp.content)} bytes")
+        print(f"First 12 bytes (hex): {resp.content[:12].hex() if len(resp.content) >= 12 else 'N/A'}")
+        print(f"First 12 bytes (repr): {repr(resp.content[:12])}")
+        
+        # Assertions
+        checks = []
+        checks.append(("HTTP 200", resp.status_code == 200))
+        checks.append(("Content-Type contains 'application/pdf'", 
+                      'application/pdf' in resp.headers.get('Content-Type', '')))
+        checks.append(("Content-Disposition contains 'attachment; filename='", 
+                      'attachment' in resp.headers.get('Content-Disposition', '') and 
+                      'filename=' in resp.headers.get('Content-Disposition', '')))
+        checks.append(("Filename contains order number", 
+                      order_number in resp.headers.get('Content-Disposition', '')))
+        checks.append(("Body starts with '%PDF-'", 
+                      resp.content[:5] == b'%PDF-'))
+        checks.append(("Body length > 50,000 bytes", 
+                      len(resp.content) > 50000))
+        
+        all_passed = all(check[1] for check in checks)
+        
+        for check_name, check_result in checks:
+            status = "✅" if check_result else "❌"
+            print(f"  {status} {check_name}")
+        
+        test_results.append(("A. Valid request with cookies", all_passed))
+        
+        # Save PDF for determinism test (Test E)
+        pdf_content_1 = resp.content
+        pdf_md5_1 = hashlib.md5(pdf_content_1).hexdigest()
+        
+    except Exception as e:
+        print(f"❌ Exception in Test A: {e}")
+        test_results.append(("A. Valid request with cookies", False))
+        pdf_content_1 = None
+        pdf_md5_1 = None
     
-    # Case F: Session persistence (only if Case A passed)
-    if cookies:
-        results['F'] = test_case_f(cookies)
-    else:
-        print_test("Case F: SKIPPED (Case A failed)")
-        results['F'] = False
+    # ========== TEST B: No cookies (unauthenticated) ==========
+    print("\n" + "=" * 80)
+    print("TEST B: GET /api/orders/{orderId}/invoice WITHOUT cookies")
+    print("=" * 80)
     
-    # Summary
-    print(f"\n{BLUE}{'='*80}{RESET}")
-    print(f"{BLUE}TEST SUMMARY{RESET}")
-    print(f"{BLUE}{'='*80}{RESET}")
+    try:
+        no_auth_session = requests.Session()
+        invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
+        resp = no_auth_session.get(invoice_url, timeout=10)
+        
+        print(f"Status Code: {resp.status_code}")
+        print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
+        print(f"Body (first 200 chars): {resp.text[:200]}")
+        
+        # Should be 401 or 403, NOT 200
+        passed = resp.status_code in [401, 403]
+        
+        if passed:
+            print(f"  ✅ Correctly rejected with {resp.status_code}")
+        else:
+            print(f"  ❌ Expected 401/403, got {resp.status_code}")
+        
+        # MUST NOT stream PDF
+        is_pdf = resp.content[:5] == b'%PDF-' if len(resp.content) >= 5 else False
+        if is_pdf:
+            print(f"  ❌ SECURITY ISSUE: PDF was streamed to unauthenticated user!")
+            passed = False
+        else:
+            print(f"  ✅ PDF was NOT streamed (correct)")
+        
+        test_results.append(("B. No cookies (401/403)", passed))
+        
+    except Exception as e:
+        print(f"❌ Exception in Test B: {e}")
+        test_results.append(("B. No cookies (401/403)", False))
     
-    passed = sum(1 for v in results.values() if v)
-    total = len(results)
+    # ========== TEST C: Invalid order ID (random UUID) ==========
+    print("\n" + "=" * 80)
+    print("TEST C: GET /api/orders/{invalidId}/invoice with valid cookies")
+    print("=" * 80)
     
-    for case, result in results.items():
-        status = f"{GREEN}✅ PASS{RESET}" if result else f"{RED}❌ FAIL{RESET}"
-        print(f"Case {case}: {status}")
+    try:
+        invalid_id = str(uuid4())
+        invoice_url = f"{API_BASE}/orders/{invalid_id}/invoice"
+        resp = retailer_session.get(invoice_url, timeout=10)
+        
+        print(f"Invalid UUID: {invalid_id}")
+        print(f"Status Code: {resp.status_code}")
+        print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
+        print(f"Body: {resp.text[:200]}")
+        
+        # Should be 404 with JSON error
+        passed = resp.status_code == 404
+        
+        if passed:
+            print(f"  ✅ Correctly returned 404")
+        else:
+            print(f"  ❌ Expected 404, got {resp.status_code}")
+        
+        # Should be JSON, not crash with 500
+        try:
+            json_data = resp.json()
+            if 'error' in json_data or 'ok' in json_data:
+                print(f"  ✅ Returned JSON error body")
+            else:
+                print(f"  ⚠️  JSON body missing 'error' or 'ok' field")
+        except Exception:
+            print(f"  ❌ Response is not valid JSON")
+            passed = False
+        
+        # MUST NOT crash with 500
+        if resp.status_code == 500:
+            print(f"  ❌ CRITICAL: Endpoint crashed with 500")
+            passed = False
+        
+        test_results.append(("C. Invalid UUID (404)", passed))
+        
+    except Exception as e:
+        print(f"❌ Exception in Test C: {e}")
+        test_results.append(("C. Invalid UUID (404)", False))
     
-    print(f"\n{BLUE}Total: {passed}/{total} tests passed{RESET}")
+    # ========== TEST D: Cross-tenant leak check ==========
+    print("\n" + "=" * 80)
+    print("TEST D: Cross-tenant leak check (seller trying to access retailer's order)")
+    print("=" * 80)
     
-    if passed == total:
-        print(f"{GREEN}{'='*80}{RESET}")
-        print(f"{GREEN}ALL TESTS PASSED ✅{RESET}")
-        print(f"{GREEN}{'='*80}{RESET}")
+    try:
+        # Login as seller/manufacturer
+        seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+        
+        if not seller_session:
+            print("⚠️  SKIP: Cannot login as seller, skipping cross-tenant test")
+            test_results.append(("D. Cross-tenant leak (403/404)", None))
+        else:
+            # Try to access retailer's order invoice
+            invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
+            resp = seller_session.get(invoice_url, timeout=10)
+            
+            print(f"Seller trying to access retailer order: {order_id}")
+            print(f"Status Code: {resp.status_code}")
+            print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
+            print(f"Body (first 200 chars): {resp.text[:200]}")
+            
+            # Should be 403 or 404, NOT 200
+            passed = resp.status_code in [403, 404]
+            
+            if passed:
+                print(f"  ✅ Correctly rejected with {resp.status_code}")
+            else:
+                print(f"  ❌ Expected 403/404, got {resp.status_code}")
+            
+            # MUST NOT leak the PDF
+            is_pdf = resp.content[:5] == b'%PDF-' if len(resp.content) >= 5 else False
+            if is_pdf:
+                print(f"  ❌ SECURITY ISSUE: PDF was leaked to different tenant!")
+                passed = False
+            else:
+                print(f"  ✅ PDF was NOT leaked (correct)")
+            
+            test_results.append(("D. Cross-tenant leak (403/404)", passed))
+        
+    except Exception as e:
+        print(f"❌ Exception in Test D: {e}")
+        test_results.append(("D. Cross-tenant leak (403/404)", False))
+    
+    # ========== TEST E: Determinism check (same PDF twice) ==========
+    print("\n" + "=" * 80)
+    print("TEST E: Determinism check (download PDF twice, compare byte-for-byte)")
+    print("=" * 80)
+    
+    try:
+        if pdf_content_1 is None:
+            print("⚠️  SKIP: Test A failed, cannot perform determinism check")
+            test_results.append(("E. Determinism (byte-identical)", None))
+        else:
+            # Download the same PDF again
+            invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
+            resp = retailer_session.get(invoice_url, timeout=30)
+            
+            if resp.status_code != 200:
+                print(f"❌ Second download failed with status {resp.status_code}")
+                test_results.append(("E. Determinism (byte-identical)", False))
+            else:
+                pdf_content_2 = resp.content
+                pdf_md5_2 = hashlib.md5(pdf_content_2).hexdigest()
+                
+                print(f"First download:  {len(pdf_content_1)} bytes, MD5: {pdf_md5_1}")
+                print(f"Second download: {len(pdf_content_2)} bytes, MD5: {pdf_md5_2}")
+                
+                # Compare byte-for-byte
+                passed = pdf_content_1 == pdf_content_2
+                
+                if passed:
+                    print(f"  ✅ PDFs are byte-identical (deterministic)")
+                else:
+                    print(f"  ❌ PDFs differ (non-deterministic)")
+                    # Show where they differ
+                    for i in range(min(len(pdf_content_1), len(pdf_content_2))):
+                        if pdf_content_1[i] != pdf_content_2[i]:
+                            print(f"  First difference at byte {i}: {pdf_content_1[i]:02x} vs {pdf_content_2[i]:02x}")
+                            break
+                
+                test_results.append(("E. Determinism (byte-identical)", passed))
+        
+    except Exception as e:
+        print(f"❌ Exception in Test E: {e}")
+        test_results.append(("E. Determinism (byte-identical)", False))
+    
+    # ========== SUMMARY ==========
+    print("\n" + "=" * 80)
+    print("TEST SUMMARY")
+    print("=" * 80)
+    
+    passed_count = sum(1 for _, result in test_results if result is True)
+    failed_count = sum(1 for _, result in test_results if result is False)
+    skipped_count = sum(1 for _, result in test_results if result is None)
+    total_count = len(test_results)
+    
+    for test_name, result in test_results:
+        if result is True:
+            print(f"✅ {test_name}")
+        elif result is False:
+            print(f"❌ {test_name}")
+        else:
+            print(f"⚠️  {test_name} (SKIPPED)")
+    
+    print(f"\nTotal: {total_count} tests")
+    print(f"Passed: {passed_count}")
+    print(f"Failed: {failed_count}")
+    print(f"Skipped: {skipped_count}")
+    
+    if failed_count == 0 and passed_count > 0:
+        print("\n🎉 ALL TESTS PASSED!")
         return 0
     else:
-        print(f"{RED}{'='*80}{RESET}")
-        print(f"{RED}SOME TESTS FAILED ❌{RESET}")
-        print(f"{RED}{'='*80}{RESET}")
+        print(f"\n⚠️  {failed_count} test(s) failed")
         return 1
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__ == "__main__":
+    exit(main())
