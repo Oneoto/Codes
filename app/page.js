@@ -938,95 +938,6 @@ function FinalCTA() {
  *  The old local Footer function was removed to prevent drift.            */
 
 /* ------------------------------ APP ------------------------------ */
-/* ------------------------------ SERVICES (Warehouse + Procur Express) ------------------------------ */
-function Services() {
-  const cards = [
-    {
-      id: 'services-warehouse',
-      href: '/warehouse',
-      badge: 'New',
-      icon: Warehouse,
-      title: 'Procur Warehouse',
-      subtitle: 'Storage + last-mile delivery, built for footwear brands.',
-      body: 'Warehouse your inventory across 12+ Indian cities. Pay per SKU per day. Every location is Procur-Express-enabled — orders shipped in 30 minutes hyperlocal.',
-      bullets: ['12+ live cities', 'Zero security deposit', 'Barcode-scan picking', 'Insured storage'],
-      accent: 'from-blue-600 to-purple-700',
-      cta: 'Book a warehouse slot',
-      image: 'https://images.pexels.com/photos/10697106/pexels-photo-10697106.jpeg',
-    },
-    {
-      id: 'services-quick-delivery',
-      href: '/procur-express',
-      badge: 'Live',
-      icon: Rocket,
-      title: 'Procur Express',
-      subtitle: '30-minute B2B hyperlocal, powered by our EV fleet.',
-      body: 'From warehouse to retailer’s door in under 30 minutes. Live tracking, GST-compliant invoicing, and cash-on-delivery — all built in.',
-      bullets: ['30-min SLA', 'Live tracking', 'GST invoice', 'COD supported'],
-      accent: 'from-emerald-500 to-teal-600',
-      cta: 'Explore Procur Express',
-      image: 'https://images.pexels.com/photos/4483941/pexels-photo-4483941.jpeg',
-    },
-  ]
-
-  return (
-    <section id="services" className="py-24 bg-gradient-to-b from-white to-slate-50">
-      <div className="container">
-        <motion.div initial="hidden" whileInView="show" viewport={{ once: true }} variants={fadeUp} className="text-center max-w-2xl mx-auto mb-14">
-          <Badge className="bg-purple-50 text-purple-700 hover:bg-purple-50 rounded-full mb-4">Services</Badge>
-          <h2 className="text-3xl md:text-5xl font-bold tracking-tight text-slate-900">More than a marketplace</h2>
-          <p className="mt-4 text-slate-600">Fulfillment infrastructure that turns your listings into 30-minute deliveries.</p>
-        </motion.div>
-
-        <div className="grid md:grid-cols-2 gap-6">
-          {cards.map((c, i) => (
-            <motion.div
-              key={c.id}
-              id={c.id}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-80px' }}
-              transition={{ duration: 0.5, delay: i * 0.1 }}
-              className="group relative rounded-3xl overflow-hidden border border-slate-200 bg-white hover:shadow-2xl transition-all"
-            >
-              {/* Image with gradient overlay */}
-              <div className="relative h-56 overflow-hidden">
-                <img src={c.image} alt={c.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                <div className={`absolute inset-0 bg-gradient-to-br ${c.accent} opacity-70`} />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-900/70 via-transparent to-transparent" />
-                <div className="absolute top-4 left-4 inline-flex items-center gap-2 rounded-full bg-white/95 backdrop-blur px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md">
-                  <c.icon className="h-4 w-4 text-blue-600" /> {c.title}
-                </div>
-                <div className="absolute top-4 right-4 inline-flex items-center gap-1 rounded-full bg-emerald-500/95 backdrop-blur px-2.5 py-1 text-[10px] font-bold text-white uppercase tracking-wider shadow-md">
-                  <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> {c.badge}
-                </div>
-                <div className="absolute bottom-4 left-4 right-4">
-                  <div className="text-white text-lg font-bold leading-tight drop-shadow-lg">{c.subtitle}</div>
-                </div>
-              </div>
-              {/* Body */}
-              <div className="p-6">
-                <p className="text-sm text-slate-600 leading-relaxed">{c.body}</p>
-                <ul className="mt-4 grid grid-cols-2 gap-y-1.5 gap-x-3">
-                  {c.bullets.map((b) => (
-                    <li key={b} className="flex items-center gap-1.5 text-xs text-slate-700">
-                      <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      <span>{b}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Link href={c.href} className="mt-5 inline-flex items-center justify-center gap-1.5 w-full h-11 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-all group-hover:-translate-y-0.5 shadow-lg">
-                  {c.cta} <ArrowRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
-                </Link>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 function App() {
   const [dark, setDark] = useState(false)
   const router = useRouter()
@@ -1070,7 +981,6 @@ function App() {
         icon={Store}
       />
       <DashboardPreview />
-      <Services />
       <Testimonials />
       <FAQ />
       <FinalCTA />
