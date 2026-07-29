@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import CategorySection from '@/components/category-section'
+import ServicesSection from '@/components/services-section'
 import Header from '@/components/nav/Header'
 import Footer from '@/components/nav/Footer'
 import {
@@ -587,9 +588,6 @@ function BenefitRow({ id, reverse, image, badge, title, subtitle, items, cta, ic
               <Button size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-6 rounded-xl shadow-glow">
                 {cta} <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
-              <Button size="lg" variant="outline" className="h-12 px-6 rounded-xl">
-                <PlayCircle className="mr-2 h-4 w-4" /> Watch Demo
-              </Button>
             </div>
           </motion.div>
         </div>
@@ -1049,6 +1047,7 @@ function App() {
       <WhyChoose />
       <Workflow />
       <CategorySection />
+      <ServicesSection />
       <BenefitRow
         id="manufacturers"
         image="https://images.unsplash.com/photo-1716513312004-9a7ebd4a7182?w=900"
