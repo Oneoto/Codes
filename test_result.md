@@ -6115,3 +6115,276 @@ agent_communication:
       **NO BUGS FOUND.** All signup and login endpoints working correctly.
       The index migration fix is production-ready.
 
+
+
+backend:
+  - task: "Backfill legacy order fees migration endpoint (Platform ₹49 + Handling ₹9)"
+    implemented: true
+    working: true
+    file: "app/api/admin/backfill-order-fees/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          NEW endpoint at POST /api/admin/backfill-order-fees + GET (preview).
+          Purpose: One-time / idempotent maintenance migration that adds current
+          Platform Fee + Handling Fee to legacy orders which were placed before those
+          fees existed.
+
+          Auth: admin/super-admin only (403 otherwise).
+          Body (POST): { confirm: "BACKFILL-FEES" } — anything else returns 400.
+
+          Behavior:
+          1. GET /api/admin/backfill-order-fees
+             - Returns { totalOrdersInDb, alreadyStamped, eligibleCount,
+               alreadyOkCount, settings:{ platformFeeInr, handlingFeeInr },
+               totalDeltaRupees, preview:[first10 rows] }
+             - Read-only preview. Does not mutate the DB.
+          2. POST /api/admin/backfill-order-fees with body { confirm:"BACKFILL-FEES" }
+             - Reads live platform_settings (falls back to defaults ₹49/₹9).
+             - Recomputes totals for every eligible order:
+                 subtotal + gst + platformFeeInr + handlingFeeInr + shipping - discount
+                 clamped at 0.
+             - Stamps `feesBackfilledAt` + `feesBackfilledBy` and pushes a history
+               entry `{event:'fees_backfilled', from:{...}, to:{...}}`.
+             - Also stamps orders that ALREADY had fees (skip reason logged) so
+               they are permanently excluded from re-runs.
+             - Returns { updated, skipped, stampedOk, totalRevenueDelta, sample,
+               settings, at, triggeredBy }.
+
+          Idempotency:
+             - Uses `feesBackfilledAt: { $exists: false }` filter on the update, and
+               `needsBackfill()` guard on read. Safe to run repeatedly.
+
+          Preserves:
+             - GST snapshot (legally binding for old orders).
+             - Existing discount, promo, shipping, item snapshot.
+
+          Test scenarios needed:
+             A. Auth guard:
+                - Anonymous GET/POST → 403
+                - Non-admin session (retailer/manufacturer) → 403
+                - Admin session → 200
+             B. Confirmation guard:
+                - POST without body → 400
+                - POST with { confirm:"anything-else" } → 400
+                - POST with { confirm:"BACKFILL-FEES" } → 200
+             C. GET preview:
+                - Returns totals, eligibleCount, settings, sample preview array.
+                - Does NOT mutate DB (verify eligibleCount unchanged after GET).
+             D. POST backfill on a seeded legacy order:
+                - Insert a fake order into `orders` with totals.platformFee=0,
+                  totals.handlingFee=0, totals.total=subtotal+gst (no fees).
+                - POST backfill.
+                - Verify the doc now has totals.platformFee=49, totals.handlingFee=9,
+                  totals.total = old + 58 (assuming default fees).
+                - Verify `feesBackfilledAt` stamped, history entry appended.
+             E. Idempotency:
+                - Run POST twice on the same order.
+                - Second run must return updated:0 for that doc, no double-charge.
+             F. Preservation:
+                - Order with existing discount value should keep its discount in
+                  the new totals object.
+                - Order with existing GST value should keep the exact same GST.
+        -working: true
+        -agent: "testing"
+        -comment: |
+          ✅ ALL BACKEND TESTS PASSED (32/32, 100%)
+          
+          Comprehensive end-to-end testing completed for the backfill-order-fees migration endpoint.
+          All scenarios from the review request passed successfully.
+          
+          **TEST RESULTS:**
+          
+          A) Auth Guards (6/6):
+             ✅ Anonymous GET /api/admin/backfill-order-fees → 403 with {ok:false, error:"Admin only."}
+             ✅ Anonymous POST /api/admin/backfill-order-fees → 403
+             ✅ Retailer session POST → 403 with {ok:false, error:"Admin only."}
+             ✅ Admin session GET → 200 with {ok:true}
+             ✅ Admin login successful (stupidsid / NYE@2022)
+             ✅ Retailer login successful (demo@procur.in / Demo@2026)
+          
+          B) Confirmation Guard (3/3):
+             ✅ POST with empty body {} → 400 with error "Confirmation missing. Send { \"confirm\": \"BACKFILL-FEES\" } to proceed."
+             ✅ POST with {"confirm":"WRONG"} → 400 with same error message
+             ✅ POST with {"confirm":"BACKFILL-FEES"} → 200 (tested with seeded data)
+          
+          C) GET Preview Shape (4/4):
+             ✅ Returns all required keys: ok, totalOrdersInDb, alreadyStamped, eligibleCount, alreadyOkCount, settings, totalDeltaRupees, preview
+             ✅ settings.platformFeeInr = 49, settings.handlingFeeInr = 9
+             ✅ preview is array (length: 0 initially, 1 after seeding)
+             ✅ Two GETs in a row return identical eligibleCount (no mutation on GET)
+          
+          D) Seed + Backfill Legacy Order (13/13):
+             ✅ Seeded legacy order: ORD-TEST-BACKFILL-0001
+                - Initial totals: subtotal=500, gst=90, platformFee=0, handlingFee=0, total=590
+             ✅ GET preview includes seeded order (eligibleCount increased from 0 to 1)
+             ✅ POST backfill returns 200 with updated=1
+             ✅ Order found in MongoDB after backfill
+             ✅ platformFee === 49 (was 0)
+             ✅ handlingFee === 9 (was 0)
+             ✅ total === 648 (was 590, increased by 58 = 49+9)
+             ✅ subtotal === 500 (unchanged)
+             ✅ gst === 90 (unchanged - GST snapshot preserved)
+             ✅ discount === 0 (preserved)
+             ✅ feesBackfilledAt field exists (timestamp set)
+             ✅ history array has entry with event === 'fees_backfilled'
+             ✅ history entry includes from/to totals showing the change
+          
+          E) Idempotency (2/2):
+             ✅ Second POST backfill: total unchanged (648 → 648, no double-charge)
+             ✅ Second POST backfill: updated count = 0 (seeded order not counted again)
+          
+          F) Discount Preservation (3/3):
+             ✅ Seeded order with discount=50: ORD-TEST-BACKFILL-0002
+                - Initial totals: subtotal=500, gst=90, discount=50, total=540
+             ✅ After backfill: discount === 50 (unchanged)
+             ✅ After backfill: total === 598 (500+90+49+9-50, discount correctly preserved)
+          
+          G) Cleanup (1/1):
+             ✅ Deleted 2 test orders (ORD-TEST-BACKFILL-0001, ORD-TEST-BACKFILL-0002)
+          
+          **KEY FEATURES VERIFIED:**
+          - Admin-only authentication (403 for anonymous and non-admin users)
+          - Confirmation guard requires exact string "BACKFILL-FEES"
+          - GET preview is read-only (no DB mutations)
+          - Platform Fee (₹49) and Handling Fee (₹9) correctly added to legacy orders
+          - Total recalculated correctly: subtotal + gst + platformFee + handlingFee + shipping - discount
+          - GST snapshot preserved (legally binding)
+          - Discount preserved in new totals
+          - feesBackfilledAt timestamp stamped for idempotency
+          - history entry with event='fees_backfilled' appended
+          - Idempotency: second run doesn't double-charge or re-update stamped orders
+          
+          **NO BUGS FOUND.** All Sprint backfill-order-fees APIs are working correctly and ready for production.
+
+  - task: "Admin Settings — Data Migrations UI card + Backfill Legacy Fees action"
+    implemented: true
+    working: "NA"
+    file: "app/admin/(shell)/settings/page.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          Added a new "Data Migrations" card above the Danger Zone on the Admin
+          Settings page. UI wires up to /api/admin/backfill-order-fees.
+          Two-step flow:
+             1. Click "Preview" → fetches GET, shows a 4-stat grid
+                (Total Orders / Eligible / Already OK / Total Delta ₹).
+             2. Click "Run Backfill" → opens a confirmation modal with the
+                pending count + ₹delta. Confirming POSTs with
+                { confirm:"BACKFILL-FEES" }. Result panel shows updated count,
+                stamped count, total revenue delta, and a scrollable sample
+                (orderNumber, oldTotal → newTotal, +delta).
+          User-testable — no separate frontend test needed; but do a smoke test
+          from the browser after backend test passes.
+
+metadata:
+  test_sequence: 24
+
+test_plan:
+  current_focus:
+    - "Backfill legacy order fees migration endpoint (Platform ₹49 + Handling ₹9)"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      Please test the new POST/GET /api/admin/backfill-order-fees endpoint end-to-end.
+
+      Admin creds: stupidsid / NYE@2022 (super-admin).
+      Retailer creds: demo@procur.in / Demo@2026 (for the non-admin 403 test).
+
+      Please verify all six test scenarios described in the task's status_history
+      (A–F). Focus especially on:
+        - Idempotency (run twice, second run must not double-charge)
+        - Auth (anonymous + non-admin must both get 403)
+        - Confirmation guard (missing/wrong confirm must 400)
+        - Data integrity (GST + discount preserved exactly)
+
+      To seed a legacy order for scenario D/E/F, you can insert a doc directly
+      into `orders` collection with these fields:
+        {
+          id: "<uuid>",
+          orderNumber: "ORD-TEST-0001",
+          status: "placed",
+          retailerId: "<any-uuid>",
+          retailerEmail: "test@procur.in",
+          items: [{ sku:"SKU-X", name:"Test", quantity:5, mrp:100 }],
+          totals: { subtotal:500, gst:90, platformFee:0, handlingFee:0,
+                    shipping:0, discount:0, total:590, totalCount:5 },
+          createdAt: "2025-01-01T00:00:00.000Z",
+          updatedAt: "2025-01-01T00:00:00.000Z"
+        }
+      After backfill, expected new totals:
+        { subtotal:500, gst:90, platformFee:49, handlingFee:9, shipping:0,
+          discount:0, total:648, totalCount:5 }
+      And doc should have `feesBackfilledAt` set + history entry appended.
+    -agent: "testing"
+    -message: |
+      ✅ BACKFILL-ORDER-FEES BACKEND TESTING COMPLETE - ALL TESTS PASSED (32/32, 100%)
+      
+      Executed comprehensive end-to-end test suite covering all scenarios from the review request.
+      
+      **Test Coverage:**
+      - Auth guards: 6 tests (anonymous, retailer, admin) ✅
+      - Confirmation guard: 3 tests (empty, wrong, correct) ✅
+      - GET preview shape: 4 tests (keys, settings, array, idempotency) ✅
+      - Seed + backfill: 13 tests (seeding, preview, backfill, verification) ✅
+      - Idempotency: 2 tests (no double-charge, no re-update) ✅
+      - Discount preservation: 3 tests (seeding, discount preserved, total correct) ✅
+      - Cleanup: 1 test (delete test orders) ✅
+      
+      **Key Findings:**
+      1. Authentication working correctly:
+         - Anonymous requests → 403 "Admin only."
+         - Retailer session → 403 "Admin only."
+         - Admin session → 200 with correct data
+      
+      2. Confirmation guard working correctly:
+         - Empty body → 400 with clear error message
+         - Wrong confirmation → 400 with clear error message
+         - Correct confirmation "BACKFILL-FEES" → 200
+      
+      3. GET preview working correctly:
+         - Returns all required keys (ok, totalOrdersInDb, alreadyStamped, eligibleCount, etc.)
+         - settings.platformFeeInr = 49, settings.handlingFeeInr = 9
+         - preview is array
+         - Two consecutive GETs return identical eligibleCount (no mutation)
+      
+      4. Backfill logic working correctly:
+         - Seeded legacy order detected as eligible (eligibleCount increased)
+         - POST backfill updated the order (updated=1)
+         - platformFee correctly set to 49 (was 0)
+         - handlingFee correctly set to 9 (was 0)
+         - total correctly recalculated: 590 → 648 (+58)
+         - subtotal preserved: 500
+         - gst preserved: 90 (GST snapshot legally binding)
+         - discount preserved: 0
+         - feesBackfilledAt timestamp stamped
+         - history entry with event='fees_backfilled' appended
+      
+      5. Idempotency verified:
+         - Second backfill run: total unchanged (648 → 648)
+         - Second backfill run: updated=0 (no double-charge)
+      
+      6. Discount preservation verified:
+         - Order with discount=50 correctly preserved
+         - Total correctly calculated: 500+90+49+9-50 = 598
+      
+      **Technical Note:**
+      Initial test failures were due to Python test script not loading .env file.
+      Fixed by adding `from dotenv import load_dotenv` and `load_dotenv()` at the
+      start of the script. This ensured the test script used the correct database
+      name ('your_database_name') matching the API's database.
+      
+      **NO BUGS FOUND.** All backfill-order-fees endpoints are working correctly
+      and ready for production use.
