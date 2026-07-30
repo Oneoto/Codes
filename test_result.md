@@ -6388,3 +6388,70 @@ agent_communication:
       
       **NO BUGS FOUND.** All backfill-order-fees endpoints are working correctly
       and ready for production use.
+
+frontend:
+  - task: "Slim Manufacturer Onboarding — 3 steps, only GST/PAN/Cancelled Cheque uploads"
+    implemented: true
+    working: "NA"
+    file: "app/get-started/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          Simplified the /get-started wizard for role === 'manufacturer' to reduce
+          KYC friction. Retailer flow is untouched.
+
+          Manufacturer flow changes:
+             1. Hero badge now reads "Get Started in 3 Steps" once role is chosen.
+             2. StepProgress renders 3 labels: Business Type / Business Info / Documents.
+             3. Manufacturer Zod schema stripped of businessType, yearsInBusiness,
+                employees, capacity (moved to post-onboarding profile editing).
+             4. Step 2 (Business Info): the "Business Profile" card (Business Type +
+                Years + Employees + Capacity + Website) is now HIDDEN entirely for
+                manufacturers. GST verification, business details (name/PAN/owner/
+                email/mobile), and Factory Address remain.
+             5. Step 3 (Documents): upload list trimmed to 3 items —
+                GST Certificate, PAN Card, Cancelled Cheque. Factory Photo, Company
+                Logo, Visiting Card, Business Registration all removed.
+             6. Step 4 (Profile — Branding, About Your Business, Trade Terms)
+                completely skipped for manufacturers. Step 3 primary button becomes
+                "Finish Setup" (with check icon + loading spinner while saving).
+             7. Mobile sticky nav shows "Step X of 3" with 3 dots for manufacturer.
+             8. Draft-restore clamps saved step to the max allowed for the role, so
+                a legacy draft that had step=4 for a manufacturer restores as step=3.
+
+          Retailer flow (regression check): still 4 steps with unchanged labels,
+          Business Profile card still present in Step 2, all 5 uploads still shown
+          in Step 3, Step 4 (Profile) still active — verified via screenshot.
+
+          Manual screenshots verified:
+             - Manufacturer Step 1 → 3 dots ("Get Started in 3 Steps").
+             - Manufacturer Step 2 → "Business Profile" section absent, only
+               GST + Business Details + Factory Address + Contact & OTP.
+             - Manufacturer Step 3 → GST/PAN/Cancelled Cheque uploads only,
+               Finish Setup button, Documents Uploaded 0/3 in sidebar.
+             - Retailer Step 3 → Verification, Continue button, 0/5 uploads.
+
+          No backend changes required — the /api/onboarding endpoint accepts any
+          shape for `info` and `profile` so trimming client fields does not break
+          the existing DB schema. The empty `profile:{}` payload from a manufacturer
+          finish() call is a no-op on server.
+
+metadata:
+  test_sequence: 25
+
+test_plan:
+  current_focus: []
+  stuck_tasks: []
+  test_all: false
+  test_priority: "sequential"
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      Manufacturer onboarding slimdown complete. No backend re-test required —
+      only client-side field/schema changes.
+

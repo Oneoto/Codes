@@ -54,6 +54,9 @@ const TRUST_BADGES = [
 ]
 
 const STEP_LABELS = ['Business Type', 'Business Info', 'Verification', 'Profile']
+const MANUFACTURER_STEP_LABELS = ['Business Type', 'Business Info', 'Documents']
+const getStepLabels = (role) => (role === 'manufacturer' ? MANUFACTURER_STEP_LABELS : STEP_LABELS)
+const getTotalSteps = (role) => (role === 'manufacturer' ? 3 : 4)
 
 /* ------------------------------ SCHEMAS ------------------------------ */
 const manufacturerSchema = z.object({
@@ -66,10 +69,8 @@ const manufacturerSchema = z.object({
   address: z.string().min(5, 'Address is required'),
   state: z.string().min(2, 'State is required'),
   city: z.string().min(2, 'City is required'),
-  businessType: z.enum(['OEM','Manufacturer','Exporter','Brand Owner','Wholesaler']),
-  yearsInBusiness: z.string().min(1, 'Required'),
-  employees: z.string().min(1, 'Required'),
-  capacity: z.string().min(1, 'Required'),
+  // Slim onboarding — profile fields moved out to be captured later in the Seller
+  // dashboard. Only core KYC data is required to go live.
   website: z.string().url('Invalid URL').optional().or(z.literal('')),
 })
 
@@ -222,7 +223,8 @@ function Header() {
 }
 
 /* ------------------------------ HERO ------------------------------ */
-function HeroBlock({ step }) {
+function HeroBlock({ step, role }) {
+  const total = getTotalSteps(role)
   return (
     <section className="pt-28 md:pt-32 pb-8 text-center relative">
       <div className="absolute inset-0 pointer-events-none">
@@ -231,7 +233,7 @@ function HeroBlock({ step }) {
       <div className="container relative">
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
           <Badge className="bg-blue-50 text-blue-700 hover:bg-blue-50 rounded-full mb-4">
-            <Sparkles className="h-3 w-3 mr-1" /> Get Started in 4 Steps
+            <Sparkles className="h-3 w-3 mr-1" /> Get Started in {total} Steps
           </Badge>
           <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-slate-900 max-w-3xl mx-auto">
             Welcome to India's Smart B2B <span className="text-blue-600">Footwear Marketplace</span>
@@ -247,13 +249,16 @@ function HeroBlock({ step }) {
 }
 
 /* ------------------------------ PROGRESS ------------------------------ */
-function StepProgress({ step }) {
-  const pct = (step / 4) * 100
+function StepProgress({ step, role }) {
+  const labels = getStepLabels(role)
+  const total = labels.length
+  const pct = (step / total) * 100
+  const cols = total === 3 ? 'grid-cols-3' : 'grid-cols-4'
   return (
     <div className="sticky top-[76px] z-40 backdrop-blur-xl bg-white/80 border-b border-slate-200">
       <div className="container py-4">
         <div className="flex items-center justify-between mb-2">
-          <div className="text-xs font-semibold text-slate-500">STEP {step} OF 4</div>
+          <div className="text-xs font-semibold text-slate-500">STEP {step} OF {total}</div>
           <div className="text-xs font-semibold text-blue-600">{Math.round(pct)}% Complete</div>
         </div>
         <div className="relative">
@@ -261,8 +266,8 @@ function StepProgress({ step }) {
             <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
               className="h-full rounded-full bg-gradient-to-r from-blue-600 to-green-500" />
           </div>
-          <div className="mt-3 grid grid-cols-4 gap-2">
-            {STEP_LABELS.map((label, i) => {
+          <div className={cn('mt-3 grid gap-2', cols)}>
+            {labels.map((label, i) => {
               const n = i + 1
               const done = n < step
               const active = n === step
@@ -638,6 +643,7 @@ function Step2Info({ role, data, setData, next, prev }) {
           </CardContent>
         </Card>
 
+        {role !== 'manufacturer' && (
         <Card className="mt-5 rounded-3xl border-slate-200 shadow-sm">
           <CardContent className="p-6">
             <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2"><Package className="h-5 w-5 text-blue-600" /> Business Profile</h3>
@@ -684,6 +690,7 @@ function Step2Info({ role, data, setData, next, prev }) {
             </div>
           </CardContent>
         </Card>
+        )}
 
         <div className="mt-8 flex items-center justify-between gap-3">
           <Button type="button" onClick={prev} variant="outline" size="lg" className="h-12 px-6 rounded-xl">
@@ -762,18 +769,16 @@ function UploadCard({ label, hint, icon: Icon, file, onFile, optional }) {
   )
 }
 
-function Step3Verify({ role, data, files, setFiles, next, prev }) {
+function Step3Verify({ role, data, files, setFiles, next, prev, isFinal = false, saving = false }) {
   const checklist = [
     { key: 'mobile', label: 'Mobile OTP', done: !!data.mobileVerified },
     { key: 'email', label: 'Email Verification', done: !!data.email },
     { key: 'gst', label: 'GST Verification', done: !!data.gstVerified },
   ]
   const uploads = role === 'manufacturer' ? [
-    { key: 'gstCert', label: 'GST Certificate', icon: FileText, optional: true },
-    { key: 'bizReg', label: 'Business Registration', icon: FileText, optional: true },
-    { key: 'factoryPhoto', label: 'Factory Photo', icon: Camera, optional: true },
-    { key: 'companyLogo', label: 'Company Logo', icon: ImageIcon, optional: true },
-    { key: 'visitingCard', label: 'Visiting Card', icon: FileText, optional: true },
+    { key: 'gstCert',        label: 'GST Certificate',   icon: FileText, optional: true, hint: 'Scanned copy of your GST certificate' },
+    { key: 'panCard',        label: 'PAN Card',          icon: FileText, optional: true, hint: 'Business or Proprietor PAN' },
+    { key: 'cancelledCheque',label: 'Cancelled Cheque',  icon: FileText, optional: true, hint: 'For bank account verification' },
   ] : [
     { key: 'gstCert', label: 'GST Certificate', icon: FileText, optional: true },
     { key: 'bizReg', label: 'Business Registration', icon: FileText, optional: true },
@@ -864,11 +869,15 @@ function Step3Verify({ role, data, files, setFiles, next, prev }) {
           <ArrowLeft className="h-4 w-4 mr-1.5" /> Back
         </Button>
         <div className="flex items-center gap-3">
-          <Button type="button" onClick={next} variant="ghost" size="lg" className="h-12 px-6 rounded-xl text-slate-600">
+          <Button type="button" onClick={next} variant="ghost" size="lg" className="h-12 px-6 rounded-xl text-slate-600" disabled={saving}>
             Skip for Now
           </Button>
-          <Button type="button" onClick={next} size="lg" className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-8 rounded-xl shadow-lg shadow-blue-600/20">
-            Continue <ArrowRight className="h-4 w-4 ml-1.5" />
+          <Button type="button" onClick={next} size="lg" disabled={saving} className="bg-blue-600 hover:bg-blue-700 text-white h-12 px-8 rounded-xl shadow-lg shadow-blue-600/20 disabled:opacity-40">
+            {isFinal ? (
+              saving ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Finishing…</> : <>Finish Setup <Check className="h-4 w-4 ml-1.5" strokeWidth={3} /></>
+            ) : (
+              <>Continue <ArrowRight className="h-4 w-4 ml-1.5" /></>
+            )}
           </Button>
         </div>
       </div>
@@ -1088,7 +1097,13 @@ function GetStartedPage() {
         if (s.role) setRole(s.role)
         if (s.info) setInfo(s.info)
         if (s.profile) setProfile(s.profile)
-        if (s.step && !s.done) setStep(s.step)
+        if (s.step && !s.done) {
+          // Clamp restored step to the max allowed for the selected role. A user
+          // whose draft was saved on the legacy 4-step manufacturer flow would
+          // otherwise land on a blank step 4 that no longer renders.
+          const maxStep = getTotalSteps(s.role || '')
+          setStep(Math.min(s.step, maxStep))
+        }
         if (s.savedId) setSavedId(s.savedId)
       }
     } catch {}
@@ -1128,8 +1143,8 @@ function GetStartedPage() {
   return (
     <div className="min-h-screen bg-white">
       <Header />
-      <HeroBlock step={step} />
-      <StepProgress step={step} />
+      <HeroBlock step={step} role={role} />
+      <StepProgress step={step} role={role} />
 
       <div className="container py-10 md:py-14">
         <AnimatePresence mode="wait">
@@ -1143,9 +1158,19 @@ function GetStartedPage() {
           )}
           {step === 3 && (
             <Step3Verify key="s3" role={role} data={info} files={files} setFiles={setFiles}
-              next={() => { persist({}); setStep(4) }} prev={() => setStep(2)} />
+              isFinal={role === 'manufacturer'}
+              saving={saving}
+              next={() => {
+                if (role === 'manufacturer') {
+                  finish()
+                } else {
+                  persist({})
+                  setStep(4)
+                }
+              }}
+              prev={() => setStep(2)} />
           )}
-          {step === 4 && (
+          {step === 4 && role !== 'manufacturer' && (
             <Step4Profile key="s4" role={role} profile={profile} setProfile={setProfile}
               saving={saving} next={finish} prev={() => setStep(3)} />
           )}
@@ -1156,11 +1181,11 @@ function GetStartedPage() {
       <div className="md:hidden fixed bottom-4 left-4 right-4 z-40">
         <div className="rounded-2xl bg-white/95 backdrop-blur border border-slate-200 shadow-lg px-4 py-3 flex items-center justify-between">
           <div className="text-xs">
-            <div className="font-semibold text-slate-900">Step {step} of 4</div>
-            <div className="text-slate-500">{STEP_LABELS[step - 1]}</div>
+            <div className="font-semibold text-slate-900">Step {step} of {getTotalSteps(role)}</div>
+            <div className="text-slate-500">{getStepLabels(role)[step - 1]}</div>
           </div>
           <div className="flex items-center gap-1">
-            {[1,2,3,4].map((n) => (
+            {Array.from({ length: getTotalSteps(role) }, (_, i) => i + 1).map((n) => (
               <div key={n} className={cn('h-1.5 w-6 rounded-full', n <= step ? 'bg-blue-600' : 'bg-slate-200')} />
             ))}
           </div>
