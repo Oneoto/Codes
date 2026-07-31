@@ -219,6 +219,8 @@ function StorefrontCard() {
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
   const [analytics, setAnalytics] = useState(null) // { totals, byDay }
+  const [range, setRange] = useState(30)            // 7 | 30
+  const [hoverIdx, setHoverIdx] = useState(null)
 
   useEffect(() => {
     let alive = true
@@ -234,14 +236,13 @@ function StorefrontCard() {
     return () => { alive = false }
   }, [])
 
-  // Second, independent fetch for analytics. Refreshes every 30 s so a
-  // manufacturer watching their dashboard sees new hits in near real time.
+  // Analytics fetch — re-runs when the user toggles range and refreshes every 30 s.
   useEffect(() => {
     let alive = true
     let timer
     async function load() {
       try {
-        const r = await fetch('/api/seller/storefront/analytics?days=7', { credentials: 'include' })
+        const r = await fetch(`/api/seller/storefront/analytics?days=${range}`, { credentials: 'include' })
         const d = await r.json()
         if (!alive) return
         if (r.ok && d.ok) setAnalytics({ totals: d.totals, byDay: d.byDay })
@@ -250,7 +251,7 @@ function StorefrontCard() {
     load()
     timer = setInterval(load, 30_000)
     return () => { alive = false; clearInterval(timer) }
-  }, [])
+  }, [range])
 
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const url = slug ? `${origin}/store/${slug}` : ''
@@ -324,43 +325,131 @@ function StorefrontCard() {
 
       {/* Analytics strip */}
       {url && (
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-[auto,auto,1fr] gap-3 md:gap-5 items-center rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-blue-100 text-blue-700 grid place-items-center">
-              <Eye className="h-4 w-4" />
+        <div className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start lg:items-center">
+            {/* Totals */}
+            <div className="flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-blue-100 text-blue-700 grid place-items-center">
+                <Eye className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">Total Views</div>
+                <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.views.toLocaleString('en-IN')}</div>
+              </div>
             </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">Total Views</div>
-              <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.views.toLocaleString('en-IN')}</div>
+            <div className="flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-emerald-100 text-emerald-700 grid place-items-center">
+                <ScanLine className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">QR Scans</div>
+                <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.scans.toLocaleString('en-IN')}</div>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-emerald-100 text-emerald-700 grid place-items-center">
-              <ScanLine className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">QR Scans</div>
-              <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.scans.toLocaleString('en-IN')}</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500 shrink-0">Last 7 Days</div>
-            <div className="flex-1 flex items-end gap-1 h-8 min-w-0">
-              {byDay.map((d) => {
-                const h = Math.max(4, Math.round(((d.views + d.scans) / peak) * 100))
-                const day = new Date(d.day).toLocaleDateString('en-IN', { weekday: 'short' })
-                return (
-                  <div key={d.day} className="flex-1 flex flex-col items-center gap-0.5 group relative">
-                    <div className="w-full flex flex-col justify-end h-8">
-                      <div className="w-full rounded-t-sm bg-blue-500/80"    style={{ height: `${(d.views / peak) * 100}%` }} />
-                      <div className="w-full rounded-b-sm bg-emerald-500/80" style={{ height: `${(d.scans / peak) * 100}%` }} />
-                      {d.views + d.scans === 0 && <div className="w-full h-1 rounded bg-slate-200" />}
+
+            {/* Chart with tooltip */}
+            <div className="flex-1 min-w-0 w-full">
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">
+                  Last {range} Days
+                </div>
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                  {[7, 30].map((n) => (
+                    <button key={n} onClick={() => setRange(n)}
+                      className={cn(
+                        'px-2 py-0.5 text-[10px] font-semibold rounded-md transition-colors',
+                        range === n ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+                      )}>{n}d</button>
+                  ))}
+                </div>
+              </div>
+              <div
+                className="relative h-14 flex items-end gap-[2px] md:gap-1"
+                onMouseLeave={() => setHoverIdx(null)}
+              >
+                {byDay.map((d, i) => {
+                  const total = d.views + d.scans
+                  const viewsH = (d.views / peak) * 100
+                  const scansH = (d.scans / peak) * 100
+                  const active = hoverIdx === i
+                  return (
+                    <div key={d.day}
+                      className="flex-1 min-w-0 h-full flex flex-col justify-end relative cursor-pointer group"
+                      onMouseEnter={() => setHoverIdx(i)}
+                    >
+                      {/* Bar stack */}
+                      <div className={cn('w-full flex flex-col justify-end h-full transition-opacity',
+                        hoverIdx !== null && !active ? 'opacity-40' : 'opacity-100')}>
+                        {total === 0 ? (
+                          <div className="w-full rounded-sm bg-slate-100" style={{ height: '4px' }} />
+                        ) : (
+                          <>
+                            {d.views > 0 && (
+                              <div className="w-full rounded-t-sm bg-blue-500"
+                                style={{ height: `${Math.max(viewsH, 4)}%` }} />
+                            )}
+                            {d.scans > 0 && (
+                              <div className={cn('w-full bg-emerald-500',
+                                d.views === 0 ? 'rounded-t-sm' : '',
+                                'rounded-b-sm',
+                              )}
+                                style={{ height: `${Math.max(scansH, 4)}%` }} />
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      {/* Tooltip */}
+                      {active && (
+                        <div className={cn(
+                          'absolute z-20 bottom-full mb-2 whitespace-nowrap rounded-lg shadow-xl border border-slate-200 bg-white px-3 py-2 pointer-events-none',
+                          i >= byDay.length - 3 ? 'right-0' : i <= 2 ? 'left-0' : 'left-1/2 -translate-x-1/2',
+                        )}>
+                          <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
+                            {new Date(d.day).toLocaleDateString('en-IN', {
+                              weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+                            })}
+                          </div>
+                          <div className="mt-1 flex items-center gap-3 text-xs">
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-sm bg-blue-500" />
+                              <span className="font-semibold text-slate-700">{d.views}</span>
+                              <span className="text-slate-400">view{d.views === 1 ? '' : 's'}</span>
+                            </div>
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-sm bg-emerald-500" />
+                              <span className="font-semibold text-slate-700">{d.scans}</span>
+                              <span className="text-slate-400">scan{d.scans === 1 ? '' : 's'}</span>
+                            </div>
+                          </div>
+                          {/* pointer */}
+                          <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px">
+                            <div className="border-4 border-transparent border-t-white" />
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <span className="hidden md:block absolute -bottom-4 text-[9px] text-slate-400">{day[0]}</span>
-                  </div>
-                )
-              })}
+                  )
+                })}
+              </div>
+              {/* Axis labels — start / mid / end */}
+              <div className="mt-1 flex justify-between text-[9px] text-slate-400 font-medium">
+                <span>{byDay[0] ? new Date(byDay[0].day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</span>
+                {byDay.length > 2 && (
+                  <span className="hidden sm:inline">
+                    {new Date(byDay[Math.floor(byDay.length / 2)].day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                  </span>
+                )}
+                <span>{byDay[byDay.length - 1] ? new Date(byDay[byDay.length - 1].day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Today'}</span>
+              </div>
             </div>
+          </div>
+
+          {/* Legend */}
+          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-4 text-[11px] text-slate-500">
+            <div className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-blue-500" /> Organic views</div>
+            <div className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-emerald-500" /> QR scans</div>
+            <div className="ml-auto text-[10px]">Hover a bar to see exact date &amp; counts</div>
           </div>
         </div>
       )}
