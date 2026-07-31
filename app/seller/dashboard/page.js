@@ -271,158 +271,184 @@ function StorefrontCard() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white to-emerald-50/30 p-5 md:p-6">
-      <div className="flex flex-col md:flex-row md:items-center gap-4">
-        <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white grid place-items-center shrink-0 shadow-sm">
-          <Store className="h-6 w-6" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="text-[10px] uppercase tracking-widest text-emerald-700 font-bold">Your Public Storefront</div>
-          <div className="mt-1 flex items-center gap-2">
-            <div className="text-sm md:text-base font-semibold text-slate-900">
-              Share this link with retailers to showcase only YOUR products
-            </div>
-          </div>
-          <div className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center gap-2 overflow-hidden">
-            {loading ? (
-              <div className="inline-flex items-center gap-2 text-xs text-slate-500 flex-1">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Preparing your storefront URL…
+      className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm">
+      {/* Share row */}
+      <div className="relative p-5 md:p-6 bg-gradient-to-br from-emerald-50 via-white to-blue-50">
+        <div className="absolute inset-0 pointer-events-none opacity-40"
+          style={{ backgroundImage: 'radial-gradient(circle at 20% 0%, rgba(16,185,129,0.15), transparent 40%), radial-gradient(circle at 80% 100%, rgba(37,99,235,0.10), transparent 40%)' }} />
+        <div className="relative flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white grid place-items-center shrink-0 shadow-sm">
+                <Store className="h-4 w-4" />
               </div>
-            ) : url ? (
-              <>
-                <span className="text-xs md:text-sm font-mono text-slate-700 truncate flex-1">{url}</span>
-                <Button size="sm" onClick={copy} variant="outline"
-                  className="rounded-lg h-8 px-3 text-xs shrink-0 border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800">
-                  {copied ? <><CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Copied!</> : <><Copy className="h-3.5 w-3.5 mr-1.5" /> Copy</>}
-                </Button>
-              </>
-            ) : (
-              <span className="text-xs text-slate-500 flex-1">Add your first product to activate your storefront.</span>
+              <div>
+                <div className="text-[10px] uppercase tracking-widest font-bold text-emerald-700 leading-none">Your Public Storefront</div>
+                <div className="text-xs text-slate-600 mt-1">Share with retailers — only YOUR products are visible</div>
+              </div>
+            </div>
+            {url && (
+              <div className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full">
+                <CheckCircle2 className="h-3.5 w-3.5" /> Live
+              </div>
             )}
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <WhatsAppShareButton
-            url={url}
-            message="Check out our full catalogue on Procur — verified B2B pricing, GST-invoiced delivery."
-            label="Share on WhatsApp"
-            size="lg"
-            disabled={!url}
-            className="rounded-xl h-11"
-          />
-          <Button asChild variant="outline" disabled={!url} className="rounded-xl h-11 border-slate-200">
-            <Link href="/seller/storefront/poster" target="_blank" rel="noopener noreferrer">
-              <QrCode className="h-4 w-4 mr-2" /> QR Poster
-            </Link>
-          </Button>
-          <Button asChild variant="outline" disabled={!url} className="rounded-xl h-11 border-slate-200 hidden md:inline-flex">
-            <Link href={url || '#'} target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="h-4 w-4 mr-2" /> Preview
-            </Link>
-          </Button>
+
+          <div className="flex flex-col lg:flex-row lg:items-stretch gap-2">
+            <div className="flex-1 min-w-0 flex items-center gap-2 rounded-xl bg-white border border-slate-200 pl-3 pr-1.5 py-1.5 shadow-sm">
+              {loading ? (
+                <div className="inline-flex items-center gap-2 text-xs text-slate-500 flex-1 h-9">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Preparing your storefront URL…
+                </div>
+              ) : url ? (
+                <>
+                  <span className="text-xs md:text-sm font-mono text-slate-700 truncate flex-1">{url}</span>
+                  <Button size="sm" onClick={copy} variant="ghost"
+                    className="rounded-lg h-9 px-3 text-xs shrink-0 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800">
+                    {copied ? <><CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Copied!</> : <><Copy className="h-3.5 w-3.5 mr-1.5" /> Copy</>}
+                  </Button>
+                </>
+              ) : (
+                <span className="text-xs text-slate-500 flex-1 h-9 inline-flex items-center">Add your first product to activate your storefront.</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <WhatsAppShareButton
+                url={url}
+                message="Check out our full catalogue on Procur — verified B2B pricing, GST-invoiced delivery."
+                label="Share on WhatsApp"
+                size="default"
+                disabled={!url}
+                className="rounded-xl h-12 flex-1 lg:flex-none"
+              />
+              <Button asChild variant="outline" disabled={!url} className="rounded-xl h-12 border-slate-200 bg-white">
+                <Link href="/seller/storefront/poster" target="_blank" rel="noopener noreferrer">
+                  <QrCode className="h-4 w-4 mr-2" /> QR Poster
+                </Link>
+              </Button>
+              <Button asChild variant="outline" disabled={!url} className="rounded-xl h-12 border-slate-200 bg-white hidden md:inline-flex">
+                <Link href={url || '#'} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="h-4 w-4 mr-2" /> Preview
+                </Link>
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Analytics strip */}
+      {/* Analytics row */}
       {url && (
-        <div className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start lg:items-center">
-            {/* Totals */}
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg bg-blue-100 text-blue-700 grid place-items-center">
-                <Eye className="h-4 w-4" />
+        <div className="p-5 md:p-6 border-t border-slate-100">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <div className="text-sm font-bold text-slate-900 inline-flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-blue-600" /> Storefront Analytics
               </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">Total Views</div>
-                <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.views.toLocaleString('en-IN')}</div>
-              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Refreshes every 30 seconds</div>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg bg-emerald-100 text-emerald-700 grid place-items-center">
-                <ScanLine className="h-4 w-4" />
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              {[7, 30].map((n) => (
+                <button key={n} onClick={() => setRange(n)}
+                  className={cn(
+                    'px-3 py-1 text-xs font-semibold rounded-md transition-colors',
+                    range === n ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+                  )}>{n === 7 ? '7 days' : '30 days'}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-[220px,1fr] gap-4 md:gap-5">
+            <div className="grid grid-cols-2 md:grid-cols-1 gap-3">
+              <div className="rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 text-white p-4 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <div className="h-8 w-8 rounded-lg bg-white/20 grid place-items-center">
+                    <Eye className="h-4 w-4" />
+                  </div>
+                  <div className="text-[10px] uppercase tracking-widest font-bold text-blue-100">Views</div>
+                </div>
+                <div className="mt-3 text-3xl font-bold font-mono leading-none">
+                  {totals.views.toLocaleString('en-IN')}
+                </div>
+                <div className="mt-1 text-[11px] text-blue-100">Organic · last {range}d</div>
               </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">QR Scans</div>
-                <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.scans.toLocaleString('en-IN')}</div>
+              <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-4 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <div className="h-8 w-8 rounded-lg bg-white/20 grid place-items-center">
+                    <ScanLine className="h-4 w-4" />
+                  </div>
+                  <div className="text-[10px] uppercase tracking-widest font-bold text-emerald-100">QR Scans</div>
+                </div>
+                <div className="mt-3 text-3xl font-bold font-mono leading-none">
+                  {totals.scans.toLocaleString('en-IN')}
+                </div>
+                <div className="mt-1 text-[11px] text-emerald-100">From poster · last {range}d</div>
               </div>
             </div>
 
-            {/* Chart with tooltip */}
-            <div className="flex-1 min-w-0 w-full">
-              <div className="flex items-center justify-between mb-1.5">
-                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">
-                  Last {range} Days
-                </div>
-                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                  {[7, 30].map((n) => (
-                    <button key={n} onClick={() => setRange(n)}
-                      className={cn(
-                        'px-2 py-0.5 text-[10px] font-semibold rounded-md transition-colors',
-                        range === n ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
-                      )}>{n}d</button>
-                  ))}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="text-xs font-semibold text-slate-700">Daily Traffic</div>
+                <div className="flex items-center gap-3 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 text-slate-600"><span className="h-2 w-2.5 rounded-sm bg-blue-500" /> Views</span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-600"><span className="h-2 w-2.5 rounded-sm bg-emerald-500" /> Scans</span>
                 </div>
               </div>
               <div
-                className="relative h-14 flex items-end gap-[2px] md:gap-1"
+                className="relative flex items-end gap-[3px] rounded-lg bg-slate-50 px-2 py-2"
+                style={{ height: '128px' }}
                 onMouseLeave={() => setHoverIdx(null)}
               >
                 {byDay.map((d, i) => {
                   const total = d.views + d.scans
-                  const viewsH = (d.views / peak) * 100
-                  const scansH = (d.scans / peak) * 100
+                  const CHART_H = 112 // container is 128px, minus py-2 padding (16px total)
+                  const viewsPx = d.views > 0 ? Math.max(4, (d.views / peak) * CHART_H) : 0
+                  const scansPx = d.scans > 0 ? Math.max(4, (d.scans / peak) * CHART_H) : 0
                   const active = hoverIdx === i
                   return (
                     <div key={d.day}
-                      className="flex-1 min-w-0 h-full flex flex-col justify-end relative cursor-pointer group"
+                      className="flex-1 min-w-0 h-full flex flex-col justify-end relative cursor-pointer"
                       onMouseEnter={() => setHoverIdx(i)}
                     >
-                      {/* Bar stack */}
-                      <div className={cn('w-full flex flex-col justify-end h-full transition-opacity',
+                      <div className={cn('w-full flex flex-col justify-end transition-opacity duration-150',
                         hoverIdx !== null && !active ? 'opacity-40' : 'opacity-100')}>
                         {total === 0 ? (
-                          <div className="w-full rounded-sm bg-slate-100" style={{ height: '4px' }} />
+                          <div className="w-full rounded-sm bg-slate-200" style={{ height: '4px' }} />
                         ) : (
-                          <>
+                          <div className="w-full flex flex-col justify-end rounded-md overflow-hidden shadow-sm">
                             {d.views > 0 && (
-                              <div className="w-full rounded-t-sm bg-blue-500"
-                                style={{ height: `${Math.max(viewsH, 4)}%` }} />
+                              <div className={cn('w-full transition-colors', active ? 'bg-blue-700' : 'bg-blue-500')}
+                                style={{ height: `${viewsPx}px` }} />
                             )}
                             {d.scans > 0 && (
-                              <div className={cn('w-full bg-emerald-500',
-                                d.views === 0 ? 'rounded-t-sm' : '',
-                                'rounded-b-sm',
-                              )}
-                                style={{ height: `${Math.max(scansH, 4)}%` }} />
+                              <div className={cn('w-full transition-colors', active ? 'bg-emerald-700' : 'bg-emerald-500')}
+                                style={{ height: `${scansPx}px` }} />
                             )}
-                          </>
+                          </div>
                         )}
                       </div>
 
-                      {/* Tooltip */}
                       {active && (
                         <div className={cn(
-                          'absolute z-20 bottom-full mb-2 whitespace-nowrap rounded-lg shadow-xl border border-slate-200 bg-white px-3 py-2 pointer-events-none',
+                          'absolute z-30 bottom-full mb-2 whitespace-nowrap rounded-xl shadow-2xl border border-slate-200 bg-white px-3.5 py-2.5 pointer-events-none',
                           i >= byDay.length - 3 ? 'right-0' : i <= 2 ? 'left-0' : 'left-1/2 -translate-x-1/2',
                         )}>
-                          <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
+                          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                             {new Date(d.day).toLocaleDateString('en-IN', {
                               weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
                             })}
                           </div>
-                          <div className="mt-1 flex items-center gap-3 text-xs">
+                          <div className="mt-1.5 flex items-center gap-3 text-xs">
                             <div className="inline-flex items-center gap-1.5">
-                              <span className="h-2 w-2 rounded-sm bg-blue-500" />
-                              <span className="font-semibold text-slate-700">{d.views}</span>
-                              <span className="text-slate-400">view{d.views === 1 ? '' : 's'}</span>
+                              <span className="h-2 w-2.5 rounded-sm bg-blue-500" />
+                              <span className="font-bold text-slate-800">{d.views}</span>
+                              <span className="text-slate-500">view{d.views === 1 ? '' : 's'}</span>
                             </div>
                             <div className="inline-flex items-center gap-1.5">
-                              <span className="h-2 w-2 rounded-sm bg-emerald-500" />
-                              <span className="font-semibold text-slate-700">{d.scans}</span>
-                              <span className="text-slate-400">scan{d.scans === 1 ? '' : 's'}</span>
+                              <span className="h-2 w-2.5 rounded-sm bg-emerald-500" />
+                              <span className="font-bold text-slate-800">{d.scans}</span>
+                              <span className="text-slate-500">scan{d.scans === 1 ? '' : 's'}</span>
                             </div>
                           </div>
-                          {/* pointer */}
                           <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px">
                             <div className="border-4 border-transparent border-t-white" />
                           </div>
@@ -432,24 +458,16 @@ function StorefrontCard() {
                   )
                 })}
               </div>
-              {/* Axis labels — start / mid / end */}
-              <div className="mt-1 flex justify-between text-[9px] text-slate-400 font-medium">
+              <div className="mt-2 flex justify-between text-[10px] text-slate-400 font-semibold">
                 <span>{byDay[0] ? new Date(byDay[0].day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</span>
-                {byDay.length > 2 && (
+                {byDay.length > 4 && (
                   <span className="hidden sm:inline">
                     {new Date(byDay[Math.floor(byDay.length / 2)].day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                   </span>
                 )}
-                <span>{byDay[byDay.length - 1] ? new Date(byDay[byDay.length - 1].day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Today'}</span>
+                <span>Today</span>
               </div>
             </div>
-          </div>
-
-          {/* Legend */}
-          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-4 text-[11px] text-slate-500">
-            <div className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-blue-500" /> Organic views</div>
-            <div className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-emerald-500" /> QR scans</div>
-            <div className="ml-auto text-[10px]">Hover a bar to see exact date &amp; counts</div>
           </div>
         </div>
       )}
