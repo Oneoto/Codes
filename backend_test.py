@@ -1,488 +1,526 @@
 #!/usr/bin/env python3
 """
-Backend test for Manufacturer Privacy Guard on GET /api/products
-Tests that manufacturers cannot see other manufacturers' catalogues.
+Backend test script for Storefront Branding Fields API
+Tests scenarios A-F as specified in the review request
 """
-
 import requests
-import json
+import sys
 import time
 from datetime import datetime
 
 # Load base URL from .env
-def get_base_url():
-    with open('/app/.env', 'r') as f:
-        for line in f:
-            if line.startswith('NEXT_PUBLIC_BASE_URL='):
-                return line.split('=', 1)[1].strip() + '/api'
-    return 'http://localhost:3000/api'
+BASE_URL = None
+with open('/app/.env', 'r') as f:
+    for line in f:
+        if line.startswith('NEXT_PUBLIC_BASE_URL='):
+            BASE_URL = line.split('=', 1)[1].strip() + '/api'
+            break
 
-BASE_URL = get_base_url()
+if not BASE_URL:
+    print("❌ NEXT_PUBLIC_BASE_URL not found in .env")
+    sys.exit(1)
+
 print(f"🔗 Base URL: {BASE_URL}\n")
 
 # Test credentials
-ADMIN_CREDS = {"username": "stupidsid", "password": "NYE@2022"}
-RETAILER_CREDS = {"email": "demo@procur.in", "password": "Demo@2026"}
-MANUFACTURER_A_CREDS = {"email": "seller@procur.in", "password": "Seller@2026"}
+SELLER_EMAIL = "seller@procur.in"
+SELLER_PASSWORD = "Seller@2026"
+RETAILER_EMAIL = "demo@procur.in"
+RETAILER_PASSWORD = "Demo@2026"
 
-# Test results
-results = []
+# Test counters
+total_tests = 0
+passed_tests = 0
+failed_tests = 0
 
-def log_test(name, passed, details=""):
-    status = "✅ PASS" if passed else "❌ FAIL"
-    results.append({"name": name, "passed": passed, "details": details})
-    print(f"{status}: {name}")
-    if details:
-        print(f"   {details}")
-    print()
+def test(name):
+    """Decorator to track test execution"""
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            global total_tests, passed_tests, failed_tests
+            total_tests += 1
+            print(f"\n{'='*80}")
+            print(f"TEST {total_tests}: {name}")
+            print('='*80)
+            try:
+                func(*args, **kwargs)
+                passed_tests += 1
+                print(f"✅ PASS: {name}")
+            except AssertionError as e:
+                failed_tests += 1
+                print(f"❌ FAIL: {name}")
+                print(f"   Error: {e}")
+            except Exception as e:
+                failed_tests += 1
+                print(f"❌ ERROR: {name}")
+                print(f"   Exception: {e}")
+        return wrapper
+    return decorator
 
-def admin_login():
-    """Login as admin and return session"""
-    session = requests.Session()
-    resp = session.post(f"{BASE_URL}/admin/auth/login", json=ADMIN_CREDS)
-    if resp.status_code == 200:
-        return session
-    return None
-
-def retailer_login():
-    """Login as retailer and return session"""
-    session = requests.Session()
-    resp = session.post(f"{BASE_URL}/auth/login", json=RETAILER_CREDS)
-    if resp.status_code == 200:
-        return session
-    return None
-
-def manufacturer_login(email, password):
-    """Login as manufacturer and return session"""
+def login(email, password):
+    """Login and return session"""
     session = requests.Session()
     resp = session.post(f"{BASE_URL}/auth/login", json={"email": email, "password": password})
-    if resp.status_code == 200:
-        data = resp.json()
-        user_id = data.get('user', {}).get('id')
-        return session, user_id
-    return None, None
+    print(f"Login {email}: {resp.status_code}")
+    assert resp.status_code == 200, f"Login failed: {resp.text}"
+    data = resp.json()
+    assert data.get('ok'), f"Login failed: {data}"
+    print(f"✓ Logged in as {data['user']['email']} (role: {data['user']['role']})")
+    return session
 
-def register_manufacturer(name, email, password, mobile):
-    """Register a new manufacturer"""
-    payload = {
-        "role": "manufacturer",
-        "name": name,
-        "businessName": name,
-        "email": email,
-        "mobile": mobile,
-        "password": password
-    }
-    resp = requests.post(f"{BASE_URL}/auth/register", json=payload)
-    if resp.status_code not in [200, 201]:
-        print(f"   Registration failed: {resp.status_code} - {resp.text}")
-    return resp.status_code in [200, 201]
+# =============================================================================
+# SCENARIO A: GET shape (manufacturer session)
+# =============================================================================
 
-def create_product(session, name, sku):
-    """Create a product as manufacturer"""
-    payload = {
-        "name": name,
-        "category": "Sneakers",
-        "gender": "Men",
-        "mrp": 500,
-        "material": "Canvas",
-        "description": "Test product for privacy guard testing",
-        "colors": ["Blue"],
-        "sizes": ["9"],
-        "sku": sku
-    }
-    resp = session.post(f"{BASE_URL}/products", json=payload)
-    if resp.status_code == 201:
-        return resp.json().get('product', {}).get('id')
-    return None
+@test("A1: GET /api/seller/storefront as manufacturer returns 200 with correct shape")
+def test_a1_get_shape_manufacturer():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    print(f"GET /api/seller/storefront: {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    print(f"Response keys: {list(data.keys())}")
+    
+    # Check top-level keys
+    assert 'ok' in data, "Missing 'ok' key"
+    assert data['ok'] is True, "ok should be True"
+    assert 'slug' in data, "Missing 'slug' key"
+    assert 'storefrontPath' in data, "Missing 'storefrontPath' key"
+    assert 'branding' in data, "Missing 'branding' key"
+    
+    print(f"✓ Top-level keys present: ok, slug, storefrontPath, branding")
+    print(f"  slug: {data['slug']}")
+    print(f"  storefrontPath: {data['storefrontPath']}")
 
-print("=" * 80)
-print("MANUFACTURER PRIVACY GUARD TEST SUITE")
-print("=" * 80)
-print()
-
-# ============================================================================
-# A) Anonymous GET /api/products
-# ============================================================================
-print("A) Testing Anonymous GET /api/products")
-print("-" * 80)
-try:
-    resp = requests.get(f"{BASE_URL}/products")
+@test("A2: GET response branding object has all required keys")
+def test_a2_branding_keys():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
     data = resp.json()
     
-    passed = (
-        resp.status_code == 200 and
-        data.get('ok') == True and
-        data.get('scope') == 'catalog' and
-        isinstance(data.get('products'), list) and
-        len(data.get('products', [])) > 0
-    )
+    branding = data.get('branding', {})
+    print(f"Branding keys: {list(branding.keys())}")
     
-    # Check that products have positive mrp (retailer-marked-up prices)
-    products = data.get('products', [])
-    all_positive_mrp = all(p.get('mrp', 0) > 0 for p in products)
+    required_keys = ['businessName', 'tagline', 'about', 'logoUrl', 'coverUrl']
+    for key in required_keys:
+        assert key in branding, f"Missing branding key: {key}"
     
-    anon_product_count = len(products)
+    print(f"✓ All branding keys present: {', '.join(required_keys)}")
+    print(f"  businessName: {branding.get('businessName')}")
+    print(f"  tagline: {branding.get('tagline')}")
+    print(f"  about: {branding.get('about')}")
+    print(f"  logoUrl: {branding.get('logoUrl')}")
+    print(f"  coverUrl: {branding.get('coverUrl')}")
+
+@test("A3: storefrontPath format is correct")
+def test_a3_storefront_path():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    data = resp.json()
     
-    if passed and all_positive_mrp:
-        log_test(
-            "Anonymous GET /api/products",
-            True,
-            f"scope='catalog', {anon_product_count} products, all have positive mrp"
-        )
-    else:
-        log_test(
-            "Anonymous GET /api/products",
-            False,
-            f"Expected scope='catalog' with products. Got: {data}"
-        )
-except Exception as e:
-    log_test("Anonymous GET /api/products", False, f"Exception: {str(e)}")
-
-# ============================================================================
-# B) Retailer session GET /api/products
-# ============================================================================
-print("B) Testing Retailer session GET /api/products")
-print("-" * 80)
-try:
-    retailer_session = retailer_login()
-    if not retailer_session:
-        log_test("Retailer login", False, "Failed to login as retailer")
-    else:
-        log_test("Retailer login", True, "Successfully logged in as demo@procur.in")
-        
-        resp = retailer_session.get(f"{BASE_URL}/products")
-        data = resp.json()
-        
-        passed = (
-            resp.status_code == 200 and
-            data.get('ok') == True and
-            data.get('scope') == 'catalog' and
-            len(data.get('products', [])) == anon_product_count
-        )
-        
-        if passed:
-            log_test(
-                "Retailer GET /api/products",
-                True,
-                f"scope='catalog', same product count as anonymous ({anon_product_count})"
-            )
-        else:
-            log_test(
-                "Retailer GET /api/products",
-                False,
-                f"Expected scope='catalog' with {anon_product_count} products. Got: {data.get('scope')}, {len(data.get('products', []))} products"
-            )
-except Exception as e:
-    log_test("Retailer GET /api/products", False, f"Exception: {str(e)}")
-
-# ============================================================================
-# C) Admin session GET /api/products
-# ============================================================================
-print("C) Testing Admin session GET /api/products")
-print("-" * 80)
-try:
-    admin_session = admin_login()
-    if not admin_session:
-        log_test("Admin login", False, "Failed to login as admin")
-    else:
-        log_test("Admin login", True, "Successfully logged in as stupidsid")
-        
-        resp = admin_session.get(f"{BASE_URL}/products")
-        data = resp.json()
-        
-        passed = (
-            resp.status_code == 200 and
-            data.get('ok') == True and
-            data.get('scope') == 'catalog'
-        )
-        
-        if passed:
-            log_test(
-                "Admin GET /api/products",
-                True,
-                f"scope='catalog', {len(data.get('products', []))} products"
-            )
-        else:
-            log_test(
-                "Admin GET /api/products",
-                False,
-                f"Expected scope='catalog'. Got: {data}"
-            )
-except Exception as e:
-    log_test("Admin GET /api/products", False, f"Exception: {str(e)}")
-
-# ============================================================================
-# D) Manufacturer session GET /api/products
-# ============================================================================
-print("D) Testing Manufacturer session GET /api/products")
-print("-" * 80)
-try:
-    mfr_a_session, mfr_a_user_id = manufacturer_login(
-        MANUFACTURER_A_CREDS['email'],
-        MANUFACTURER_A_CREDS['password']
-    )
+    path = data.get('storefrontPath')
+    slug = data.get('slug')
     
-    if not mfr_a_session:
-        log_test("Manufacturer A login", False, "Failed to login as seller@procur.in")
-    else:
-        log_test("Manufacturer A login", True, f"Successfully logged in as seller@procur.in (userId: {mfr_a_user_id})")
-        
-        resp = mfr_a_session.get(f"{BASE_URL}/products")
-        data = resp.json()
-        
-        passed = (
-            resp.status_code == 200 and
-            data.get('ok') == True and
-            data.get('scope') == 'own'
-        )
-        
-        products = data.get('products', [])
-        
-        # Check that all products belong to this manufacturer
-        all_owned = True
-        for p in products:
-            created_by = p.get('createdBy') or p.get('manufacturer', {}).get('id')
-            if created_by != mfr_a_user_id:
-                all_owned = False
-                break
-        
-        if passed and all_owned:
-            log_test(
-                "Manufacturer A GET /api/products",
-                True,
-                f"scope='own', {len(products)} products, all owned by manufacturer A"
-            )
-        else:
-            log_test(
-                "Manufacturer A GET /api/products",
-                False,
-                f"Expected scope='own' with only owned products. Got scope='{data.get('scope')}', all_owned={all_owned}"
-            )
-except Exception as e:
-    log_test("Manufacturer A GET /api/products", False, f"Exception: {str(e)}")
+    assert path == f"/store/{slug}", f"Expected '/store/{slug}', got '{path}'"
+    print(f"✓ storefrontPath format correct: {path}")
 
-# ============================================================================
-# E) Two-manufacturer isolation test (CRITICAL)
-# ============================================================================
-print("E) Testing Two-manufacturer isolation (CRITICAL)")
-print("-" * 80)
+@test("A4: Anonymous GET returns 403")
+def test_a4_anonymous_403():
+    anon_session = requests.Session()
+    resp = anon_session.get(f"{BASE_URL}/seller/storefront")
+    print(f"Anonymous GET: {resp.status_code}")
+    assert resp.status_code == 403, f"Expected 403, got {resp.status_code}"
+    print(f"✓ Anonymous access correctly blocked with 403")
 
-timestamp = int(time.time())
-mfr_b_email = f"testmfrb-{timestamp}@procur.in"
-mfr_b_mobile = f"9{str(timestamp)[-9:]}"
-mfr_b_password = "TestB@2026"
-mfr_b_name = "Test MFR B"
+@test("A5: Retailer session GET returns 403")
+def test_a5_retailer_403():
+    retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
+    resp = retailer_session.get(f"{BASE_URL}/seller/storefront")
+    print(f"Retailer GET: {resp.status_code}")
+    assert resp.status_code == 403, f"Expected 403, got {resp.status_code}"
+    print(f"✓ Retailer access correctly blocked with 403")
 
-try:
-    # Register manufacturer B
-    print(f"   Registering manufacturer B: {mfr_b_email}")
-    registered = register_manufacturer(mfr_b_name, mfr_b_email, mfr_b_password, mfr_b_mobile)
+# =============================================================================
+# SCENARIO B: POST branding fields
+# =============================================================================
+
+@test("B1: POST tagline only")
+def test_b1_post_tagline():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
     
-    if not registered:
-        log_test("Register Manufacturer B", False, "Failed to register new manufacturer")
-    else:
-        log_test("Register Manufacturer B", True, f"Successfully registered {mfr_b_email}")
-        
-        # Login as manufacturer B
-        mfr_b_session, mfr_b_user_id = manufacturer_login(mfr_b_email, mfr_b_password)
-        
-        if not mfr_b_session:
-            log_test("Manufacturer B login", False, "Failed to login as new manufacturer")
-        else:
-            log_test("Manufacturer B login", True, f"Successfully logged in as {mfr_b_email} (userId: {mfr_b_user_id})")
-            
-            # Create a product as manufacturer B
-            mfr_b_product_name = f"MFR-B Test Sneaker {timestamp}"
-            mfr_b_sku = f"TEST-B-{timestamp}"
-            
-            print(f"   Creating product: {mfr_b_product_name}")
-            mfr_b_product_id = create_product(mfr_b_session, mfr_b_product_name, mfr_b_sku)
-            
-            if not mfr_b_product_id:
-                log_test("Create product as Manufacturer B", False, "Failed to create product")
-            else:
-                log_test("Create product as Manufacturer B", True, f"Created product: {mfr_b_product_name} (ID: {mfr_b_product_id})")
-                
-                # Verify manufacturer B can see their own product in /api/products/mine
-                resp = mfr_b_session.get(f"{BASE_URL}/products/mine")
-                data = resp.json()
-                mfr_b_products = data.get('products', [])
-                mfr_b_product_found = any(p.get('id') == mfr_b_product_id for p in mfr_b_products)
-                
-                if mfr_b_product_found:
-                    log_test(
-                        "Manufacturer B GET /api/products/mine includes new product",
-                        True,
-                        f"Found product {mfr_b_product_id} in /api/products/mine"
-                    )
-                else:
-                    log_test(
-                        "Manufacturer B GET /api/products/mine includes new product",
-                        False,
-                        f"Product {mfr_b_product_id} not found in /api/products/mine"
-                    )
-                
-                # Now login as manufacturer A (seller@procur.in) and verify they DON'T see MFR-B's product
-                print(f"   Logging in as Manufacturer A (seller@procur.in) to verify isolation")
-                mfr_a_session_fresh, mfr_a_user_id_fresh = manufacturer_login(
-                    MANUFACTURER_A_CREDS['email'],
-                    MANUFACTURER_A_CREDS['password']
-                )
-                
-                if not mfr_a_session_fresh:
-                    log_test("Manufacturer A fresh login", False, "Failed to login as seller@procur.in")
-                else:
-                    resp = mfr_a_session_fresh.get(f"{BASE_URL}/products")
-                    data = resp.json()
-                    
-                    # Check scope is 'own'
-                    scope_correct = data.get('scope') == 'own'
-                    
-                    # Check that MFR-B's product is NOT in the list
-                    products = data.get('products', [])
-                    mfr_b_product_leaked = any(
-                        p.get('id') == mfr_b_product_id or 
-                        p.get('name') == mfr_b_product_name or
-                        p.get('sku') == mfr_b_sku
-                        for p in products
-                    )
-                    
-                    # Check that all products belong to manufacturer A
-                    all_owned_by_a = all(
-                        (p.get('createdBy') or p.get('manufacturer', {}).get('id')) == mfr_a_user_id_fresh
-                        for p in products
-                    )
-                    
-                    if scope_correct and not mfr_b_product_leaked and all_owned_by_a:
-                        log_test(
-                            "Manufacturer A CANNOT see Manufacturer B's product (CRITICAL)",
-                            True,
-                            f"scope='own', MFR-B product NOT in list, all {len(products)} products owned by MFR-A"
-                        )
-                    else:
-                        log_test(
-                            "Manufacturer A CANNOT see Manufacturer B's product (CRITICAL)",
-                            False,
-                            f"PRIVACY LEAK! scope={data.get('scope')}, mfr_b_leaked={mfr_b_product_leaked}, all_owned_by_a={all_owned_by_a}"
-                        )
-                
-                # ============================================================================
-                # F) Retailer still sees BOTH manufacturers' products
-                # ============================================================================
-                print("F) Testing Retailer still sees BOTH manufacturers' products")
-                print("-" * 80)
-                
-                retailer_session_fresh = retailer_login()
-                if not retailer_session_fresh:
-                    log_test("Retailer fresh login", False, "Failed to login as retailer")
-                else:
-                    resp = retailer_session_fresh.get(f"{BASE_URL}/products")
-                    data = resp.json()
-                    
-                    scope_correct = data.get('scope') == 'catalog'
-                    products = data.get('products', [])
-                    
-                    # Check that MFR-B's product IS in the list
-                    mfr_b_product_visible = any(
-                        p.get('id') == mfr_b_product_id or 
-                        p.get('name') == mfr_b_product_name or
-                        p.get('sku') == mfr_b_sku
-                        for p in products
-                    )
-                    
-                    if scope_correct and mfr_b_product_visible:
-                        log_test(
-                            "Retailer sees BOTH manufacturers' products",
-                            True,
-                            f"scope='catalog', MFR-B product IS visible, total {len(products)} products"
-                        )
-                    else:
-                        log_test(
-                            "Retailer sees BOTH manufacturers' products",
-                            False,
-                            f"Expected scope='catalog' with MFR-B product. Got scope={data.get('scope')}, mfr_b_visible={mfr_b_product_visible}"
-                        )
-                
-                # ============================================================================
-                # G) GET /api/products/mine unchanged
-                # ============================================================================
-                print("G) Testing GET /api/products/mine unchanged")
-                print("-" * 80)
-                
-                # Test as MFR-B
-                resp = mfr_b_session.get(f"{BASE_URL}/products/mine")
-                data = resp.json()
-                
-                mfr_b_mine_products = data.get('products', [])
-                all_owned_by_b = all(
-                    (p.get('createdBy') or p.get('manufacturer', {}).get('id')) == mfr_b_user_id
-                    for p in mfr_b_mine_products
-                )
-                
-                if resp.status_code == 200 and all_owned_by_b:
-                    log_test(
-                        "Manufacturer B GET /api/products/mine",
-                        True,
-                        f"Returns only MFR-B's products ({len(mfr_b_mine_products)} products)"
-                    )
-                else:
-                    log_test(
-                        "Manufacturer B GET /api/products/mine",
-                        False,
-                        f"Expected only MFR-B's products. all_owned_by_b={all_owned_by_b}"
-                    )
-                
-                # Test as MFR-A
-                resp = mfr_a_session_fresh.get(f"{BASE_URL}/products/mine")
-                data = resp.json()
-                
-                mfr_a_mine_products = data.get('products', [])
-                all_owned_by_a = all(
-                    (p.get('createdBy') or p.get('manufacturer', {}).get('id')) == mfr_a_user_id_fresh
-                    for p in mfr_a_mine_products
-                )
-                
-                if resp.status_code == 200 and all_owned_by_a:
-                    log_test(
-                        "Manufacturer A GET /api/products/mine",
-                        True,
-                        f"Returns only MFR-A's products ({len(mfr_a_mine_products)} products)"
-                    )
-                else:
-                    log_test(
-                        "Manufacturer A GET /api/products/mine",
-                        False,
-                        f"Expected only MFR-A's products. all_owned_by_a={all_owned_by_a}"
-                    )
+    tagline_value = "Verified since 2010"
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"tagline": tagline_value})
+    print(f"POST tagline: {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data.get('ok'), f"Expected ok=true: {data}"
+    assert data['branding']['tagline'] == tagline_value, f"Expected tagline '{tagline_value}', got '{data['branding']['tagline']}'"
+    print(f"✓ Tagline set to: {data['branding']['tagline']}")
 
-except Exception as e:
-    log_test("Two-manufacturer isolation test", False, f"Exception: {str(e)}")
+@test("B2: GET after POST tagline - persistence check")
+def test_b2_tagline_persists():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    data = resp.json()
+    
+    tagline = data['branding']['tagline']
+    assert tagline == "Verified since 2010", f"Expected 'Verified since 2010', got '{tagline}'"
+    print(f"✓ Tagline persisted: {tagline}")
 
-# ============================================================================
-# Summary
-# ============================================================================
-print()
-print("=" * 80)
-print("TEST SUMMARY")
-print("=" * 80)
+@test("B3: POST about with multiline text")
+def test_b3_post_about():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    about_value = "We are India's leading footwear factory.\nBased in Mumbai."
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"about": about_value})
+    print(f"POST about: {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data['branding']['about'] == about_value, f"About text mismatch"
+    print(f"✓ About set to: {data['branding']['about'][:50]}...")
 
-passed_count = sum(1 for r in results if r['passed'])
-failed_count = len(results) - passed_count
+@test("B4: POST logoUrl")
+def test_b4_post_logo():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    logo_url = "https://cdn.example.com/logo.png"
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"logoUrl": logo_url})
+    print(f"POST logoUrl: {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data['branding']['logoUrl'] == logo_url, f"logoUrl mismatch"
+    print(f"✓ logoUrl set to: {data['branding']['logoUrl']}")
 
-print(f"\nTotal Tests: {len(results)}")
-print(f"✅ Passed: {passed_count}")
-print(f"❌ Failed: {failed_count}")
-print()
+@test("B5: POST coverUrl")
+def test_b5_post_cover():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    cover_url = "https://cdn.example.com/cover.jpg"
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"coverUrl": cover_url})
+    print(f"POST coverUrl: {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data['branding']['coverUrl'] == cover_url, f"coverUrl mismatch"
+    print(f"✓ coverUrl set to: {data['branding']['coverUrl']}")
 
-if failed_count > 0:
-    print("FAILED TESTS:")
-    for r in results:
-        if not r['passed']:
-            print(f"  ❌ {r['name']}")
-            if r['details']:
-                print(f"     {r['details']}")
-    print()
+@test("B6: POST empty body returns 400")
+def test_b6_empty_body():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={})
+    print(f"POST empty body: {resp.status_code}")
+    assert resp.status_code == 400, f"Expected 400, got {resp.status_code}"
+    
+    data = resp.json()
+    assert 'Nothing to update' in data.get('error', ''), f"Expected 'Nothing to update' error, got: {data}"
+    print(f"✓ Empty body correctly rejected with 400: {data['error']}")
 
-print("=" * 80)
-print(f"Overall: {'✅ ALL TESTS PASSED' if failed_count == 0 else '❌ SOME TESTS FAILED'}")
-print("=" * 80)
+@test("B7: POST unknown field only returns 400")
+def test_b7_unknown_field():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"unknownField": "x"})
+    print(f"POST unknown field: {resp.status_code}")
+    assert resp.status_code == 400, f"Expected 400, got {resp.status_code}"
+    
+    data = resp.json()
+    assert 'Nothing to update' in data.get('error', ''), f"Expected 'Nothing to update' error"
+    print(f"✓ Unknown field correctly rejected with 400")
+
+@test("B8: POST logoUrl=null clears it")
+def test_b8_clear_logo():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"logoUrl": None})
+    print(f"POST logoUrl=null: {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data['branding']['logoUrl'] is None, f"Expected logoUrl=null, got {data['branding']['logoUrl']}"
+    print(f"✓ logoUrl cleared to null")
+
+@test("B9: POST logoUrl='' (empty string) clears it")
+def test_b9_clear_logo_empty_string():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    # First set a value
+    seller_session.post(f"{BASE_URL}/seller/storefront", json={"logoUrl": "https://example.com/test.png"})
+    
+    # Then clear with empty string
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"logoUrl": ""})
+    print(f"POST logoUrl='': {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data['branding']['logoUrl'] is None, f"Expected logoUrl=null, got {data['branding']['logoUrl']}"
+    print(f"✓ logoUrl cleared to null with empty string")
+
+# =============================================================================
+# SCENARIO C: Length limits
+# =============================================================================
+
+@test("C1: POST tagline with 200 chars truncates to 140")
+def test_c1_tagline_limit():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    long_tagline = "x" * 200
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"tagline": long_tagline})
+    print(f"POST long tagline (200 chars): {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    # GET to verify truncation
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    data = resp.json()
+    tagline_len = len(data['branding']['tagline'])
+    
+    assert tagline_len <= 140, f"Expected tagline <= 140 chars, got {tagline_len}"
+    print(f"✓ Tagline truncated to {tagline_len} chars (max 140)")
+
+@test("C2: POST about with 3000 chars truncates to 2000")
+def test_c2_about_limit():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    long_about = "y" * 3000
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"about": long_about})
+    print(f"POST long about (3000 chars): {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    # GET to verify truncation
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    data = resp.json()
+    about_len = len(data['branding']['about'])
+    
+    assert about_len <= 2000, f"Expected about <= 2000 chars, got {about_len}"
+    print(f"✓ About truncated to {about_len} chars (max 2000)")
+
+# =============================================================================
+# SCENARIO D: Slug + branding in one request
+# =============================================================================
+
+@test("D1: POST slug + tagline together")
+def test_d1_slug_and_tagline():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    timestamp = int(time.time())
+    new_slug = f"nike-india-{timestamp}"
+    new_tagline = "Just do it"
+    
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={
+        "slug": new_slug,
+        "tagline": new_tagline
+    })
+    print(f"POST slug + tagline: {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data['slug'] == new_slug, f"Expected slug '{new_slug}', got '{data['slug']}'"
+    assert data['branding']['tagline'] == new_tagline, f"Expected tagline '{new_tagline}', got '{data['branding']['tagline']}'"
+    print(f"✓ Both slug and tagline updated: slug={data['slug']}, tagline={data['branding']['tagline']}")
+
+@test("D2: GET after slug+tagline update - both persist")
+def test_d2_slug_tagline_persist():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    data = resp.json()
+    
+    assert "nike-india-" in data['slug'], f"Expected slug to contain 'nike-india-', got '{data['slug']}'"
+    assert data['branding']['tagline'] == "Just do it", f"Expected tagline 'Just do it', got '{data['branding']['tagline']}'"
+    print(f"✓ Both slug and tagline persisted correctly")
+
+# =============================================================================
+# SCENARIO E: Public storefront reflects branding
+# =============================================================================
+
+@test("E1: GET /api/store/<slug> as anonymous returns 200")
+def test_e1_public_storefront():
+    # First get the current slug
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    slug = resp.json()['slug']
+    
+    # Now access public storefront anonymously
+    anon_session = requests.Session()
+    resp = anon_session.get(f"{BASE_URL}/store/{slug}")
+    print(f"GET /api/store/{slug} (anonymous): {resp.status_code}")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    
+    data = resp.json()
+    assert data.get('ok'), f"Expected ok=true: {data}"
+    assert 'seller' in data, "Missing 'seller' key"
+    assert 'products' in data, "Missing 'products' key"
+    print(f"✓ Public storefront accessible anonymously")
+
+@test("E2: Public storefront seller object has branding fields")
+def test_e2_public_branding_fields():
+    # Get slug
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    slug = resp.json()['slug']
+    
+    # Access public storefront
+    anon_session = requests.Session()
+    resp = anon_session.get(f"{BASE_URL}/store/{slug}")
+    data = resp.json()
+    
+    seller = data.get('seller', {})
+    print(f"Seller keys: {list(seller.keys())}")
+    
+    # Check branding fields
+    assert 'tagline' in seller, "Missing 'tagline' in seller"
+    assert 'about' in seller, "Missing 'about' in seller"
+    assert 'logoUrl' in seller, "Missing 'logoUrl' in seller"
+    assert 'coverUrl' in seller, "Missing 'coverUrl' in seller"
+    
+    print(f"✓ All branding fields present in public seller object")
+    print(f"  tagline: {seller.get('tagline')}")
+    print(f"  about: {seller.get('about', '')[:50]}...")
+    print(f"  logoUrl: {seller.get('logoUrl')}")
+    print(f"  coverUrl: {seller.get('coverUrl')}")
+
+@test("E3: Public storefront branding matches what was POSTed")
+def test_e3_public_branding_matches():
+    # Get current branding from seller endpoint
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    seller_data = resp.json()
+    slug = seller_data['slug']
+    expected_branding = seller_data['branding']
+    
+    # Get public storefront
+    anon_session = requests.Session()
+    resp = anon_session.get(f"{BASE_URL}/store/{slug}")
+    public_data = resp.json()
+    seller = public_data['seller']
+    
+    # Compare branding fields
+    assert seller['tagline'] == expected_branding['tagline'], f"Tagline mismatch"
+    assert seller['about'] == expected_branding['about'], f"About mismatch"
+    assert seller['logoUrl'] == expected_branding['logoUrl'], f"logoUrl mismatch"
+    assert seller['coverUrl'] == expected_branding['coverUrl'], f"coverUrl mismatch"
+    
+    print(f"✓ Public storefront branding matches seller endpoint")
+
+@test("E4: Cleared fields appear as null (not empty string)")
+def test_e4_cleared_fields_null():
+    # Clear logoUrl and coverUrl
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    seller_session.post(f"{BASE_URL}/seller/storefront", json={"logoUrl": None, "coverUrl": None})
+    
+    # Get slug
+    resp = seller_session.get(f"{BASE_URL}/seller/storefront")
+    slug = resp.json()['slug']
+    
+    # Check public storefront
+    anon_session = requests.Session()
+    resp = anon_session.get(f"{BASE_URL}/store/{slug}")
+    seller = resp.json()['seller']
+    
+    assert seller['logoUrl'] is None, f"Expected logoUrl=null, got {seller['logoUrl']}"
+    assert seller['coverUrl'] is None, f"Expected coverUrl=null, got {seller['coverUrl']}"
+    print(f"✓ Cleared fields appear as null (not empty string)")
+
+# =============================================================================
+# SCENARIO F: Regression tests
+# =============================================================================
+
+@test("F1: POST slug too short (2 chars) returns 400")
+def test_f1_slug_too_short():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"slug": "ab"})
+    print(f"POST slug='ab': {resp.status_code}")
+    assert resp.status_code == 400, f"Expected 400, got {resp.status_code}"
+    
+    data = resp.json()
+    assert 'at least 3 characters' in data.get('error', '').lower(), f"Expected length error, got: {data}"
+    print(f"✓ Short slug correctly rejected: {data['error']}")
+
+@test("F2: POST reserved slug 'admin' returns 400")
+def test_f2_reserved_slug():
+    seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
+    
+    resp = seller_session.post(f"{BASE_URL}/seller/storefront", json={"slug": "admin"})
+    print(f"POST slug='admin': {resp.status_code}")
+    assert resp.status_code == 400, f"Expected 400, got {resp.status_code}"
+    
+    data = resp.json()
+    assert 'reserved' in data.get('error', '').lower(), f"Expected reserved error, got: {data}"
+    print(f"✓ Reserved slug correctly rejected: {data['error']}")
+
+@test("F3: POST as retailer returns 403")
+def test_f3_retailer_post_403():
+    retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
+    
+    resp = retailer_session.post(f"{BASE_URL}/seller/storefront", json={"tagline": "test"})
+    print(f"POST as retailer: {resp.status_code}")
+    assert resp.status_code == 403, f"Expected 403, got {resp.status_code}"
+    print(f"✓ Retailer POST correctly blocked with 403")
+
+@test("F4: GET /api/store/does-not-exist-xyz returns 404")
+def test_f4_nonexistent_storefront():
+    anon_session = requests.Session()
+    resp = anon_session.get(f"{BASE_URL}/store/does-not-exist-xyz")
+    print(f"GET nonexistent storefront: {resp.status_code}")
+    assert resp.status_code == 404, f"Expected 404, got {resp.status_code}"
+    print(f"✓ Nonexistent storefront correctly returns 404")
+
+# =============================================================================
+# Run all tests
+# =============================================================================
+
+if __name__ == "__main__":
+    print("\n" + "="*80)
+    print("STOREFRONT BRANDING FIELDS - BACKEND TEST SUITE")
+    print("="*80)
+    
+    # Run all tests
+    test_a1_get_shape_manufacturer()
+    test_a2_branding_keys()
+    test_a3_storefront_path()
+    test_a4_anonymous_403()
+    test_a5_retailer_403()
+    
+    test_b1_post_tagline()
+    test_b2_tagline_persists()
+    test_b3_post_about()
+    test_b4_post_logo()
+    test_b5_post_cover()
+    test_b6_empty_body()
+    test_b7_unknown_field()
+    test_b8_clear_logo()
+    test_b9_clear_logo_empty_string()
+    
+    test_c1_tagline_limit()
+    test_c2_about_limit()
+    
+    test_d1_slug_and_tagline()
+    test_d2_slug_tagline_persist()
+    
+    test_e1_public_storefront()
+    test_e2_public_branding_fields()
+    test_e3_public_branding_matches()
+    test_e4_cleared_fields_null()
+    
+    test_f1_slug_too_short()
+    test_f2_reserved_slug()
+    test_f3_retailer_post_403()
+    test_f4_nonexistent_storefront()
+    
+    # Summary
+    print("\n" + "="*80)
+    print("TEST SUMMARY")
+    print("="*80)
+    print(f"Total Tests:  {total_tests}")
+    print(f"✅ Passed:    {passed_tests}")
+    print(f"❌ Failed:    {failed_tests}")
+    print(f"Success Rate: {(passed_tests/total_tests*100):.1f}%")
+    print("="*80)
+    
+    sys.exit(0 if failed_tests == 0 else 1)

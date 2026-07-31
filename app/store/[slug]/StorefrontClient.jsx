@@ -93,12 +93,20 @@ export default function StorefrontClient({ seller, products }) {
 
       {/* Hero — seller identity */}
       <section className="relative">
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-50 via-white to-emerald-50 pointer-events-none" />
-        <div className="container relative py-10 md:py-14">
+        {seller.coverUrl ? (
+          <div className="relative h-40 md:h-60 lg:h-72 w-full overflow-hidden">
+            <Image src={seller.coverUrl} alt={`${seller.name} storefront cover`} fill sizes="100vw"
+              priority className="object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-white via-white/30 to-transparent" />
+          </div>
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-blue-50 via-white to-emerald-50 pointer-events-none" />
+        )}
+        <div className={cn('container relative', seller.coverUrl ? '-mt-16 md:-mt-24 pb-8 md:pb-10' : 'py-10 md:py-14')}>
           <div className="flex flex-col md:flex-row md:items-end gap-6">
-            <div className="h-20 w-20 md:h-24 md:w-24 rounded-2xl bg-white border border-slate-200 shadow-sm grid place-items-center overflow-hidden shrink-0">
+            <div className="h-20 w-20 md:h-24 md:w-24 rounded-2xl bg-white border border-slate-200 shadow-lg grid place-items-center overflow-hidden shrink-0">
               {seller.logoUrl ? (
-                <Image src={seller.logoUrl} alt={seller.name} width={96} height={96} className="object-contain" />
+                <Image src={seller.logoUrl} alt={seller.name} width={96} height={96} className="object-contain h-full w-full" />
               ) : (
                 <div className="h-full w-full grid place-items-center bg-gradient-to-br from-blue-600 to-emerald-500 text-white text-2xl md:text-3xl font-bold">
                   {seller.name.charAt(0).toUpperCase()}
@@ -173,6 +181,18 @@ export default function StorefrontClient({ seller, products }) {
           </CardContent>
         </Card>
       </section>
+
+      {/* About the manufacturer */}
+      {seller.about && (
+        <section className="container mb-6">
+          <Card className="rounded-2xl border-slate-200">
+            <CardContent className="p-5 md:p-6">
+              <div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">About {seller.name}</div>
+              <p className="mt-2 text-sm md:text-base text-slate-700 leading-relaxed whitespace-pre-line">{seller.about}</p>
+            </CardContent>
+          </Card>
+        </section>
+      )}
 
       {/* Grid */}
       <section className="container pb-16">
