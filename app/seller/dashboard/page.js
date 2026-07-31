@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import {
   Package, Upload, ClipboardList, Sparkles, TrendingUp, IndianRupee,
   ShoppingBag, Layers, ArrowRight, Factory, Store, Copy, CheckCircle2, ExternalLink, Loader2, QrCode,
+  Eye, ScanLine,
 } from 'lucide-react'
 import WhatsAppShareButton from '@/components/share/WhatsAppShareButton'
 import { Card, CardContent } from '@/components/ui/card'
@@ -217,6 +218,7 @@ function StorefrontCard() {
   const [slug, setSlug] = useState(null)
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
+  const [analytics, setAnalytics] = useState(null) // { totals, byDay }
 
   useEffect(() => {
     let alive = true
@@ -232,6 +234,24 @@ function StorefrontCard() {
     return () => { alive = false }
   }, [])
 
+  // Second, independent fetch for analytics. Refreshes every 30 s so a
+  // manufacturer watching their dashboard sees new hits in near real time.
+  useEffect(() => {
+    let alive = true
+    let timer
+    async function load() {
+      try {
+        const r = await fetch('/api/seller/storefront/analytics?days=7', { credentials: 'include' })
+        const d = await r.json()
+        if (!alive) return
+        if (r.ok && d.ok) setAnalytics({ totals: d.totals, byDay: d.byDay })
+      } catch {}
+    }
+    load()
+    timer = setInterval(load, 30_000)
+    return () => { alive = false; clearInterval(timer) }
+  }, [])
+
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const url = slug ? `${origin}/store/${slug}` : ''
 
@@ -243,6 +263,10 @@ function StorefrontCard() {
       setTimeout(() => setCopied(false), 2000)
     } catch {}
   }
+
+  const totals = analytics?.totals || { views: 0, scans: 0 }
+  const byDay = analytics?.byDay || []
+  const peak = Math.max(1, ...byDay.map((d) => d.views + d.scans))
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
@@ -297,6 +321,49 @@ function StorefrontCard() {
           </Button>
         </div>
       </div>
+
+      {/* Analytics strip */}
+      {url && (
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-[auto,auto,1fr] gap-3 md:gap-5 items-center rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-blue-100 text-blue-700 grid place-items-center">
+              <Eye className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">Total Views</div>
+              <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.views.toLocaleString('en-IN')}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-emerald-100 text-emerald-700 grid place-items-center">
+              <ScanLine className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">QR Scans</div>
+              <div className="text-lg font-bold font-mono text-slate-900 leading-tight">{totals.scans.toLocaleString('en-IN')}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500 shrink-0">Last 7 Days</div>
+            <div className="flex-1 flex items-end gap-1 h-8 min-w-0">
+              {byDay.map((d) => {
+                const h = Math.max(4, Math.round(((d.views + d.scans) / peak) * 100))
+                const day = new Date(d.day).toLocaleDateString('en-IN', { weekday: 'short' })
+                return (
+                  <div key={d.day} className="flex-1 flex flex-col items-center gap-0.5 group relative">
+                    <div className="w-full flex flex-col justify-end h-8">
+                      <div className="w-full rounded-t-sm bg-blue-500/80"    style={{ height: `${(d.views / peak) * 100}%` }} />
+                      <div className="w-full rounded-b-sm bg-emerald-500/80" style={{ height: `${(d.scans / peak) * 100}%` }} />
+                      {d.views + d.scans === 0 && <div className="w-full h-1 rounded bg-slate-200" />}
+                    </div>
+                    <span className="hidden md:block absolute -bottom-4 text-[9px] text-slate-400">{day[0]}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </motion.div>
   )
 }

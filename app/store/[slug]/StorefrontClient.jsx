@@ -52,6 +52,26 @@ export default function StorefrontClient({ seller, products, canSeePrice = false
   const [shareUrl, setShareUrl] = useState('')
   useEffect(() => { setShareUrl(window.location.href) }, [])
 
+  // Fire-and-forget storefront analytics ping. Fires exactly once per mount.
+  // We detect ?src=qr → count as a QR scan instead of a plain view.
+  useEffect(() => {
+    if (!seller?.slug) return
+    let cancelled = false
+    const kind = new URLSearchParams(window.location.search).get('src') === 'qr' ? 'scan' : 'view'
+    // Guard against bounces/back-forward cache double-fires within the same tab.
+    const key = `procur.st.${seller.slug}.${kind}`
+    if (sessionStorage.getItem(key)) return
+    sessionStorage.setItem(key, '1')
+    fetch(`/api/store/${encodeURIComponent(seller.slug)}/track`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+      keepalive: true,
+    }).catch(() => { if (!cancelled) sessionStorage.removeItem(key) })
+    return () => { cancelled = true }
+  }, [seller?.slug])
+
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(shareUrl)

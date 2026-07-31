@@ -26,10 +26,13 @@ export default async function PosterPage() {
 
   const publicUrl =
     (process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, '') || '') + `/store/${slug}`
+  // Encode ?src=qr so hits from the printed QR are counted separately from
+  // organic /store/{slug} views in the analytics dashboard.
+  const qrTargetUrl = `${publicUrl}?src=qr`
 
   // Server-side QR generation — high error correction so the QR still scans
   // even with a logo overlay or a slight print smudge.
-  const qrDataUrl = await QRCode.toDataURL(publicUrl, {
+  const qrDataUrl = await QRCode.toDataURL(qrTargetUrl, {
     errorCorrectionLevel: 'H',
     margin: 1,
     scale: 12,
