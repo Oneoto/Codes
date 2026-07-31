@@ -16,7 +16,6 @@
  */
 import { NextResponse } from 'next/server'
 import { getSellerBySlug, getPublicProductsForSeller } from '@/lib/store/slug-service'
-import { getSessionFromCookies } from '@/lib/auth/session'
 
 function json(payload, status = 200, extraHeaders = {}) {
   return NextResponse.json(payload, {
@@ -43,11 +42,11 @@ export async function GET(_request, { params }) {
   const seller = await getSellerBySlug(slug)
   if (!seller) return json({ ok: false, error: 'Storefront not found.' }, 404)
 
-  const session = await getSessionFromCookies()
-  const canSeePrice = !!session && ['retailer', 'admin', 'manufacturer'].includes(session.role)
-
+  // Price is ALWAYS gated on the public storefront regardless of session —
+  // login/signup is mandatory before prices are shown. Ordering happens on
+  // /retailer/explore for authenticated buyers.
   const raw = await getPublicProductsForSeller(seller.id)
-  const products = canSeePrice ? raw : raw.map(stripPrice)
+  const products = raw.map(stripPrice)
 
-  return json({ ok: true, canSeePrice, seller, products })
+  return json({ ok: true, canSeePrice: false, seller, products })
 }

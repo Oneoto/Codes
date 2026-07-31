@@ -29,13 +29,14 @@ export default async function StorefrontPage({ params }) {
   const seller = await getSellerBySlug(slug)
   if (!seller) notFound()
   const raw = await getPublicProductsForSeller(seller.id)
-  // If a retailer / admin / manufacturer is signed in they can see live retail
-  // pricing. Anonymous visitors (the typical audience for a shared storefront
-  // link) see "Login to see price" and the SSR payload has zero price fields
-  // — this protects the seller's markup from being scraped by competitors.
-  const session = await getSessionFromCookies()
-  const canSeePrice = !!session && ['retailer', 'admin', 'manufacturer'].includes(session.role)
-  const products = canSeePrice ? raw : raw.map((p) => {
+  // Price is ALWAYS gated behind login on the public storefront — the storefront
+  // is a lead-generation page shared by manufacturers with prospects, and the
+  // rule is "login or signup mandatory to see price".  Actual ordering (with
+  // full pricing visible) happens on /retailer/explore for authenticated buyers.
+  // We strip every price field from the SSR payload so nothing leaks via view
+  // source either.
+  const canSeePrice = false
+  const products = raw.map((p) => {
     // eslint-disable-next-line no-unused-vars
     const { mrp, retailerPrice, price, ...rest } = p || {}
     return rest
