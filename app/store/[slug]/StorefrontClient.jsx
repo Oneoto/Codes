@@ -100,9 +100,8 @@ export default function StorefrontClient({ seller, products, canSeePrice = false
       <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/85 border-b border-slate-200">
         <div className="container flex items-center justify-between h-14">
           <Link href="/" className="inline-flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-blue-600 to-emerald-500 grid place-items-center">
-              <Sparkles className="h-4 w-4 text-white" strokeWidth={2.5} />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/procur-logo.png" alt="Procur" className="h-8 w-8 object-contain" />
             <span className="font-bold text-slate-900 tracking-tight">PROCUR</span>
           </Link>
           <div className="flex items-center gap-2">

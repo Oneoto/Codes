@@ -80,9 +80,8 @@ export default function PosterClient({ seller, publicUrl, qrDataUrl }) {
           {/* Header ribbon */}
           <div className="poster-ribbon">
             <div className="inline-flex items-center gap-2">
-              <div className="poster-logo-badge">
-                <Sparkles className="h-4 w-4" strokeWidth={2.5} />
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/procur-logo.png" alt="Procur" className="poster-logo-badge-img" />
               <span className="poster-brand">PROCUR</span>
             </div>
             {seller.verified && (
@@ -175,6 +174,10 @@ export default function PosterClient({ seller, publicUrl, qrDataUrl }) {
           border-radius: 10px;
           background: linear-gradient(135deg, #2563eb, #10b981);
           color: white; display: grid; place-items: center;
+        }
+        .poster-logo-badge-img {
+          height: 40px; width: 40px;
+          object-fit: contain;
         }
         .poster-brand {
           font-weight: 800; font-size: 20px; letter-spacing: 0.04em;
