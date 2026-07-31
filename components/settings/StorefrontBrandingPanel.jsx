@@ -17,7 +17,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import {
   Store, Save, Loader2, CheckCircle2, AlertCircle, Copy, ExternalLink,
-  Upload, ImageIcon, X, Sparkles,
+  Upload, ImageIcon, X, Sparkles, QrCode,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -173,6 +173,11 @@ export default function StorefrontBrandingPanel() {
                 size="sm"
                 className="h-9 hidden md:inline-flex"
               />
+              <Button asChild variant="outline" className="rounded-xl h-9 hidden md:inline-flex">
+                <Link href="/seller/storefront/poster" target="_blank" rel="noopener noreferrer">
+                  <QrCode className="h-4 w-4 mr-2" /> QR Poster
+                </Link>
+              </Button>
               <Button asChild variant="outline" className="rounded-xl h-9 hidden md:inline-flex">
                 <Link href={publicUrl} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="h-4 w-4 mr-2" /> Preview
