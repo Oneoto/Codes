@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { getSellerBySlug, getPublicProductsForSeller } from '@/lib/store/slug-service'
+import { getSessionFromCookies } from '@/lib/auth/session'
 import StorefrontClient from './StorefrontClient'
 
 /**
@@ -27,6 +28,17 @@ export default async function StorefrontPage({ params }) {
   const { slug } = await params
   const seller = await getSellerBySlug(slug)
   if (!seller) notFound()
-  const products = await getPublicProductsForSeller(seller.id)
-  return <StorefrontClient seller={seller} products={products} />
+  const raw = await getPublicProductsForSeller(seller.id)
+  // If a retailer / admin / manufacturer is signed in they can see live retail
+  // pricing. Anonymous visitors (the typical audience for a shared storefront
+  // link) see "Login to see price" and the SSR payload has zero price fields
+  // — this protects the seller's markup from being scraped by competitors.
+  const session = await getSessionFromCookies()
+  const canSeePrice = !!session && ['retailer', 'admin', 'manufacturer'].includes(session.role)
+  const products = canSeePrice ? raw : raw.map((p) => {
+    // eslint-disable-next-line no-unused-vars
+    const { mrp, retailerPrice, price, ...rest } = p || {}
+    return rest
+  })
+  return <StorefrontClient seller={seller} products={products} canSeePrice={canSeePrice} />
 }

@@ -20,7 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 
-export default function StorefrontClient({ seller, products }) {
+export default function StorefrontClient({ seller, products, canSeePrice = false }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
   const [copied, setCopied] = useState(false)
@@ -212,7 +212,7 @@ export default function StorefrontClient({ seller, products }) {
           </Card>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-5">
-            {filtered.map((p) => <PublicProductCard key={p.id || p.sku} product={p} sellerName={seller.name} />)}
+            {filtered.map((p) => <PublicProductCard key={p.id || p.sku} product={p} sellerName={seller.name} sellerSlug={seller.slug} canSeePrice={canSeePrice} />)}
           </div>
         )}
       </section>
@@ -243,7 +243,7 @@ export default function StorefrontClient({ seller, products }) {
   )
 }
 
-function PublicProductCard({ product, sellerName }) {
+function PublicProductCard({ product, sellerName, sellerSlug, canSeePrice = false }) {
   const p = product || {}
   const price = Number(p.mrp ?? p.retailerPrice ?? p.price ?? 0)
   const img   = p.images?.[0] || p.image || null
@@ -251,8 +251,18 @@ function PublicProductCard({ product, sellerName }) {
   const rating = p.rating ?? '4.5'
   const category = p.category || ''
 
+  // Anonymous visitors see a locked-price pill (protects the seller's markup
+  // from being scraped). Logged-in retailers / admin see the real price.
+  const priceBlock = canSeePrice ? (
+    <div className="text-lg font-bold text-slate-900">₹{price.toLocaleString('en-IN')}</div>
+  ) : (
+    <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-1 leading-none">
+      🔒 Login to see price
+    </div>
+  )
+
   return (
-    <Link href="/get-started" className="group block">
+    <Link href={canSeePrice ? '/retailer/explore' : `/login?next=${encodeURIComponent(`/store/${sellerSlug || ''}`)}`} className="group block">
       <div className="rounded-2xl border border-slate-200 bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden">
         <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
           {img ? (
@@ -272,15 +282,15 @@ function PublicProductCard({ product, sellerName }) {
           <div className="mt-0.5 font-semibold text-slate-900 line-clamp-2 text-sm min-h-[2.5rem]">
             {p.name || 'Untitled'}
           </div>
-          <div className="mt-2 flex items-center justify-between">
-            <div className="text-lg font-bold text-slate-900">₹{price.toLocaleString('en-IN')}</div>
-            <div className="text-[11px] text-slate-500 font-medium">MOQ {moq}</div>
+          <div className="mt-2 flex items-center justify-between gap-2">
+            {priceBlock}
+            <div className="text-[11px] text-slate-500 font-medium shrink-0">MOQ {moq}</div>
           </div>
           <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-amber-600 font-semibold">
             <Star className="h-3 w-3 fill-amber-500 stroke-amber-500" /> {rating}
           </div>
           <div className="mt-3 h-9 rounded-xl bg-slate-900 group-hover:bg-blue-600 transition-colors text-white text-xs font-semibold inline-flex items-center justify-center w-full">
-            View & Order <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+            {canSeePrice ? 'View & Order' : 'Sign in to Order'} <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
           </div>
         </div>
       </div>
