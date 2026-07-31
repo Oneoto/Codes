@@ -8,7 +8,7 @@
  * that would require auth (Add to cart, place order) sends the visitor to
  * /login?next=... so they can sign in first.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import {
@@ -46,7 +46,11 @@ export default function StorefrontClient({ seller, products, canSeePrice = false
   }, [products, query, category])
 
   const totalLive = products.length
-  const shareUrl = typeof window !== 'undefined' ? window.location.href : ''
+  // Deferred to after mount so SSR and first CSR render match — otherwise the
+  // `wa.me` link's ?text param would encode a different href on each side and
+  // trip a hydration mismatch on Next.js 15.
+  const [shareUrl, setShareUrl] = useState('')
+  useEffect(() => { setShareUrl(window.location.href) }, [])
 
   async function copyLink() {
     try {
