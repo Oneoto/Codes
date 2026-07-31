@@ -18,10 +18,24 @@ export async function GET(request, { params }) {
       return json({ ok: true, service: 'procur-b2b', status: 'live' })
     }
     if (path.startsWith('onboarding/')) {
+      // SECURITY: onboarding docs carry business PII (GST, PAN, address,
+      // mobile). Reads are gated to:
+      //   • the owner (session.userId === doc.userId)
+      //   • admin session
+      // Anonymous access is denied even if the caller has the UUID.
       const id = path.split('/')[1]
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
       const db = await getDb()
       const doc = await db.collection('onboarding').findOne({ id })
-      return json({ ok: true, doc })
+      if (!doc) return json({ ok: false, error: 'Onboarding record not found.' }, 404)
+      const isOwner = doc.userId && doc.userId === s.userId
+      if (s.role !== 'admin' && !isOwner) {
+        return json({ ok: false, error: 'Forbidden.' }, 403)
+      }
+      const { _id, ...safe } = doc
+      return json({ ok: true, doc: safe })
     }
 
     /* -------------------- RFQs -------------------- */
@@ -165,22 +179,31 @@ export async function GET(request, { params }) {
       return json({ ok: true, order })
     }
     if (path === 'products') {
-      // Privacy: manufacturers should NEVER see other manufacturers' inventory.
-      // If a logged-in manufacturer hits this catalog endpoint (directly or via
-      // a leaked retailer link), we short-circuit to their own products only.
-      // Middleware already redirects manufacturer browsers away from
-      // /retailer/**, but this is the defence-in-depth guard on the API layer.
+      // SECURITY: catalog is gated. Anonymous callers CANNOT list products —
+      // this is the API-side companion to the /store/{slug} price gate.
+      // Manufacturers: see only their own catalogue.
+      // Retailers/admin: see the full catalogue, but with `basePrice`,
+      //   `payoutPrice`, `commission`, `markupPct`, and `commissionPct` all
+      //   stripped so platform economics stay internal.
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
-      if (s && s.role === 'manufacturer') {
+      if (!s) {
+        return json({ ok: false, error: 'Not authenticated. Please sign in to browse the catalog.' }, 401)
+      }
+      if (s.role === 'manufacturer') {
         const { listProductsByManufacturer } = await import('@/lib/products/product-service')
         const own = await listProductsByManufacturer(s.userId)
+        // Manufacturer sees full pricing on their OWN products (they set them).
         return json({ ok: true, products: own, scope: 'own' })
       }
+      // Retailer / admin path.
       const { listAllProducts } = await import('@/lib/products/product-service')
       const products = await listAllProducts()
-      // Retailer-facing view: `mrp` shown to buyers is the marked-up retail price.
-      const forRetailer = products.map((p) => ({ ...p, mrp: p.retailerPrice }))
+      const forRetailer = products.map((p) => {
+        // eslint-disable-next-line no-unused-vars
+        const { basePrice, payoutPrice, commission, markupPct, commissionPct, ...rest } = p
+        return { ...rest, mrp: p.retailerPrice }
+      })
       return json({ ok: true, products: forRetailer, scope: 'catalog' })
     }
     if (path === 'products/mine') {

@@ -18,7 +18,10 @@ import { ensureSellerSlug } from '@/lib/store/slug-service'
 import { getStorefrontAnalytics } from '@/lib/store/analytics-service'
 
 function csvEscape(v) {
-  const s = String(v ?? '')
+  let s = String(v ?? '')
+  // Formula-injection defense: Excel/Sheets execute cells starting with =, +, -,
+  // @ or tab/CR. Prefix a single quote so they're rendered as literal text.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
   if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`
   return s
 }
