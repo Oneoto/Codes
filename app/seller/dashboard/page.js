@@ -6,6 +6,7 @@ import {
   Package, Upload, ClipboardList, Sparkles, TrendingUp, IndianRupee,
   ShoppingBag, Layers, ArrowRight, Factory, Store, Copy, CheckCircle2, ExternalLink, Loader2,
 } from 'lucide-react'
+import WhatsAppShareButton from '@/components/share/WhatsAppShareButton'
 import { Card, CardContent } from '@/components/ui/card'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -276,6 +277,14 @@ function StorefrontCard() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <WhatsAppShareButton
+            url={url}
+            message="Check out our full catalogue on Procur — verified B2B pricing, GST-invoiced delivery."
+            label="Share on WhatsApp"
+            size="lg"
+            disabled={!url}
+            className="rounded-xl h-11"
+          />
           <Button asChild variant="outline" disabled={!url} className="rounded-xl h-11 border-slate-200">
             <Link href={url || '#'} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="h-4 w-4 mr-2" /> Preview

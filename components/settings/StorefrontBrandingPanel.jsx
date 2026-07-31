@@ -22,6 +22,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import WhatsAppShareButton from '@/components/share/WhatsAppShareButton'
 
 export default function StorefrontBrandingPanel() {
   const [loading, setLoading]     = useState(true)
@@ -164,11 +165,20 @@ export default function StorefrontBrandingPanel() {
             <p className="text-xs text-slate-500 mt-0.5">Personalise your public /store/… page — pick a custom URL and add branding.</p>
           </div>
           {publicUrl && (
-            <Button asChild variant="outline" className="rounded-xl h-9 shrink-0 hidden md:inline-flex">
-              <Link href={publicUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="h-4 w-4 mr-2" /> Preview
-              </Link>
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              <WhatsAppShareButton
+                url={publicUrl}
+                message={`Check out ${slug ? '' : 'our '}catalogue on Procur — verified B2B pricing, GST-invoiced delivery.`}
+                label="Share"
+                size="sm"
+                className="h-9 hidden md:inline-flex"
+              />
+              <Button asChild variant="outline" className="rounded-xl h-9 hidden md:inline-flex">
+                <Link href={publicUrl} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="h-4 w-4 mr-2" /> Preview
+                </Link>
+              </Button>
+            </div>
           )}
         </div>
 
@@ -331,11 +341,20 @@ export default function StorefrontBrandingPanel() {
               </div>
               <div className="flex items-center gap-2">
                 {publicUrl && (
-                  <Button type="button" asChild variant="outline" className="rounded-xl h-11 md:hidden">
-                    <Link href={publicUrl} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-4 w-4 mr-2" /> Preview
-                    </Link>
-                  </Button>
+                  <>
+                    <WhatsAppShareButton
+                      url={publicUrl}
+                      message="Check out our catalogue on Procur — verified B2B pricing, GST-invoiced delivery."
+                      label="Share"
+                      size="default"
+                      className="md:hidden"
+                    />
+                    <Button type="button" asChild variant="outline" className="rounded-xl h-11 md:hidden">
+                      <Link href={publicUrl} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink className="h-4 w-4 mr-2" /> Preview
+                      </Link>
+                    </Button>
+                  </>
                 )}
                 <Button type="submit"
                   disabled={saving || !dirty || !slugValid}

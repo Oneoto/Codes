@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import WhatsAppShareButton from '@/components/share/WhatsAppShareButton'
 
 export default function StorefrontClient({ seller, products, canSeePrice = false }) {
   const [query, setQuery] = useState('')
@@ -138,6 +139,13 @@ export default function StorefrontClient({ seller, products, canSeePrice = false
               )}
             </div>
             <div className="flex items-center gap-2">
+              <WhatsAppShareButton
+                url={shareUrl}
+                message={`Check out ${seller.name} on Procur — verified B2B footwear manufacturer.`}
+                label="WhatsApp"
+                size="default"
+                className="h-10 hidden sm:inline-flex"
+              />
               <Button onClick={nativeShare} variant="outline" className="rounded-xl h-10 hidden md:inline-flex">
                 <Share2 className="h-4 w-4 mr-2" /> Share
               </Button>
