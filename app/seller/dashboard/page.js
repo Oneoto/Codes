@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { motion } from 'framer-motion'
 import {
   Package, Upload, ClipboardList, Sparkles, TrendingUp, IndianRupee,
-  ShoppingBag, Layers, ArrowRight, Factory,
+  ShoppingBag, Layers, ArrowRight, Factory, Store, Copy, CheckCircle2, ExternalLink, Loader2,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { useEffect, useState } from 'react'
@@ -156,6 +156,9 @@ export default function SellerDashboardPage() {
         })}
       </div>
 
+      {/* Your Public Storefront — shareable link card */}
+      <StorefrontCard />
+
       {/* Welcome banner */}
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
         className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-900 text-white p-6 md:p-8 shadow-xl">
@@ -201,3 +204,86 @@ export default function SellerDashboardPage() {
     </div>
   )
 }
+
+/**
+ * Your Public Storefront card
+ * ---------------------------
+ * Fetches the current seller's slug from /api/seller/storefront (lazily
+ * generated on first hit) and renders a shareable URL block with Copy +
+ * Preview actions.
+ */
+function StorefrontCard() {
+  const [slug, setSlug] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const r = await fetch('/api/seller/storefront', { credentials: 'include' })
+        const d = await r.json()
+        if (!alive) return
+        if (r.ok && d.ok) setSlug(d.slug)
+      } catch {}
+      finally { if (alive) setLoading(false) }
+    })()
+    return () => { alive = false }
+  }, [])
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const url = slug ? `${origin}/store/${slug}` : ''
+
+  async function copy() {
+    if (!url) return
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {}
+  }
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+      className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white to-emerald-50/30 p-5 md:p-6">
+      <div className="flex flex-col md:flex-row md:items-center gap-4">
+        <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white grid place-items-center shrink-0 shadow-sm">
+          <Store className="h-6 w-6" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-[10px] uppercase tracking-widest text-emerald-700 font-bold">Your Public Storefront</div>
+          <div className="mt-1 flex items-center gap-2">
+            <div className="text-sm md:text-base font-semibold text-slate-900">
+              Share this link with retailers to showcase only YOUR products
+            </div>
+          </div>
+          <div className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center gap-2 overflow-hidden">
+            {loading ? (
+              <div className="inline-flex items-center gap-2 text-xs text-slate-500 flex-1">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Preparing your storefront URL…
+              </div>
+            ) : url ? (
+              <>
+                <span className="text-xs md:text-sm font-mono text-slate-700 truncate flex-1">{url}</span>
+                <Button size="sm" onClick={copy} variant="outline"
+                  className="rounded-lg h-8 px-3 text-xs shrink-0 border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800">
+                  {copied ? <><CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Copied!</> : <><Copy className="h-3.5 w-3.5 mr-1.5" /> Copy</>}
+                </Button>
+              </>
+            ) : (
+              <span className="text-xs text-slate-500 flex-1">Add your first product to activate your storefront.</span>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline" disabled={!url} className="rounded-xl h-11 border-slate-200">
+            <Link href={url || '#'} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="h-4 w-4 mr-2" /> Preview
+            </Link>
+          </Button>
+        </div>
+      </div>
+    </motion.div>
+  )
+}
+
