@@ -1,16 +1,8 @@
 import { NextResponse } from 'next/server'
-import { MongoClient } from 'mongodb'
 import { randomUUID } from 'crypto'
+import { getDb as _sharedGetDb } from '@/lib/db/mongo'
 
-let client
-async function getDb() {
-  if (!client) {
-    client = new MongoClient(process.env.MONGO_URL)
-    await client.connect()
-  }
-  const dbName = process.env.DB_NAME || 'procur'
-  return client.db(dbName)
-}
+async function getDb() { return _sharedGetDb() }
 
 function json(data, status = 200, headers = undefined) {
   return NextResponse.json(data, headers ? { status, headers } : { status })
@@ -639,21 +631,17 @@ export async function POST(request, { params }) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
       if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
-      const { MongoClient } = await import('mongodb')
-      const client = new MongoClient(process.env.MONGO_URL); await client.connect()
-      try {
-        const db = client.db(process.env.DB_NAME || 'procur')
-        const update = {}
-        if (typeof body.name === 'string' && body.name.trim()) update.name = body.name.trim().slice(0, 80)
-        if (typeof body.businessName === 'string') update.businessName = body.businessName.trim().slice(0, 120)
-        if (typeof body.mobile === 'string') update.mobile = body.mobile.replace(/\D/g, '').slice(-10)
-        if (Object.keys(update).length === 0) return json({ ok: false, error: 'Nothing to update.' }, 400)
-        update.updatedAt = new Date().toISOString()
-        await db.collection('users').updateOne({ id: s.userId }, { $set: update })
-        const doc = await db.collection('users').findOne({ id: s.userId })
-        const { password_hash, _id, ...rest } = doc || {}
-        return json({ ok: true, user: rest })
-      } finally { await client.close() }
+      const db = await getDb()
+      const update = {}
+      if (typeof body.name === 'string' && body.name.trim()) update.name = body.name.trim().slice(0, 80)
+      if (typeof body.businessName === 'string') update.businessName = body.businessName.trim().slice(0, 120)
+      if (typeof body.mobile === 'string') update.mobile = body.mobile.replace(/\D/g, '').slice(-10)
+      if (Object.keys(update).length === 0) return json({ ok: false, error: 'Nothing to update.' }, 400)
+      update.updatedAt = new Date().toISOString()
+      await db.collection('users').updateOne({ id: s.userId }, { $set: update })
+      const doc = await db.collection('users').findOne({ id: s.userId })
+      const { password_hash, _id, ...rest } = doc || {}
+      return json({ ok: true, user: rest })
     }
 
     if (path === 'auth/change-password') {
@@ -670,16 +658,12 @@ export async function POST(request, { params }) {
       if (!(await verifyPassword(current, user.password_hash))) {
         return json({ ok: false, error: 'Current password is incorrect.' }, 400)
       }
-      const { MongoClient } = await import('mongodb')
-      const client = new MongoClient(process.env.MONGO_URL); await client.connect()
-      try {
-        const db = client.db(process.env.DB_NAME || 'procur')
-        await db.collection('users').updateOne(
-          { id: s.userId },
-          { $set: { password_hash: await hashPassword(next), updatedAt: new Date().toISOString() } }
-        )
-        return json({ ok: true })
-      } finally { await client.close() }
+      const db = await getDb()
+      await db.collection('users').updateOne(
+        { id: s.userId },
+        { $set: { password_hash: await hashPassword(next), updatedAt: new Date().toISOString() } }
+      )
+      return json({ ok: true })
     }
 
     /* -------------------- Products (create) -------------------- */

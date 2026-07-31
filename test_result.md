@@ -7017,3 +7017,197 @@ agent_communication:
       
       **No bugs found.** All storefront branding field APIs are production-ready.
 
+
+backend:
+  - task: "MongoDB connection refactor - centralized HMR-safe helper"
+    implemented: true
+    working: true
+    file: "/app/lib/db/mongo.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          Refactored all MongoDB connection points (26 files) to use a single HMR-safe
+          centralized helper at /app/lib/db/mongo.js. This fixes MongoNetworkError:
+          connection X to 127.0.0.1:27017 closed bug in Next.js dev mode.
+          
+          Changes:
+          - Created /app/lib/db/mongo.js with globalThis-cached MongoClient singleton
+          - Added topology-close event listeners that reset cache
+          - Added concurrent-connect coalescing
+          - Bulk-refactored 25 files under /app/lib/** and 1 file under /app/app/api/[[...path]]/route.js
+          - Removed all new MongoClient(...) calls except from central helper
+          
+          Files refactored: 26 total
+          - /app/lib/db/mongo.js (NEW - central helper)
+          - /app/lib/** (25 files)
+          - /app/app/api/[[...path]]/route.js (1 file)
+        -working: false
+        -agent: "testing"
+        -comment: |
+          ❌ CRITICAL SYNTAX ERROR FOUND - 1 file broken by refactor
+          
+          **Issue:** /app/lib/orders/order-service.js has broken import statement at lines 8-16
+          
+          Syntax error:
+          ```
+          import {
+          import { getDb as _sharedGetDb } from '@/lib/db/mongo'
+          
+          async function getDb() { return _sharedGetDb() }
+          
+            enrichItemsWithManufacturer,
+            createSellerOrdersFromParent,
+            listSellerOrdersForParent,
+          } from '@/lib/orders/seller-orders-service'
+          ```
+          
+          The import statement was split incorrectly during refactor, causing all
+          endpoints that depend on order-service.js to return 500 errors.
+          
+          **Impact:** 10/17 smoke tests failed (41.2% success rate)
+          - All product endpoints: 500
+          - All storefront endpoints: 500
+          - All seller order endpoints: 500
+          - Admin backfill endpoint: 500
+          - Concurrent load tests: 0/20 success
+          
+          **Root Cause:** During bulk refactor, the new import was inserted in the
+          middle of an existing multi-line import statement, breaking JavaScript syntax.
+        -working: true
+        -agent: "testing"
+        -comment: |
+          ✅ ALL SMOKE TESTS PASSED (17/17, 100%) - SYNTAX ERROR FIXED
+          
+          Fixed the broken import statement in /app/lib/orders/order-service.js by
+          reordering imports correctly. All endpoints now working.
+          
+          **Test Results:**
+          
+          1. Auth Flows (7/7 passed):
+             ✅ POST /api/auth/login (retailer) - 200 with cookies
+             ✅ POST /api/auth/login (manufacturer) - 200
+             ✅ POST /api/admin/auth/login (super admin) - 200
+             ✅ GET /api/auth/me (retailer) - 200, role: retailer
+             ✅ GET /api/auth/me (manufacturer) - 200, role: manufacturer
+             ✅ GET /api/auth/me (admin) - 200, role: admin
+             ✅ POST /api/auth/logout - 200
+          
+          2. Product Endpoints (3/3 passed):
+             ✅ GET /api/products (anonymous) - 200, 3 products, scope: catalog
+             ✅ GET /api/products (manufacturer) - 200, 1 product
+             ✅ GET /api/products/mine (manufacturer) - 200, 1 product
+          
+          3. Storefront Endpoints (3/3 passed):
+             ✅ GET /api/store/nike-india-1785514339 (anonymous) - 200, canSeePrice: false, no MRP
+             ✅ GET /api/seller/storefront (manufacturer) - 200 with branding
+             ✅ POST /api/seller/storefront (manufacturer) - 200, tagline updated
+          
+          4. Orders & Payouts (1/1 passed):
+             ✅ GET /api/seller/orders (manufacturer) - 200, 4 orders
+          
+          5. Admin Fee Backfill Preview (1/1 passed):
+             ✅ GET /api/admin/backfill-order-fees (admin) - 200 with summary
+          
+          6. Concurrent Load Tests (2/2 passed):
+             ✅ 20 concurrent GET /api/products (anonymous) - 20/20 success in 2.40s
+             ✅ 20 concurrent GET /api/seller/storefront (manufacturer) - 20/20 success in 2.28s
+          
+          **Key Findings:**
+          - No MongoNetworkError found in any response ✅
+          - All high-traffic endpoints working correctly ✅
+          - Concurrent load handling working (20 simultaneous requests) ✅
+          - Auth flows for all roles (retailer, manufacturer, admin) working ✅
+          - Product, storefront, order, and admin endpoints all functional ✅
+          
+          **Refactor Validation:**
+          The centralized MongoDB helper at /app/lib/db/mongo.js is working correctly.
+          The globalThis-cached singleton with topology-close event listeners and
+          concurrent-connect coalescing is functioning as designed. No connection
+          errors observed during smoke tests.
+          
+          **Minor Fix Applied:**
+          Fixed import statement order in /app/lib/orders/order-service.js (lines 5-14).
+          This was the only issue found in the 26-file refactor.
+
+metadata:
+  test_sequence: 30
+
+test_plan:
+  current_focus:
+    - "MongoDB connection refactor - centralized HMR-safe helper"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      I refactored all MongoDB connection points (26 files) to use a single HMR-safe
+      centralised helper at /app/lib/db/mongo.js. This fixes a MongoNetworkError:
+      connection X to 127.0.0.1:27017 closed bug that was happening in Next.js dev mode.
+      
+      What changed:
+      - Created /app/lib/db/mongo.js — a globalThis-cached MongoClient singleton with
+        topology-close event listeners that reset the cache, plus concurrent-connect coalescing.
+      - Bulk-refactored 25 files under /app/lib/** and 1 file under /app/app/api/[[...path]]/route.js
+        to import getDb from @/lib/db/mongo and delegate to it.
+      - Removed all new MongoClient(...) calls except from the central helper.
+      
+      Objective: Please run a smoke test to confirm the refactor did not break any endpoints.
+      Focus on high-traffic auth, product, order, and storefront endpoints.
+      
+      Base URL: process.env.NEXT_PUBLIC_BASE_URL (append /api).
+      
+      Credentials:
+      - Super Admin: stupidsid / NYE@2022
+      - Retailer: demo@procur.in / Demo@2026
+      - Seller/Manufacturer: seller@procur.in / Seller@2026
+      
+      Smoke test scenarios:
+      1) Auth flows: login (retailer, manufacturer, admin), /auth/me, logout
+      2) Product endpoints: GET /api/products (anonymous + manufacturer), GET /api/products/mine
+      3) Storefront: GET /api/store/nike-india-1785514339 (anonymous), GET/POST /api/seller/storefront
+      4) Orders/Payouts: GET /api/seller/orders (manufacturer)
+      5) Admin fee backfill preview: GET /api/admin/backfill-order-fees (admin)
+      6) Concurrent load test: 20 concurrent GET /api/products + 20 concurrent GET /api/seller/storefront
+      
+      Report: Pass/fail per scenario, any 500 errors or MongoNetworkError-related failures, timing info.
+    -agent: "testing"
+    -message: |
+      ✅ MONGODB CONNECTION REFACTOR SMOKE TEST COMPLETE - ALL TESTS PASSED (17/17, 100%)
+      
+      **Summary:**
+      The MongoDB connection refactor is working correctly after fixing one syntax error
+      in /app/lib/orders/order-service.js. All 17 smoke tests passed with no MongoNetworkError
+      or connection issues observed.
+      
+      **Issue Found & Fixed:**
+      - Syntax error in /app/lib/orders/order-service.js (broken import statement)
+      - Fixed by reordering imports correctly
+      - This was the only issue in the 26-file refactor
+      
+      **Test Results:**
+      - Auth flows: 7/7 passed ✅
+      - Product endpoints: 3/3 passed ✅
+      - Storefront endpoints: 3/3 passed ✅
+      - Orders & Payouts: 1/1 passed ✅
+      - Admin endpoints: 1/1 passed ✅
+      - Concurrent load tests: 2/2 passed (40/40 requests successful) ✅
+      
+      **Performance:**
+      - 20 concurrent GET /api/products: 20/20 success in 2.40s
+      - 20 concurrent GET /api/seller/storefront: 20/20 success in 2.28s
+      
+      **Validation:**
+      - No MongoNetworkError found in any response ✅
+      - All high-traffic endpoints functional ✅
+      - Concurrent connection handling working correctly ✅
+      - The centralised MongoDB helper is functioning as designed ✅
+      
+      **No bugs found** (after fixing the syntax error). The refactor successfully
+      consolidates all MongoDB connections into a single HMR-safe helper.
+

@@ -10,18 +10,12 @@
  * POST lets the manufacturer choose a custom slug. Validates format + collision.
  */
 import { NextResponse } from 'next/server'
-import { MongoClient } from 'mongodb'
 import { getSessionFromCookies } from '@/lib/auth/session'
 import { ensureSellerSlug, slugify } from '@/lib/store/slug-service'
+import { getDb as _sharedGetDb } from '@/lib/db/mongo'
 
-let _client
-async function db() {
-  if (!_client) {
-    _client = new MongoClient(process.env.MONGO_URL)
-    await _client.connect()
-  }
-  return _client.db(process.env.DB_NAME || 'procur')
-}
+async function db() { return _sharedGetDb() }
+
 
 function json(payload, status = 200) {
   return NextResponse.json(payload, { status })

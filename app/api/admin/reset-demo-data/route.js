@@ -1,12 +1,8 @@
 import { json } from '@/lib/api/helpers'
 import { getSessionFromCookies } from '@/lib/auth/session'
-import { MongoClient } from 'mongodb'
+import { getDb as _sharedGetDb } from '@/lib/db/mongo'
 
-let _client
-async function getDb() {
-  if (!_client) { _client = new MongoClient(process.env.MONGO_URL); await _client.connect() }
-  return _client.db(process.env.DB_NAME || 'procur')
-}
+async function getDb() { return _sharedGetDb() }
 
 /**
  * POST /api/admin/reset-demo-data
