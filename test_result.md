@@ -7215,7 +7215,7 @@ agent_communication:
 backend:
   - task: "Security fixes - SEC-001 products auth, SEC-002 onboarding ownership, SEC-P3 rate limiting & CSV injection"
     implemented: true
-    working: false
+    working: true
     file: "/app/app/api/[[...path]]/route.js"
     stuck_count: 0
     priority: "high"
@@ -7413,4 +7413,147 @@ agent_communication:
       **Requires Fix:**
       File: /app/app/api/[[...path]]/route.js, lines 502-509
       Add userId from session when creating onboarding documents.
+
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ SEC-002 FIX VERIFIED - ALL 7 TESTS PASSED (100%)
+          
+          Re-tested SEC-002 (Onboarding ownership check) after main agent's fix to POST /api/onboarding.
+          The fix successfully attaches userId from session and prevents spoofing.
+          
+          **Fix Applied:**
+          File: /app/app/api/[[...path]]/route.js, lines 502-524
+          - Gets session via getSessionFromCookies() (line 509)
+          - Strips any userId from request body to prevent spoofing (line 514)
+          - Attaches session's userId (or null for anonymous) to document (line 518)
+          
+          **Test Results (7/7 passed):**
+          
+          1. ✅ Owner can read own doc
+             - Retailer creates onboarding doc via POST /api/onboarding
+             - Same retailer GET /api/onboarding/{id} → 200 with correct userId
+             - Document userId matches session userId (f8cc9347-35f2-423a-84c2-a607fe15df55)
+          
+          2. ✅ Non-owner blocked
+             - Retailer creates doc
+             - Seller (different user) GET /api/onboarding/{id} → 403 Forbidden
+          
+          3. ✅ Anonymous blocked
+             - Retailer creates doc
+             - Anonymous GET /api/onboarding/{id} → 401 Not authenticated
+          
+          4. ✅ Admin can read anyone's doc
+             - Retailer creates doc
+             - Admin GET /api/onboarding/{id} → 200 (admin bypass works)
+          
+          5. ✅ UserID spoofing prevented
+             - Retailer POSTs with body.userId = 'pretend-to-be-someone-else'
+             - Server strips spoofed userId and uses session userId instead
+             - GET /api/onboarding/{id} returns doc.userId = f8cc9347-35f2-423a-84c2-a607fe15df55 (real userId)
+             - Spoofed value NOT stored ✅
+          
+          6. ✅ Anonymous write still allowed (get-started flow)
+             - Anonymous POST /api/onboarding → 200 with generated id
+             - No authentication required for write (by design for signup flow)
+             - Document saved with userId: null
+          
+          7. ✅ Missing doc returns 404
+             - Admin GET /api/onboarding/does-not-exist-uuid-12345 → 404
+             - Retailer GET /api/onboarding/does-not-exist-uuid-12345 → 404
+          
+          **Security Validations:**
+          - ✅ Session userId correctly attached to authenticated writes
+          - ✅ Client-provided userId stripped to prevent spoofing
+          - ✅ Anonymous writes allowed (userId: null) for signup flow
+          - ✅ Ownership check enforces userId match for reads
+          - ✅ Admin role bypasses ownership check
+          - ✅ Anonymous reads blocked with 401
+          - ✅ Non-owner reads blocked with 403
+          
+          **No bugs found.** SEC-002 is now fully working. The POST /api/onboarding fix
+          successfully resolves the critical security issue identified in previous testing.
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Please re-verify SEC-002 (Onboarding ownership check) after my fix to POST /api/onboarding.
+      
+      **Base URL:** Use `process.env.NEXT_PUBLIC_BASE_URL` from `/app/.env` (append `/api`).
+      
+      **Credentials:**
+      - Admin: `stupidsid` / `NYE@2022`
+      - Retailer: `demo@procur.in` / `Demo@2026`
+      - Seller: `seller@procur.in` / `Seller@2026`
+      
+      **Change**: POST /api/onboarding now attaches `userId` from the session (or `null` for anonymous). It also strips any `userId` from the request body to prevent spoofing.
+      
+      **Scenarios to verify:**
+      
+      1. **Owner can read own doc**:
+         - Login as retailer (demo@procur.in), keep cookies.
+         - POST /api/onboarding with body `{"role":"retailer","name":"Test <ts>","email":"testonb-<ts>@x.in","mobile":"9<random9digits>","businessName":"Test <ts>"}` → 200, save the returned `id`.
+         - GET /api/onboarding/{id} as the same retailer → expect **200** with `doc.id === id` and `doc.userId === retailer's userId`.
+      
+      2. **Non-owner blocked**:
+         - GET /api/onboarding/{id} as seller@procur.in → expect **403**.
+      
+      3. **Anonymous blocked**:
+         - GET /api/onboarding/{id} as anonymous → expect **401**.
+      
+      4. **Admin can read anyone's**:
+         - GET /api/onboarding/{id} as admin → expect **200**.
+      
+      5. **UserID spoofing prevented**:
+         - As retailer, POST /api/onboarding with body `{"userId":"pretend-to-be-someone-else","role":"retailer","name":"Spoof","email":"spoof-<ts>@x.in","mobile":"9<random>","businessName":"Spoof"}` → 200.
+         - GET /api/onboarding/{that-id} as retailer → expect **200** and `doc.userId` should equal the retailer's real userId, NOT the pretend value.
+      
+      6. **Anonymous write still allowed** (get-started flow):
+         - POST /api/onboarding with no cookies → 200 (anonymous save works — /get-started needs this).
+         - Response has `id`.
+      
+      7. **Missing doc**:
+         - GET /api/onboarding/does-not-exist-uuid → expect **404** for admin. (403 or 401 acceptable for others.)
+      
+      Please write a Python test script and report pass/fail per scenario.
+  - agent: "testing"
+    message: |
+      ✅ SEC-002 FIX VERIFIED - ALL 7 TESTS PASSED (100%)
+      
+      Completed comprehensive re-test of SEC-002 (Onboarding ownership check) after the fix.
+      The POST /api/onboarding endpoint now correctly attaches userId from session and
+      prevents spoofing attacks.
+      
+      **Test Results:**
+      - Scenario 1 (Owner can read own doc): ✅ PASS
+      - Scenario 2 (Non-owner blocked): ✅ PASS
+      - Scenario 3 (Anonymous blocked): ✅ PASS
+      - Scenario 4 (Admin can read anyone's): ✅ PASS
+      - Scenario 5 (UserID spoofing prevented): ✅ PASS
+      - Scenario 6 (Anonymous write allowed): ✅ PASS
+      - Scenario 7 (Missing doc returns 404): ✅ PASS
+      
+      **Key Findings:**
+      - POST /api/onboarding correctly attaches session.userId to documents ✅
+      - Client-provided userId is stripped to prevent spoofing ✅
+      - Anonymous writes still work (userId: null) for signup flow ✅
+      - Ownership check correctly enforces userId match on reads ✅
+      - Admin role bypass working correctly ✅
+      - All authentication and authorization checks working as expected ✅
+      
+      **Security Validations:**
+      All 7 security scenarios passed. The fix successfully resolves the critical
+      bug where POST /api/onboarding was not attaching userId to documents.
+      
+      **No bugs found.** SEC-002 is now fully working and production-ready.
+
+metadata:
+  test_sequence: 31
+
+test_plan:
+  current_focus:
+    - "Security fixes - SEC-001 products auth, SEC-002 onboarding ownership, SEC-P3 rate limiting & CSV injection"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
 

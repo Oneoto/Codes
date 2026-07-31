@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """
-MongoDB Connection Refactor Smoke Test
-=======================================
-Tests all high-traffic endpoints after the centralised MongoDB helper refactor.
-Focus: auth, products, orders, storefront, admin endpoints + concurrent load.
+SEC-002 Onboarding Ownership Check - Comprehensive Test Suite
+Tests POST /api/onboarding userId attachment and GET /api/onboarding/{id} ownership checks
 """
-import os
-import sys
+
 import requests
+import os
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import sys
 from datetime import datetime
 
 # Base URL from environment
@@ -17,389 +15,382 @@ BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.pre
 API_BASE = f"{BASE_URL}/api"
 
 # Test credentials
-SUPER_ADMIN = {"username": "stupidsid", "password": "NYE@2022"}
-RETAILER = {"email": "demo@procur.in", "password": "Demo@2026"}
-MANUFACTURER = {"email": "seller@procur.in", "password": "Seller@2026"}
+ADMIN_CREDS = {"email": "stupidsid", "password": "NYE@2022"}
+RETAILER_CREDS = {"email": "demo@procur.in", "password": "Demo@2026"}
+SELLER_CREDS = {"email": "seller@procur.in", "password": "Seller@2026"}
 
-# Test results
-results = []
+def log(msg):
+    """Print timestamped log message"""
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
-def log_test(name, passed, details=""):
-    """Log test result"""
-    status = "✅ PASS" if passed else "❌ FAIL"
-    results.append({"name": name, "passed": passed, "details": details})
-    print(f"{status} | {name}")
-    if details:
-        print(f"    {details}")
+def login(email, password):
+    """Login and return session with cookies"""
+    session = requests.Session()
+    try:
+        resp = session.post(f"{API_BASE}/auth/login", json={"email": email, "password": password}, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('ok'):
+                log(f"✅ Login successful: {email}")
+                return session
+        log(f"❌ Login failed for {email}: {resp.status_code} {resp.text[:200]}")
+        return None
+    except Exception as e:
+        log(f"❌ Login exception for {email}: {e}")
+        return None
 
-def test_auth_flows():
-    """Test 1: Auth flows for all roles"""
-    print("\n" + "="*80)
-    print("TEST 1: AUTH FLOWS")
-    print("="*80)
-    
-    # 1a) Retailer login
-    try:
-        session_retailer = requests.Session()
-        resp = session_retailer.post(f"{API_BASE}/auth/login", json=RETAILER, timeout=10)
-        if resp.status_code == 200 and resp.json().get('ok'):
-            cookies = session_retailer.cookies.get_dict()
-            has_cookies = 'procur_at' in cookies or 'procur_rt' in cookies
-            log_test("POST /api/auth/login (retailer)", 
-                    has_cookies, 
-                    f"Status: {resp.status_code}, Cookies: {list(cookies.keys())}")
-        else:
-            log_test("POST /api/auth/login (retailer)", False, 
-                    f"Status: {resp.status_code}, Body: {resp.text[:200]}")
-            return None, None, None
-    except Exception as e:
-        log_test("POST /api/auth/login (retailer)", False, f"Exception: {e}")
-        return None, None, None
-    
-    # 1b) Manufacturer login
-    try:
-        session_manufacturer = requests.Session()
-        resp = session_manufacturer.post(f"{API_BASE}/auth/login", json=MANUFACTURER, timeout=10)
-        if resp.status_code == 200 and resp.json().get('ok'):
-            log_test("POST /api/auth/login (manufacturer)", True, f"Status: {resp.status_code}")
-        else:
-            log_test("POST /api/auth/login (manufacturer)", False, 
-                    f"Status: {resp.status_code}, Body: {resp.text[:200]}")
-            return session_retailer, None, None
-    except Exception as e:
-        log_test("POST /api/auth/login (manufacturer)", False, f"Exception: {e}")
-        return session_retailer, None, None
-    
-    # 1c) Super admin login (username-based)
-    try:
-        session_admin = requests.Session()
-        resp = session_admin.post(f"{API_BASE}/admin/auth/login", json=SUPER_ADMIN, timeout=10)
-        if resp.status_code == 200 and resp.json().get('ok'):
-            log_test("POST /api/admin/auth/login (super admin)", True, f"Status: {resp.status_code}")
-        else:
-            log_test("POST /api/admin/auth/login (super admin)", False, 
-                    f"Status: {resp.status_code}, Body: {resp.text[:200]}")
-            return session_retailer, session_manufacturer, None
-    except Exception as e:
-        log_test("POST /api/admin/auth/login (super admin)", False, f"Exception: {e}")
-        return session_retailer, session_manufacturer, None
-    
-    # 1d) GET /api/auth/me for retailer
-    try:
-        resp = session_retailer.get(f"{API_BASE}/auth/me", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            role = data.get('user', {}).get('role')
-            log_test("GET /api/auth/me (retailer)", 
-                    role == 'retailer', 
-                    f"Status: {resp.status_code}, Role: {role}")
-        else:
-            log_test("GET /api/auth/me (retailer)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/auth/me (retailer)", False, f"Exception: {e}")
-    
-    # 1e) GET /api/auth/me for manufacturer
-    try:
-        resp = session_manufacturer.get(f"{API_BASE}/auth/me", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            role = data.get('user', {}).get('role')
-            log_test("GET /api/auth/me (manufacturer)", 
-                    role == 'manufacturer', 
-                    f"Status: {resp.status_code}, Role: {role}")
-        else:
-            log_test("GET /api/auth/me (manufacturer)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/auth/me (manufacturer)", False, f"Exception: {e}")
-    
-    # 1f) GET /api/auth/me for admin
-    try:
-        resp = session_admin.get(f"{API_BASE}/auth/me", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            role = data.get('user', {}).get('role')
-            log_test("GET /api/auth/me (admin)", 
-                    role == 'admin', 
-                    f"Status: {resp.status_code}, Role: {role}")
-        else:
-            log_test("GET /api/auth/me (admin)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/auth/me (admin)", False, f"Exception: {e}")
-    
-    # 1g) POST /api/auth/logout
-    try:
-        resp = session_retailer.post(f"{API_BASE}/auth/logout", timeout=10)
-        log_test("POST /api/auth/logout", 
-                resp.status_code == 200, 
-                f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("POST /api/auth/logout", False, f"Exception: {e}")
-    
-    return session_retailer, session_manufacturer, session_admin
+def generate_unique_data():
+    """Generate unique test data with timestamp"""
+    ts = int(time.time())
+    return {
+        "role": "retailer",
+        "name": f"Test User {ts}",
+        "email": f"test-onb-{ts}@example.in",
+        "mobile": f"9{str(ts)[-9:]}",
+        "businessName": f"Test Business {ts}"
+    }
 
-def test_product_endpoints(session_manufacturer):
-    """Test 2: Product endpoints"""
-    print("\n" + "="*80)
-    print("TEST 2: PRODUCT ENDPOINTS")
-    print("="*80)
+def test_scenario_1_owner_can_read():
+    """Scenario 1: Owner can read own doc"""
+    log("\n=== SCENARIO 1: Owner can read own doc ===")
     
-    # 2a) GET /api/products (anonymous) with scope=catalog
+    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
+    if not retailer_session:
+        return False
+    
     try:
-        resp = requests.get(f"{API_BASE}/products", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            products = data.get('products', [])
-            log_test("GET /api/products (anonymous)", 
-                    True, 
-                    f"Status: {resp.status_code}, Products: {len(products)}, Scope: catalog")
-        else:
-            log_test("GET /api/products (anonymous)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/products (anonymous)", False, f"Exception: {e}")
-    
-    # 2b) GET /api/products (manufacturer) with scope=own
-    try:
-        resp = session_manufacturer.get(f"{API_BASE}/products", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            products = data.get('products', [])
-            log_test("GET /api/products (manufacturer)", 
-                    True, 
-                    f"Status: {resp.status_code}, Products: {len(products)}")
-        else:
-            log_test("GET /api/products (manufacturer)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/products (manufacturer)", False, f"Exception: {e}")
-    
-    # 2c) GET /api/products/mine (manufacturer)
-    try:
-        resp = session_manufacturer.get(f"{API_BASE}/products/mine", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            products = data.get('products', [])
-            log_test("GET /api/products/mine (manufacturer)", 
-                    True, 
-                    f"Status: {resp.status_code}, Products: {len(products)}")
-        else:
-            log_test("GET /api/products/mine (manufacturer)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/products/mine (manufacturer)", False, f"Exception: {e}")
-
-def test_storefront_endpoints(session_manufacturer):
-    """Test 3: Storefront endpoints"""
-    print("\n" + "="*80)
-    print("TEST 3: STOREFRONT ENDPOINTS")
-    print("="*80)
-    
-    # 3a) GET /api/store/nike-india-1785514339 (anonymous)
-    try:
-        resp = requests.get(f"{API_BASE}/store/nike-india-1785514339", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            can_see_price = data.get('canSeePrice', True)
-            products = data.get('products', [])
-            has_mrp = any('mrp' in p for p in products)
-            log_test("GET /api/store/nike-india-1785514339 (anonymous)", 
-                    can_see_price == False and not has_mrp, 
-                    f"Status: {resp.status_code}, canSeePrice: {can_see_price}, Products: {len(products)}, Has MRP: {has_mrp}")
-        else:
-            log_test("GET /api/store/nike-india-1785514339 (anonymous)", False, 
-                    f"Status: {resp.status_code}, Body: {resp.text[:200]}")
-    except Exception as e:
-        log_test("GET /api/store/nike-india-1785514339 (anonymous)", False, f"Exception: {e}")
-    
-    # 3b) GET /api/seller/storefront (manufacturer)
-    try:
-        resp = session_manufacturer.get(f"{API_BASE}/seller/storefront", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            has_branding = 'branding' in data
-            log_test("GET /api/seller/storefront (manufacturer)", 
-                    has_branding, 
-                    f"Status: {resp.status_code}, Has branding: {has_branding}")
-        else:
-            log_test("GET /api/seller/storefront (manufacturer)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/seller/storefront (manufacturer)", False, f"Exception: {e}")
-    
-    # 3c) POST /api/seller/storefront (manufacturer) - update tagline
-    try:
-        ts = int(time.time())
-        resp = session_manufacturer.post(f"{API_BASE}/seller/storefront", 
-                                        json={"tagline": f"smoke test {ts}"}, 
-                                        timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            log_test("POST /api/seller/storefront (manufacturer)", 
-                    data.get('ok') == True, 
-                    f"Status: {resp.status_code}, OK: {data.get('ok')}")
-        else:
-            log_test("POST /api/seller/storefront (manufacturer)", False, 
-                    f"Status: {resp.status_code}, Body: {resp.text[:200]}")
-    except Exception as e:
-        log_test("POST /api/seller/storefront (manufacturer)", False, f"Exception: {e}")
-
-def test_orders_payouts(session_manufacturer):
-    """Test 4: Orders and Payouts"""
-    print("\n" + "="*80)
-    print("TEST 4: ORDERS & PAYOUTS")
-    print("="*80)
-    
-    # 4a) GET /api/seller/orders (manufacturer)
-    try:
-        resp = session_manufacturer.get(f"{API_BASE}/seller/orders", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            orders = data.get('orders', [])
-            log_test("GET /api/seller/orders (manufacturer)", 
-                    True, 
-                    f"Status: {resp.status_code}, Orders: {len(orders)}")
-        else:
-            log_test("GET /api/seller/orders (manufacturer)", False, f"Status: {resp.status_code}")
-    except Exception as e:
-        log_test("GET /api/seller/orders (manufacturer)", False, f"Exception: {e}")
-
-def test_admin_backfill(session_admin):
-    """Test 5: Admin fee backfill preview (regression test)"""
-    print("\n" + "="*80)
-    print("TEST 5: ADMIN FEE BACKFILL PREVIEW")
-    print("="*80)
-    
-    # 5a) GET /api/admin/backfill-order-fees (admin)
-    try:
-        resp = session_admin.get(f"{API_BASE}/admin/backfill-order-fees", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            has_summary = 'summary' in data or 'ok' in data
-            log_test("GET /api/admin/backfill-order-fees (admin)", 
-                    has_summary, 
-                    f"Status: {resp.status_code}, Has summary: {has_summary}")
-        else:
-            log_test("GET /api/admin/backfill-order-fees (admin)", False, 
-                    f"Status: {resp.status_code}, Body: {resp.text[:200]}")
-    except Exception as e:
-        log_test("GET /api/admin/backfill-order-fees (admin)", False, f"Exception: {e}")
-
-def test_concurrent_load():
-    """Test 6: Concurrent load test (stresses the connection helper)"""
-    print("\n" + "="*80)
-    print("TEST 6: CONCURRENT LOAD TEST")
-    print("="*80)
-    
-    # 6a) 20 concurrent GET /api/products (anonymous)
-    def fetch_products_anon():
-        try:
-            resp = requests.get(f"{API_BASE}/products", timeout=15)
-            return resp.status_code == 200
-        except Exception:
+        # Create onboarding doc as retailer
+        data = generate_unique_data()
+        log(f"Creating onboarding doc with data: {data}")
+        
+        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
+        log(f"POST /api/onboarding response: {resp.status_code}")
+        
+        if resp.status_code != 200:
+            log(f"❌ Failed to create onboarding doc: {resp.text[:500]}")
             return False
-    
-    print("Firing 20 concurrent GET /api/products (anonymous)...")
-    start = time.time()
-    with ThreadPoolExecutor(max_workers=20) as executor:
-        futures = [executor.submit(fetch_products_anon) for _ in range(20)]
-        results_anon = [f.result() for f in as_completed(futures)]
-    elapsed = time.time() - start
-    
-    success_count = sum(results_anon)
-    log_test("20 concurrent GET /api/products (anonymous)", 
-            success_count == 20, 
-            f"Success: {success_count}/20, Time: {elapsed:.2f}s")
-    
-    # 6b) 20 concurrent GET /api/seller/storefront (manufacturer)
-    session_mfr = requests.Session()
-    session_mfr.post(f"{API_BASE}/auth/login", json=MANUFACTURER, timeout=10)
-    
-    def fetch_storefront_mfr():
-        try:
-            resp = session_mfr.get(f"{API_BASE}/seller/storefront", timeout=15)
-            return resp.status_code == 200
-        except Exception:
+        
+        result = resp.json()
+        if not result.get('ok'):
+            log(f"❌ Create response not ok: {result}")
             return False
+        
+        doc_id = result.get('id')
+        log(f"✅ Created onboarding doc with id: {doc_id}")
+        
+        # Try to read as same user (owner)
+        time.sleep(0.5)  # Small delay to ensure DB write completes
+        resp = retailer_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
+        log(f"GET /api/onboarding/{doc_id} response: {resp.status_code}")
+        
+        if resp.status_code != 200:
+            log(f"❌ Owner cannot read own doc: {resp.status_code} {resp.text[:500]}")
+            return False
+        
+        result = resp.json()
+        if not result.get('ok'):
+            log(f"❌ GET response not ok: {result}")
+            return False
+        
+        doc = result.get('doc', {})
+        if doc.get('id') != doc_id:
+            log(f"❌ Document ID mismatch: expected {doc_id}, got {doc.get('id')}")
+            return False
+        
+        # Verify userId is set
+        if not doc.get('userId'):
+            log(f"❌ Document userId is null or missing: {doc.get('userId')}")
+            return False
+        
+        log(f"✅ Owner can read own doc. userId: {doc.get('userId')}")
+        return True
+        
+    except Exception as e:
+        log(f"❌ Exception in scenario 1: {e}")
+        return False
+
+def test_scenario_2_non_owner_blocked():
+    """Scenario 2: Non-owner blocked"""
+    log("\n=== SCENARIO 2: Non-owner blocked ===")
     
-    print("Firing 20 concurrent GET /api/seller/storefront (manufacturer)...")
-    start = time.time()
-    with ThreadPoolExecutor(max_workers=20) as executor:
-        futures = [executor.submit(fetch_storefront_mfr) for _ in range(20)]
-        results_mfr = [f.result() for f in as_completed(futures)]
-    elapsed = time.time() - start
+    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
+    seller_session = login(SELLER_CREDS['email'], SELLER_CREDS['password'])
     
-    success_count = sum(results_mfr)
-    log_test("20 concurrent GET /api/seller/storefront (manufacturer)", 
-            success_count == 20, 
-            f"Success: {success_count}/20, Time: {elapsed:.2f}s")
+    if not retailer_session or not seller_session:
+        return False
+    
+    try:
+        # Create doc as retailer
+        data = generate_unique_data()
+        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
+        
+        if resp.status_code != 200:
+            log(f"❌ Failed to create doc: {resp.status_code}")
+            return False
+        
+        doc_id = resp.json().get('id')
+        log(f"Created doc as retailer: {doc_id}")
+        
+        # Try to read as seller (different user)
+        time.sleep(0.5)
+        resp = seller_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
+        log(f"GET /api/onboarding/{doc_id} as seller: {resp.status_code}")
+        
+        if resp.status_code != 403:
+            log(f"❌ Expected 403, got {resp.status_code}: {resp.text[:500]}")
+            return False
+        
+        log(f"✅ Non-owner correctly blocked with 403")
+        return True
+        
+    except Exception as e:
+        log(f"❌ Exception in scenario 2: {e}")
+        return False
+
+def test_scenario_3_anonymous_blocked():
+    """Scenario 3: Anonymous blocked"""
+    log("\n=== SCENARIO 3: Anonymous blocked ===")
+    
+    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
+    if not retailer_session:
+        return False
+    
+    try:
+        # Create doc as retailer
+        data = generate_unique_data()
+        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
+        
+        if resp.status_code != 200:
+            log(f"❌ Failed to create doc: {resp.status_code}")
+            return False
+        
+        doc_id = resp.json().get('id')
+        log(f"Created doc: {doc_id}")
+        
+        # Try to read as anonymous (no cookies)
+        time.sleep(0.5)
+        anon_session = requests.Session()
+        resp = anon_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
+        log(f"GET /api/onboarding/{doc_id} as anonymous: {resp.status_code}")
+        
+        if resp.status_code != 401:
+            log(f"❌ Expected 401, got {resp.status_code}: {resp.text[:500]}")
+            return False
+        
+        log(f"✅ Anonymous correctly blocked with 401")
+        return True
+        
+    except Exception as e:
+        log(f"❌ Exception in scenario 3: {e}")
+        return False
+
+def test_scenario_4_admin_can_read():
+    """Scenario 4: Admin can read anyone's doc"""
+    log("\n=== SCENARIO 4: Admin can read anyone's doc ===")
+    
+    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
+    admin_session = login(ADMIN_CREDS['email'], ADMIN_CREDS['password'])
+    
+    if not retailer_session or not admin_session:
+        return False
+    
+    try:
+        # Create doc as retailer
+        data = generate_unique_data()
+        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
+        
+        if resp.status_code != 200:
+            log(f"❌ Failed to create doc: {resp.status_code}")
+            return False
+        
+        doc_id = resp.json().get('id')
+        log(f"Created doc as retailer: {doc_id}")
+        
+        # Try to read as admin
+        time.sleep(0.5)
+        resp = admin_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
+        log(f"GET /api/onboarding/{doc_id} as admin: {resp.status_code}")
+        
+        if resp.status_code != 200:
+            log(f"❌ Admin cannot read doc: {resp.status_code} {resp.text[:500]}")
+            return False
+        
+        result = resp.json()
+        if not result.get('ok'):
+            log(f"❌ GET response not ok: {result}")
+            return False
+        
+        log(f"✅ Admin can read anyone's doc")
+        return True
+        
+    except Exception as e:
+        log(f"❌ Exception in scenario 4: {e}")
+        return False
+
+def test_scenario_5_userid_spoofing_prevented():
+    """Scenario 5: UserID spoofing prevented"""
+    log("\n=== SCENARIO 5: UserID spoofing prevented ===")
+    
+    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
+    if not retailer_session:
+        return False
+    
+    try:
+        # Try to create doc with spoofed userId
+        data = generate_unique_data()
+        data['userId'] = 'pretend-to-be-someone-else'
+        
+        log(f"Attempting to create doc with spoofed userId: {data['userId']}")
+        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
+        
+        if resp.status_code != 200:
+            log(f"❌ Failed to create doc: {resp.status_code}")
+            return False
+        
+        doc_id = resp.json().get('id')
+        log(f"Created doc: {doc_id}")
+        
+        # Read back and verify userId is NOT the spoofed value
+        time.sleep(0.5)
+        resp = retailer_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
+        
+        if resp.status_code != 200:
+            log(f"❌ Cannot read doc: {resp.status_code}")
+            return False
+        
+        result = resp.json()
+        doc = result.get('doc', {})
+        actual_user_id = doc.get('userId')
+        
+        if actual_user_id == 'pretend-to-be-someone-else':
+            log(f"❌ SECURITY BUG: Spoofed userId was accepted! userId: {actual_user_id}")
+            return False
+        
+        if not actual_user_id:
+            log(f"❌ userId is null (should be retailer's real userId)")
+            return False
+        
+        log(f"✅ UserID spoofing prevented. Real userId: {actual_user_id}")
+        return True
+        
+    except Exception as e:
+        log(f"❌ Exception in scenario 5: {e}")
+        return False
+
+def test_scenario_6_anonymous_write_allowed():
+    """Scenario 6: Anonymous write still allowed (get-started flow)"""
+    log("\n=== SCENARIO 6: Anonymous write still allowed ===")
+    
+    try:
+        # Create doc as anonymous (no cookies)
+        anon_session = requests.Session()
+        data = generate_unique_data()
+        
+        log(f"Creating doc as anonymous")
+        resp = anon_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
+        log(f"POST /api/onboarding as anonymous: {resp.status_code}")
+        
+        if resp.status_code != 200:
+            log(f"❌ Anonymous write blocked: {resp.status_code} {resp.text[:500]}")
+            return False
+        
+        result = resp.json()
+        if not result.get('ok'):
+            log(f"❌ Response not ok: {result}")
+            return False
+        
+        doc_id = result.get('id')
+        if not doc_id:
+            log(f"❌ No id in response: {result}")
+            return False
+        
+        log(f"✅ Anonymous write allowed. Doc id: {doc_id}")
+        return True
+        
+    except Exception as e:
+        log(f"❌ Exception in scenario 6: {e}")
+        return False
+
+def test_scenario_7_missing_doc():
+    """Scenario 7: Missing doc returns 404"""
+    log("\n=== SCENARIO 7: Missing doc returns 404 ===")
+    
+    admin_session = login(ADMIN_CREDS['email'], ADMIN_CREDS['password'])
+    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
+    
+    if not admin_session or not retailer_session:
+        return False
+    
+    try:
+        fake_id = "does-not-exist-uuid-12345"
+        
+        # Try as admin (should get 404)
+        resp = admin_session.get(f"{API_BASE}/onboarding/{fake_id}", timeout=10)
+        log(f"GET /api/onboarding/{fake_id} as admin: {resp.status_code}")
+        
+        if resp.status_code != 404:
+            log(f"❌ Expected 404 for admin, got {resp.status_code}")
+            return False
+        
+        # Try as retailer (403 or 401 acceptable since they're not owner)
+        resp = retailer_session.get(f"{API_BASE}/onboarding/{fake_id}", timeout=10)
+        log(f"GET /api/onboarding/{fake_id} as retailer: {resp.status_code}")
+        
+        if resp.status_code not in [401, 403, 404]:
+            log(f"⚠️  Expected 401/403/404 for retailer, got {resp.status_code}")
+        
+        log(f"✅ Missing doc returns 404 for admin")
+        return True
+        
+    except Exception as e:
+        log(f"❌ Exception in scenario 7: {e}")
+        return False
 
 def main():
-    """Run all smoke tests"""
-    print("\n" + "="*80)
-    print("MONGODB CONNECTION REFACTOR SMOKE TEST")
-    print("="*80)
-    print(f"Base URL: {BASE_URL}")
-    print(f"API Base: {API_BASE}")
-    print(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    """Run all test scenarios"""
+    log("=" * 80)
+    log("SEC-002 ONBOARDING OWNERSHIP CHECK - COMPREHENSIVE TEST SUITE")
+    log("=" * 80)
+    log(f"Base URL: {BASE_URL}")
+    log(f"API Base: {API_BASE}")
     
-    # Test 1: Auth flows
-    session_retailer, session_manufacturer, session_admin = test_auth_flows()
+    results = {}
     
-    if not session_manufacturer:
-        print("\n❌ CRITICAL: Manufacturer session failed. Aborting remaining tests.")
-        return
-    
-    # Test 2: Product endpoints
-    test_product_endpoints(session_manufacturer)
-    
-    # Test 3: Storefront endpoints
-    test_storefront_endpoints(session_manufacturer)
-    
-    # Test 4: Orders & Payouts
-    test_orders_payouts(session_manufacturer)
-    
-    # Test 5: Admin backfill (if admin session available)
-    if session_admin:
-        test_admin_backfill(session_admin)
-    else:
-        print("\n⚠️  Skipping admin tests (admin session unavailable)")
-    
-    # Test 6: Concurrent load test
-    test_concurrent_load()
+    # Run all scenarios
+    results['Scenario 1: Owner can read own doc'] = test_scenario_1_owner_can_read()
+    results['Scenario 2: Non-owner blocked'] = test_scenario_2_non_owner_blocked()
+    results['Scenario 3: Anonymous blocked'] = test_scenario_3_anonymous_blocked()
+    results['Scenario 4: Admin can read anyone\'s'] = test_scenario_4_admin_can_read()
+    results['Scenario 5: UserID spoofing prevented'] = test_scenario_5_userid_spoofing_prevented()
+    results['Scenario 6: Anonymous write allowed'] = test_scenario_6_anonymous_write_allowed()
+    results['Scenario 7: Missing doc returns 404'] = test_scenario_7_missing_doc()
     
     # Summary
-    print("\n" + "="*80)
-    print("TEST SUMMARY")
-    print("="*80)
+    log("\n" + "=" * 80)
+    log("TEST SUMMARY")
+    log("=" * 80)
     
-    total = len(results)
-    passed = sum(1 for r in results if r['passed'])
-    failed = total - passed
+    passed = 0
+    failed = 0
     
-    print(f"Total:  {total}")
-    print(f"Passed: {passed} ✅")
-    print(f"Failed: {failed} ❌")
-    print(f"Success Rate: {(passed/total*100):.1f}%")
+    for scenario, result in results.items():
+        status = "✅ PASS" if result else "❌ FAIL"
+        log(f"{status} - {scenario}")
+        if result:
+            passed += 1
+        else:
+            failed += 1
+    
+    log("\n" + "=" * 80)
+    log(f"TOTAL: {passed}/{len(results)} tests passed")
+    log("=" * 80)
     
     if failed > 0:
-        print("\nFailed Tests:")
-        for r in results:
-            if not r['passed']:
-                print(f"  ❌ {r['name']}")
-                if r['details']:
-                    print(f"     {r['details']}")
-    
-    print("\n" + "="*80)
-    print(f"Completed: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print("="*80)
-    
-    # Check for MongoNetworkError in any response
-    print("\n🔍 Checking for MongoNetworkError mentions...")
-    mongo_errors = [r for r in results if 'MongoNetworkError' in r.get('details', '')]
-    if mongo_errors:
-        print(f"⚠️  Found {len(mongo_errors)} responses mentioning MongoNetworkError")
-        for r in mongo_errors:
-            print(f"  - {r['name']}: {r['details']}")
+        log(f"\n❌ {failed} test(s) FAILED")
+        sys.exit(1)
     else:
-        print("✅ No MongoNetworkError found in any response")
-    
-    return 0 if failed == 0 else 1
+        log("\n✅ ALL TESTS PASSED")
+        sys.exit(0)
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__ == "__main__":
+    main()

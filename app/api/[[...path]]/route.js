@@ -501,9 +501,24 @@ export async function POST(request, { params }) {
     /* -------------------- ONBOARDING (existing) -------------------- */
     if (path === 'onboarding') {
       const db = await getDb()
+      // Attach the session's userId (if any) to the doc so future reads can
+      // enforce ownership. /get-started is a signup page so we allow anonymous
+      // writes, but authenticated writes are tagged with the owner so
+      // GET /api/onboarding/{id} can gate access.
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
       const id = body.id || randomUUID()
       const now = new Date().toISOString()
-      const doc = { ...body, id, updatedAt: now, createdAt: body.createdAt || now }
+      // Prevent a client from spoofing userId on an anonymous save — always
+      // strip whatever body.userId came in and only trust the session.
+      const { userId: _ignored, ...safeBody } = body
+      const doc = {
+        ...safeBody,
+        id,
+        userId: s?.userId || null,
+        updatedAt: now,
+        createdAt: body.createdAt || now,
+      }
       await db.collection('onboarding').updateOne({ id }, { $set: doc }, { upsert: true })
       return json({ ok: true, id, saved: true })
     }
