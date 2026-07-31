@@ -1,393 +1,488 @@
 #!/usr/bin/env python3
 """
-Backend test for Invoice PDF v3 endpoint (GET /api/orders/{orderId}/invoice)
-Tests the redesigned invoice generator with softer palette, fixed alignments, and embedded signature.
+Backend test for Manufacturer Privacy Guard on GET /api/products
+Tests that manufacturers cannot see other manufacturers' catalogues.
 """
 
 import requests
-import os
-import hashlib
-from uuid import uuid4
+import json
+import time
+from datetime import datetime
 
-# Base URL from environment
-BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
-API_BASE = f"{BASE_URL}/api"
+# Load base URL from .env
+def get_base_url():
+    with open('/app/.env', 'r') as f:
+        for line in f:
+            if line.startswith('NEXT_PUBLIC_BASE_URL='):
+                return line.split('=', 1)[1].strip() + '/api'
+    return 'http://localhost:3000/api'
+
+BASE_URL = get_base_url()
+print(f"🔗 Base URL: {BASE_URL}\n")
 
 # Test credentials
-RETAILER_EMAIL = "demo@procur.in"
-RETAILER_PASSWORD = "Demo@2026"
-SELLER_EMAIL = "seller@procur.in"
-SELLER_PASSWORD = "Seller@2026"
+ADMIN_CREDS = {"username": "stupidsid", "password": "NYE@2022"}
+RETAILER_CREDS = {"email": "demo@procur.in", "password": "Demo@2026"}
+MANUFACTURER_A_CREDS = {"email": "seller@procur.in", "password": "Seller@2026"}
 
-def print_test(name, passed, details=""):
-    """Print test result"""
+# Test results
+results = []
+
+def log_test(name, passed, details=""):
     status = "✅ PASS" if passed else "❌ FAIL"
-    print(f"\n{status}: {name}")
+    results.append({"name": name, "passed": passed, "details": details})
+    print(f"{status}: {name}")
     if details:
-        print(f"  {details}")
+        print(f"   {details}")
+    print()
 
-def login(email, password):
-    """Login and return session with cookies"""
+def admin_login():
+    """Login as admin and return session"""
     session = requests.Session()
-    try:
-        resp = session.post(f"{API_BASE}/auth/login", json={"email": email, "password": password}, timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok'):
-                print(f"✅ Logged in as {email}")
-                return session
-        print(f"❌ Login failed for {email}: {resp.status_code} {resp.text[:200]}")
-        return None
-    except Exception as e:
-        print(f"❌ Login exception for {email}: {e}")
-        return None
+    resp = session.post(f"{BASE_URL}/admin/auth/login", json=ADMIN_CREDS)
+    if resp.status_code == 200:
+        return session
+    return None
 
-def get_or_create_order(session):
-    """Get existing order or create a new one for testing"""
-    try:
-        # Try to get existing orders
-        resp = session.get(f"{API_BASE}/orders", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            orders = data.get('orders', [])
-            if orders and len(orders) > 0:
-                order_id = orders[0].get('id')
-                order_number = orders[0].get('orderNumber')
-                print(f"✅ Found existing order: {order_number} (ID: {order_id})")
-                return order_id, order_number
-        
-        # No orders found, create a new one
-        print("📝 No existing orders found, creating a new order...")
-        
-        # First, get a product to order
-        products_resp = session.get(f"{API_BASE}/products", timeout=10)
-        if products_resp.status_code != 200:
-            print(f"❌ Failed to fetch products: {products_resp.status_code}")
-            return None, None
-        
-        products = products_resp.json().get('products', [])
-        if not products:
-            print("❌ No products available in the system")
-            return None, None
-        
-        # Use the first product with SKU DEMO1010 if available, otherwise first product
-        product = None
-        for p in products:
-            if p.get('sku') == 'DEMO1010':
-                product = p
-                break
-        if not product:
-            product = products[0]
-        
-        # Create order payload
-        order_payload = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test Street, Test Area",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [
-                {
-                    "sku": product.get('sku'),
-                    "name": product.get('name'),
-                    "mrp": product.get('mrp', 599),
-                    "quantity": 5,  # Minimum order quantity
-                    "image": product.get('images', [None])[0] if product.get('images') else None
-                }
-            ]
-        }
-        
-        create_resp = session.post(f"{API_BASE}/orders", json=order_payload, timeout=10)
-        if create_resp.status_code == 201:
-            order_data = create_resp.json().get('order', {})
-            order_id = order_data.get('id')
-            order_number = order_data.get('orderNumber')
-            print(f"✅ Created new order: {order_number} (ID: {order_id})")
-            return order_id, order_number
-        else:
-            print(f"❌ Failed to create order: {create_resp.status_code} {create_resp.text[:200]}")
-            return None, None
-            
-    except Exception as e:
-        print(f"❌ Exception in get_or_create_order: {e}")
-        return None, None
+def retailer_login():
+    """Login as retailer and return session"""
+    session = requests.Session()
+    resp = session.post(f"{BASE_URL}/auth/login", json=RETAILER_CREDS)
+    if resp.status_code == 200:
+        return session
+    return None
 
-def main():
-    print("=" * 80)
-    print("INVOICE PDF v3 BACKEND TESTING")
-    print("Testing GET /api/orders/{orderId}/invoice endpoint")
-    print("=" * 80)
+def manufacturer_login(email, password):
+    """Login as manufacturer and return session"""
+    session = requests.Session()
+    resp = session.post(f"{BASE_URL}/auth/login", json={"email": email, "password": password})
+    if resp.status_code == 200:
+        data = resp.json()
+        user_id = data.get('user', {}).get('id')
+        return session, user_id
+    return None, None
+
+def register_manufacturer(name, email, password, mobile):
+    """Register a new manufacturer"""
+    payload = {
+        "role": "manufacturer",
+        "name": name,
+        "businessName": name,
+        "email": email,
+        "mobile": mobile,
+        "password": password
+    }
+    resp = requests.post(f"{BASE_URL}/auth/register", json=payload)
+    if resp.status_code not in [200, 201]:
+        print(f"   Registration failed: {resp.status_code} - {resp.text}")
+    return resp.status_code in [200, 201]
+
+def create_product(session, name, sku):
+    """Create a product as manufacturer"""
+    payload = {
+        "name": name,
+        "category": "Sneakers",
+        "gender": "Men",
+        "mrp": 500,
+        "material": "Canvas",
+        "description": "Test product for privacy guard testing",
+        "colors": ["Blue"],
+        "sizes": ["9"],
+        "sku": sku
+    }
+    resp = session.post(f"{BASE_URL}/products", json=payload)
+    if resp.status_code == 201:
+        return resp.json().get('product', {}).get('id')
+    return None
+
+print("=" * 80)
+print("MANUFACTURER PRIVACY GUARD TEST SUITE")
+print("=" * 80)
+print()
+
+# ============================================================================
+# A) Anonymous GET /api/products
+# ============================================================================
+print("A) Testing Anonymous GET /api/products")
+print("-" * 80)
+try:
+    resp = requests.get(f"{BASE_URL}/products")
+    data = resp.json()
     
-    test_results = []
+    passed = (
+        resp.status_code == 200 and
+        data.get('ok') == True and
+        data.get('scope') == 'catalog' and
+        isinstance(data.get('products'), list) and
+        len(data.get('products', [])) > 0
+    )
     
-    # ========== SETUP: Login as retailer ==========
-    print("\n" + "=" * 80)
-    print("SETUP: Login and get/create order")
-    print("=" * 80)
+    # Check that products have positive mrp (retailer-marked-up prices)
+    products = data.get('products', [])
+    all_positive_mrp = all(p.get('mrp', 0) > 0 for p in products)
     
-    retailer_session = login(RETAILER_EMAIL, RETAILER_PASSWORD)
-    if not retailer_session:
-        print("❌ CRITICAL: Cannot proceed without retailer login")
-        return
+    anon_product_count = len(products)
     
-    order_id, order_number = get_or_create_order(retailer_session)
-    if not order_id:
-        print("❌ CRITICAL: Cannot proceed without an order")
-        return
-    
-    # ========== TEST A: Valid request with retailer cookies ==========
-    print("\n" + "=" * 80)
-    print("TEST A: GET /api/orders/{orderId}/invoice with valid cookies")
-    print("=" * 80)
-    
-    try:
-        invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
-        resp = retailer_session.get(invoice_url, timeout=30)
-        
-        print(f"Status Code: {resp.status_code}")
-        print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
-        print(f"Content-Disposition: {resp.headers.get('Content-Disposition', 'N/A')}")
-        print(f"Content-Length: {resp.headers.get('Content-Length', 'N/A')}")
-        print(f"Body length (measured): {len(resp.content)} bytes")
-        print(f"First 12 bytes (hex): {resp.content[:12].hex() if len(resp.content) >= 12 else 'N/A'}")
-        print(f"First 12 bytes (repr): {repr(resp.content[:12])}")
-        
-        # Assertions
-        checks = []
-        checks.append(("HTTP 200", resp.status_code == 200))
-        checks.append(("Content-Type contains 'application/pdf'", 
-                      'application/pdf' in resp.headers.get('Content-Type', '')))
-        checks.append(("Content-Disposition contains 'attachment; filename='", 
-                      'attachment' in resp.headers.get('Content-Disposition', '') and 
-                      'filename=' in resp.headers.get('Content-Disposition', '')))
-        checks.append(("Filename contains order number", 
-                      order_number in resp.headers.get('Content-Disposition', '')))
-        checks.append(("Body starts with '%PDF-'", 
-                      resp.content[:5] == b'%PDF-'))
-        checks.append(("Body length > 50,000 bytes", 
-                      len(resp.content) > 50000))
-        
-        all_passed = all(check[1] for check in checks)
-        
-        for check_name, check_result in checks:
-            status = "✅" if check_result else "❌"
-            print(f"  {status} {check_name}")
-        
-        test_results.append(("A. Valid request with cookies", all_passed))
-        
-        # Save PDF for determinism test (Test E)
-        pdf_content_1 = resp.content
-        pdf_md5_1 = hashlib.md5(pdf_content_1).hexdigest()
-        
-    except Exception as e:
-        print(f"❌ Exception in Test A: {e}")
-        test_results.append(("A. Valid request with cookies", False))
-        pdf_content_1 = None
-        pdf_md5_1 = None
-    
-    # ========== TEST B: No cookies (unauthenticated) ==========
-    print("\n" + "=" * 80)
-    print("TEST B: GET /api/orders/{orderId}/invoice WITHOUT cookies")
-    print("=" * 80)
-    
-    try:
-        no_auth_session = requests.Session()
-        invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
-        resp = no_auth_session.get(invoice_url, timeout=10)
-        
-        print(f"Status Code: {resp.status_code}")
-        print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
-        print(f"Body (first 200 chars): {resp.text[:200]}")
-        
-        # Should be 401 or 403, NOT 200
-        passed = resp.status_code in [401, 403]
-        
-        if passed:
-            print(f"  ✅ Correctly rejected with {resp.status_code}")
-        else:
-            print(f"  ❌ Expected 401/403, got {resp.status_code}")
-        
-        # MUST NOT stream PDF
-        is_pdf = resp.content[:5] == b'%PDF-' if len(resp.content) >= 5 else False
-        if is_pdf:
-            print(f"  ❌ SECURITY ISSUE: PDF was streamed to unauthenticated user!")
-            passed = False
-        else:
-            print(f"  ✅ PDF was NOT streamed (correct)")
-        
-        test_results.append(("B. No cookies (401/403)", passed))
-        
-    except Exception as e:
-        print(f"❌ Exception in Test B: {e}")
-        test_results.append(("B. No cookies (401/403)", False))
-    
-    # ========== TEST C: Invalid order ID (random UUID) ==========
-    print("\n" + "=" * 80)
-    print("TEST C: GET /api/orders/{invalidId}/invoice with valid cookies")
-    print("=" * 80)
-    
-    try:
-        invalid_id = str(uuid4())
-        invoice_url = f"{API_BASE}/orders/{invalid_id}/invoice"
-        resp = retailer_session.get(invoice_url, timeout=10)
-        
-        print(f"Invalid UUID: {invalid_id}")
-        print(f"Status Code: {resp.status_code}")
-        print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
-        print(f"Body: {resp.text[:200]}")
-        
-        # Should be 404 with JSON error
-        passed = resp.status_code == 404
-        
-        if passed:
-            print(f"  ✅ Correctly returned 404")
-        else:
-            print(f"  ❌ Expected 404, got {resp.status_code}")
-        
-        # Should be JSON, not crash with 500
-        try:
-            json_data = resp.json()
-            if 'error' in json_data or 'ok' in json_data:
-                print(f"  ✅ Returned JSON error body")
-            else:
-                print(f"  ⚠️  JSON body missing 'error' or 'ok' field")
-        except Exception:
-            print(f"  ❌ Response is not valid JSON")
-            passed = False
-        
-        # MUST NOT crash with 500
-        if resp.status_code == 500:
-            print(f"  ❌ CRITICAL: Endpoint crashed with 500")
-            passed = False
-        
-        test_results.append(("C. Invalid UUID (404)", passed))
-        
-    except Exception as e:
-        print(f"❌ Exception in Test C: {e}")
-        test_results.append(("C. Invalid UUID (404)", False))
-    
-    # ========== TEST D: Cross-tenant leak check ==========
-    print("\n" + "=" * 80)
-    print("TEST D: Cross-tenant leak check (seller trying to access retailer's order)")
-    print("=" * 80)
-    
-    try:
-        # Login as seller/manufacturer
-        seller_session = login(SELLER_EMAIL, SELLER_PASSWORD)
-        
-        if not seller_session:
-            print("⚠️  SKIP: Cannot login as seller, skipping cross-tenant test")
-            test_results.append(("D. Cross-tenant leak (403/404)", None))
-        else:
-            # Try to access retailer's order invoice
-            invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
-            resp = seller_session.get(invoice_url, timeout=10)
-            
-            print(f"Seller trying to access retailer order: {order_id}")
-            print(f"Status Code: {resp.status_code}")
-            print(f"Content-Type: {resp.headers.get('Content-Type', 'N/A')}")
-            print(f"Body (first 200 chars): {resp.text[:200]}")
-            
-            # Should be 403 or 404, NOT 200
-            passed = resp.status_code in [403, 404]
-            
-            if passed:
-                print(f"  ✅ Correctly rejected with {resp.status_code}")
-            else:
-                print(f"  ❌ Expected 403/404, got {resp.status_code}")
-            
-            # MUST NOT leak the PDF
-            is_pdf = resp.content[:5] == b'%PDF-' if len(resp.content) >= 5 else False
-            if is_pdf:
-                print(f"  ❌ SECURITY ISSUE: PDF was leaked to different tenant!")
-                passed = False
-            else:
-                print(f"  ✅ PDF was NOT leaked (correct)")
-            
-            test_results.append(("D. Cross-tenant leak (403/404)", passed))
-        
-    except Exception as e:
-        print(f"❌ Exception in Test D: {e}")
-        test_results.append(("D. Cross-tenant leak (403/404)", False))
-    
-    # ========== TEST E: Determinism check (same PDF twice) ==========
-    print("\n" + "=" * 80)
-    print("TEST E: Determinism check (download PDF twice, compare byte-for-byte)")
-    print("=" * 80)
-    
-    try:
-        if pdf_content_1 is None:
-            print("⚠️  SKIP: Test A failed, cannot perform determinism check")
-            test_results.append(("E. Determinism (byte-identical)", None))
-        else:
-            # Download the same PDF again
-            invoice_url = f"{API_BASE}/orders/{order_id}/invoice"
-            resp = retailer_session.get(invoice_url, timeout=30)
-            
-            if resp.status_code != 200:
-                print(f"❌ Second download failed with status {resp.status_code}")
-                test_results.append(("E. Determinism (byte-identical)", False))
-            else:
-                pdf_content_2 = resp.content
-                pdf_md5_2 = hashlib.md5(pdf_content_2).hexdigest()
-                
-                print(f"First download:  {len(pdf_content_1)} bytes, MD5: {pdf_md5_1}")
-                print(f"Second download: {len(pdf_content_2)} bytes, MD5: {pdf_md5_2}")
-                
-                # Compare byte-for-byte
-                passed = pdf_content_1 == pdf_content_2
-                
-                if passed:
-                    print(f"  ✅ PDFs are byte-identical (deterministic)")
-                else:
-                    print(f"  ❌ PDFs differ (non-deterministic)")
-                    # Show where they differ
-                    for i in range(min(len(pdf_content_1), len(pdf_content_2))):
-                        if pdf_content_1[i] != pdf_content_2[i]:
-                            print(f"  First difference at byte {i}: {pdf_content_1[i]:02x} vs {pdf_content_2[i]:02x}")
-                            break
-                
-                test_results.append(("E. Determinism (byte-identical)", passed))
-        
-    except Exception as e:
-        print(f"❌ Exception in Test E: {e}")
-        test_results.append(("E. Determinism (byte-identical)", False))
-    
-    # ========== SUMMARY ==========
-    print("\n" + "=" * 80)
-    print("TEST SUMMARY")
-    print("=" * 80)
-    
-    passed_count = sum(1 for _, result in test_results if result is True)
-    failed_count = sum(1 for _, result in test_results if result is False)
-    skipped_count = sum(1 for _, result in test_results if result is None)
-    total_count = len(test_results)
-    
-    for test_name, result in test_results:
-        if result is True:
-            print(f"✅ {test_name}")
-        elif result is False:
-            print(f"❌ {test_name}")
-        else:
-            print(f"⚠️  {test_name} (SKIPPED)")
-    
-    print(f"\nTotal: {total_count} tests")
-    print(f"Passed: {passed_count}")
-    print(f"Failed: {failed_count}")
-    print(f"Skipped: {skipped_count}")
-    
-    if failed_count == 0 and passed_count > 0:
-        print("\n🎉 ALL TESTS PASSED!")
-        return 0
+    if passed and all_positive_mrp:
+        log_test(
+            "Anonymous GET /api/products",
+            True,
+            f"scope='catalog', {anon_product_count} products, all have positive mrp"
+        )
     else:
-        print(f"\n⚠️  {failed_count} test(s) failed")
-        return 1
+        log_test(
+            "Anonymous GET /api/products",
+            False,
+            f"Expected scope='catalog' with products. Got: {data}"
+        )
+except Exception as e:
+    log_test("Anonymous GET /api/products", False, f"Exception: {str(e)}")
 
-if __name__ == "__main__":
-    exit(main())
+# ============================================================================
+# B) Retailer session GET /api/products
+# ============================================================================
+print("B) Testing Retailer session GET /api/products")
+print("-" * 80)
+try:
+    retailer_session = retailer_login()
+    if not retailer_session:
+        log_test("Retailer login", False, "Failed to login as retailer")
+    else:
+        log_test("Retailer login", True, "Successfully logged in as demo@procur.in")
+        
+        resp = retailer_session.get(f"{BASE_URL}/products")
+        data = resp.json()
+        
+        passed = (
+            resp.status_code == 200 and
+            data.get('ok') == True and
+            data.get('scope') == 'catalog' and
+            len(data.get('products', [])) == anon_product_count
+        )
+        
+        if passed:
+            log_test(
+                "Retailer GET /api/products",
+                True,
+                f"scope='catalog', same product count as anonymous ({anon_product_count})"
+            )
+        else:
+            log_test(
+                "Retailer GET /api/products",
+                False,
+                f"Expected scope='catalog' with {anon_product_count} products. Got: {data.get('scope')}, {len(data.get('products', []))} products"
+            )
+except Exception as e:
+    log_test("Retailer GET /api/products", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# C) Admin session GET /api/products
+# ============================================================================
+print("C) Testing Admin session GET /api/products")
+print("-" * 80)
+try:
+    admin_session = admin_login()
+    if not admin_session:
+        log_test("Admin login", False, "Failed to login as admin")
+    else:
+        log_test("Admin login", True, "Successfully logged in as stupidsid")
+        
+        resp = admin_session.get(f"{BASE_URL}/products")
+        data = resp.json()
+        
+        passed = (
+            resp.status_code == 200 and
+            data.get('ok') == True and
+            data.get('scope') == 'catalog'
+        )
+        
+        if passed:
+            log_test(
+                "Admin GET /api/products",
+                True,
+                f"scope='catalog', {len(data.get('products', []))} products"
+            )
+        else:
+            log_test(
+                "Admin GET /api/products",
+                False,
+                f"Expected scope='catalog'. Got: {data}"
+            )
+except Exception as e:
+    log_test("Admin GET /api/products", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# D) Manufacturer session GET /api/products
+# ============================================================================
+print("D) Testing Manufacturer session GET /api/products")
+print("-" * 80)
+try:
+    mfr_a_session, mfr_a_user_id = manufacturer_login(
+        MANUFACTURER_A_CREDS['email'],
+        MANUFACTURER_A_CREDS['password']
+    )
+    
+    if not mfr_a_session:
+        log_test("Manufacturer A login", False, "Failed to login as seller@procur.in")
+    else:
+        log_test("Manufacturer A login", True, f"Successfully logged in as seller@procur.in (userId: {mfr_a_user_id})")
+        
+        resp = mfr_a_session.get(f"{BASE_URL}/products")
+        data = resp.json()
+        
+        passed = (
+            resp.status_code == 200 and
+            data.get('ok') == True and
+            data.get('scope') == 'own'
+        )
+        
+        products = data.get('products', [])
+        
+        # Check that all products belong to this manufacturer
+        all_owned = True
+        for p in products:
+            created_by = p.get('createdBy') or p.get('manufacturer', {}).get('id')
+            if created_by != mfr_a_user_id:
+                all_owned = False
+                break
+        
+        if passed and all_owned:
+            log_test(
+                "Manufacturer A GET /api/products",
+                True,
+                f"scope='own', {len(products)} products, all owned by manufacturer A"
+            )
+        else:
+            log_test(
+                "Manufacturer A GET /api/products",
+                False,
+                f"Expected scope='own' with only owned products. Got scope='{data.get('scope')}', all_owned={all_owned}"
+            )
+except Exception as e:
+    log_test("Manufacturer A GET /api/products", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# E) Two-manufacturer isolation test (CRITICAL)
+# ============================================================================
+print("E) Testing Two-manufacturer isolation (CRITICAL)")
+print("-" * 80)
+
+timestamp = int(time.time())
+mfr_b_email = f"testmfrb-{timestamp}@procur.in"
+mfr_b_mobile = f"9{str(timestamp)[-9:]}"
+mfr_b_password = "TestB@2026"
+mfr_b_name = "Test MFR B"
+
+try:
+    # Register manufacturer B
+    print(f"   Registering manufacturer B: {mfr_b_email}")
+    registered = register_manufacturer(mfr_b_name, mfr_b_email, mfr_b_password, mfr_b_mobile)
+    
+    if not registered:
+        log_test("Register Manufacturer B", False, "Failed to register new manufacturer")
+    else:
+        log_test("Register Manufacturer B", True, f"Successfully registered {mfr_b_email}")
+        
+        # Login as manufacturer B
+        mfr_b_session, mfr_b_user_id = manufacturer_login(mfr_b_email, mfr_b_password)
+        
+        if not mfr_b_session:
+            log_test("Manufacturer B login", False, "Failed to login as new manufacturer")
+        else:
+            log_test("Manufacturer B login", True, f"Successfully logged in as {mfr_b_email} (userId: {mfr_b_user_id})")
+            
+            # Create a product as manufacturer B
+            mfr_b_product_name = f"MFR-B Test Sneaker {timestamp}"
+            mfr_b_sku = f"TEST-B-{timestamp}"
+            
+            print(f"   Creating product: {mfr_b_product_name}")
+            mfr_b_product_id = create_product(mfr_b_session, mfr_b_product_name, mfr_b_sku)
+            
+            if not mfr_b_product_id:
+                log_test("Create product as Manufacturer B", False, "Failed to create product")
+            else:
+                log_test("Create product as Manufacturer B", True, f"Created product: {mfr_b_product_name} (ID: {mfr_b_product_id})")
+                
+                # Verify manufacturer B can see their own product in /api/products/mine
+                resp = mfr_b_session.get(f"{BASE_URL}/products/mine")
+                data = resp.json()
+                mfr_b_products = data.get('products', [])
+                mfr_b_product_found = any(p.get('id') == mfr_b_product_id for p in mfr_b_products)
+                
+                if mfr_b_product_found:
+                    log_test(
+                        "Manufacturer B GET /api/products/mine includes new product",
+                        True,
+                        f"Found product {mfr_b_product_id} in /api/products/mine"
+                    )
+                else:
+                    log_test(
+                        "Manufacturer B GET /api/products/mine includes new product",
+                        False,
+                        f"Product {mfr_b_product_id} not found in /api/products/mine"
+                    )
+                
+                # Now login as manufacturer A (seller@procur.in) and verify they DON'T see MFR-B's product
+                print(f"   Logging in as Manufacturer A (seller@procur.in) to verify isolation")
+                mfr_a_session_fresh, mfr_a_user_id_fresh = manufacturer_login(
+                    MANUFACTURER_A_CREDS['email'],
+                    MANUFACTURER_A_CREDS['password']
+                )
+                
+                if not mfr_a_session_fresh:
+                    log_test("Manufacturer A fresh login", False, "Failed to login as seller@procur.in")
+                else:
+                    resp = mfr_a_session_fresh.get(f"{BASE_URL}/products")
+                    data = resp.json()
+                    
+                    # Check scope is 'own'
+                    scope_correct = data.get('scope') == 'own'
+                    
+                    # Check that MFR-B's product is NOT in the list
+                    products = data.get('products', [])
+                    mfr_b_product_leaked = any(
+                        p.get('id') == mfr_b_product_id or 
+                        p.get('name') == mfr_b_product_name or
+                        p.get('sku') == mfr_b_sku
+                        for p in products
+                    )
+                    
+                    # Check that all products belong to manufacturer A
+                    all_owned_by_a = all(
+                        (p.get('createdBy') or p.get('manufacturer', {}).get('id')) == mfr_a_user_id_fresh
+                        for p in products
+                    )
+                    
+                    if scope_correct and not mfr_b_product_leaked and all_owned_by_a:
+                        log_test(
+                            "Manufacturer A CANNOT see Manufacturer B's product (CRITICAL)",
+                            True,
+                            f"scope='own', MFR-B product NOT in list, all {len(products)} products owned by MFR-A"
+                        )
+                    else:
+                        log_test(
+                            "Manufacturer A CANNOT see Manufacturer B's product (CRITICAL)",
+                            False,
+                            f"PRIVACY LEAK! scope={data.get('scope')}, mfr_b_leaked={mfr_b_product_leaked}, all_owned_by_a={all_owned_by_a}"
+                        )
+                
+                # ============================================================================
+                # F) Retailer still sees BOTH manufacturers' products
+                # ============================================================================
+                print("F) Testing Retailer still sees BOTH manufacturers' products")
+                print("-" * 80)
+                
+                retailer_session_fresh = retailer_login()
+                if not retailer_session_fresh:
+                    log_test("Retailer fresh login", False, "Failed to login as retailer")
+                else:
+                    resp = retailer_session_fresh.get(f"{BASE_URL}/products")
+                    data = resp.json()
+                    
+                    scope_correct = data.get('scope') == 'catalog'
+                    products = data.get('products', [])
+                    
+                    # Check that MFR-B's product IS in the list
+                    mfr_b_product_visible = any(
+                        p.get('id') == mfr_b_product_id or 
+                        p.get('name') == mfr_b_product_name or
+                        p.get('sku') == mfr_b_sku
+                        for p in products
+                    )
+                    
+                    if scope_correct and mfr_b_product_visible:
+                        log_test(
+                            "Retailer sees BOTH manufacturers' products",
+                            True,
+                            f"scope='catalog', MFR-B product IS visible, total {len(products)} products"
+                        )
+                    else:
+                        log_test(
+                            "Retailer sees BOTH manufacturers' products",
+                            False,
+                            f"Expected scope='catalog' with MFR-B product. Got scope={data.get('scope')}, mfr_b_visible={mfr_b_product_visible}"
+                        )
+                
+                # ============================================================================
+                # G) GET /api/products/mine unchanged
+                # ============================================================================
+                print("G) Testing GET /api/products/mine unchanged")
+                print("-" * 80)
+                
+                # Test as MFR-B
+                resp = mfr_b_session.get(f"{BASE_URL}/products/mine")
+                data = resp.json()
+                
+                mfr_b_mine_products = data.get('products', [])
+                all_owned_by_b = all(
+                    (p.get('createdBy') or p.get('manufacturer', {}).get('id')) == mfr_b_user_id
+                    for p in mfr_b_mine_products
+                )
+                
+                if resp.status_code == 200 and all_owned_by_b:
+                    log_test(
+                        "Manufacturer B GET /api/products/mine",
+                        True,
+                        f"Returns only MFR-B's products ({len(mfr_b_mine_products)} products)"
+                    )
+                else:
+                    log_test(
+                        "Manufacturer B GET /api/products/mine",
+                        False,
+                        f"Expected only MFR-B's products. all_owned_by_b={all_owned_by_b}"
+                    )
+                
+                # Test as MFR-A
+                resp = mfr_a_session_fresh.get(f"{BASE_URL}/products/mine")
+                data = resp.json()
+                
+                mfr_a_mine_products = data.get('products', [])
+                all_owned_by_a = all(
+                    (p.get('createdBy') or p.get('manufacturer', {}).get('id')) == mfr_a_user_id_fresh
+                    for p in mfr_a_mine_products
+                )
+                
+                if resp.status_code == 200 and all_owned_by_a:
+                    log_test(
+                        "Manufacturer A GET /api/products/mine",
+                        True,
+                        f"Returns only MFR-A's products ({len(mfr_a_mine_products)} products)"
+                    )
+                else:
+                    log_test(
+                        "Manufacturer A GET /api/products/mine",
+                        False,
+                        f"Expected only MFR-A's products. all_owned_by_a={all_owned_by_a}"
+                    )
+
+except Exception as e:
+    log_test("Two-manufacturer isolation test", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# Summary
+# ============================================================================
+print()
+print("=" * 80)
+print("TEST SUMMARY")
+print("=" * 80)
+
+passed_count = sum(1 for r in results if r['passed'])
+failed_count = len(results) - passed_count
+
+print(f"\nTotal Tests: {len(results)}")
+print(f"✅ Passed: {passed_count}")
+print(f"❌ Failed: {failed_count}")
+print()
+
+if failed_count > 0:
+    print("FAILED TESTS:")
+    for r in results:
+        if not r['passed']:
+            print(f"  ❌ {r['name']}")
+            if r['details']:
+                print(f"     {r['details']}")
+    print()
+
+print("=" * 80)
+print(f"Overall: {'✅ ALL TESTS PASSED' if failed_count == 0 else '❌ SOME TESTS FAILED'}")
+print("=" * 80)

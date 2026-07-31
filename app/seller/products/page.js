@@ -17,7 +17,7 @@ import Image from 'next/image'
 import {
   Package, PackageCheck, PackageX, PlusCircle, Search, Loader2,
   CheckCircle2, XCircle, Ban, ChevronRight, ImageOff, Layers,
-  Pencil, IndianRupee, Boxes, Hash,
+  Pencil, IndianRupee, Boxes, Hash, Lock,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -125,6 +125,20 @@ export default function SellerProductsPage() {
         <Kpi label="Total Uploaded" value={stats.total} icon={Package}      tone="blue" />
         <Kpi label="Live"           value={stats.live}  icon={PackageCheck} tone="emerald" />
         <Kpi label="Out of Stock"   value={stats.out}   icon={PackageX}     tone="red" />
+      </div>
+
+      {/* Privacy notice — reassures the manufacturer that this list is their
+          own catalogue only and that competitors cannot browse it. */}
+      <div className="rounded-2xl border border-blue-200 bg-blue-50/60 px-4 py-3 flex items-start gap-3">
+        <div className="h-9 w-9 rounded-xl bg-blue-100 text-blue-700 grid place-items-center shrink-0">
+          <Lock className="h-4 w-4" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-slate-900">Private view — only your products</div>
+          <div className="text-xs text-slate-600 mt-0.5">
+            Other manufacturers cannot see this list. Retailers only see products you have marked live.
+          </div>
+        </div>
       </div>
 
       {/* Flash */}

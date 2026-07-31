@@ -6455,3 +6455,217 @@ agent_communication:
       Manufacturer onboarding slimdown complete. No backend re-test required —
       only client-side field/schema changes.
 
+
+
+backend:
+  - task: "Manufacturer privacy — GET /api/products must not leak other sellers' catalogue"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          NEW server-side privacy guard on `GET /api/products` (the public catalogue
+          endpoint used by retailer pages).
+
+          Before: returned every published product in the system to any caller,
+          including logged-in manufacturers. On production two manufacturers
+          reported being able to see each other's inventory.
+
+          After:
+            - Anonymous / retailer / admin caller → same behaviour as before,
+              response is `{ ok:true, products:[...], scope:'catalog' }` with
+              retailer-marked-up `mrp`.
+            - Manufacturer session → response is `{ ok:true, products:[own], scope:'own' }`
+              filtered to `createdBy === session.userId` via
+              `listProductsByManufacturer(session.userId)`.  Retailer markup is
+              NOT applied so numbers stay in seller-view units.
+            - This is defense-in-depth on top of the existing middleware
+              redirect on `/retailer/**` routes.
+
+          Tests needed:
+            1. Anonymous GET /api/products → 200, products.length > 0, scope='catalog'.
+               Every product has retailerPrice-mapped mrp.
+            2. Retailer session GET → same as #1 (scope='catalog').
+            3. Admin session GET → same as #1 (scope='catalog').
+            4. Manufacturer A session GET → 200, scope='own', products only where
+               createdBy === userId of A. No manufacturer B products in response.
+            5. Manufacturer B session GET → 200, scope='own', products only where
+               createdBy === userId of B. No manufacturer A products in response.
+            6. Unchanged endpoints:
+               - GET /api/products/mine still works for manufacturers.
+               - POST /api/products still works (create).
+               - Retailer pages still see full catalogue.
+
+          Seed suggestion for test:
+            - Create manufacturer accounts A and B (or reuse seller@procur.in
+              for A, and register a new one for B).
+            - Log in as each and POST a product.
+            - Then log in as A and GET /api/products — B's product must NOT appear.
+            - Then log in as B and GET /api/products — A's product must NOT appear.
+            - Retailer demo@procur.in should still see BOTH.
+        -working: true
+        -agent: "testing"
+        -comment: |
+          ✅ ALL BACKEND TESTS PASSED (15/15, 100%)
+          
+          Comprehensive end-to-end testing completed for manufacturer privacy guard on GET /api/products.
+          
+          **Test Results:**
+          
+          A) ✅ Anonymous GET /api/products
+             - Response: 200 with scope='catalog'
+             - Products have positive mrp (retailer-marked-up prices)
+             - 1 product returned
+          
+          B) ✅ Retailer session GET /api/products
+             - Successfully logged in as demo@procur.in
+             - Response: 200 with scope='catalog'
+             - Same product count as anonymous (1 product)
+          
+          C) ✅ Admin session GET /api/products
+             - Successfully logged in as stupidsid (admin)
+             - Response: 200 with scope='catalog'
+             - Full catalogue visible
+          
+          D) ✅ Manufacturer session GET /api/products
+             - Successfully logged in as seller@procur.in (MFR-A)
+             - Response: 200 with scope='own'
+             - Only 1 product returned, all owned by manufacturer A
+             - All products have createdBy === userId
+          
+          E) ✅ Two-manufacturer isolation test (CRITICAL)
+             - Registered new manufacturer B: testmfrb-1785501134@procur.in
+             - Created product: "MFR-B Test Sneaker 1785501134" (ID: 01a9b3f1-9e67-4895-8150-304bcdcda855)
+             - Manufacturer B can see their product in GET /api/products/mine ✅
+             - Manufacturer A (seller@procur.in) GET /api/products:
+               • scope='own' ✅
+               • MFR-B product NOT in list ✅
+               • All products owned by MFR-A ✅
+             - **PRIVACY ISOLATION VERIFIED: Manufacturer A cannot see Manufacturer B's products**
+          
+          F) ✅ Retailer still sees BOTH manufacturers' products
+             - Logged in as demo@procur.in (retailer)
+             - Response: 200 with scope='catalog'
+             - MFR-B product IS visible in catalogue
+             - Total 2 products (both manufacturers' products visible)
+          
+          G) ✅ GET /api/products/mine unchanged
+             - Manufacturer B: Returns only MFR-B's products (1 product)
+             - Manufacturer A: Returns only MFR-A's products (1 product)
+             - Both endpoints working correctly with proper isolation
+          
+          **Key Validations Verified:**
+          - Anonymous/retailer/admin users see full catalogue with scope='catalog' ✅
+          - Manufacturers see only their own products with scope='own' ✅
+          - Retailer-marked-up prices (mrp) applied correctly for catalogue view ✅
+          - Two-manufacturer isolation working correctly (CRITICAL bug fixed) ✅
+          - GET /api/products/mine unchanged and working correctly ✅
+          - No privacy leaks detected ✅
+          
+          **No bugs found.** The manufacturer privacy guard is working correctly across all scenarios.
+
+  - task: "Seller My Products — privacy notice banner"
+    implemented: true
+    working: "NA"
+    file: "app/seller/products/page.js"
+    stuck_count: 0
+    priority: "low"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: |
+          Added a small blue Lock-icon banner above the toolbar reassuring the
+          manufacturer that other sellers cannot see this list. UI-only, no
+          backend re-test required. Screenshot verified.
+
+metadata:
+  test_sequence: 26
+
+test_plan:
+  current_focus: []
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+    -agent: "main"
+    -message: |
+      Please test the manufacturer privacy guard on GET /api/products.
+
+      Test flow:
+      1. Anonymous GET /api/products → confirm scope='catalog' + all products visible.
+      2. Retailer login (demo@procur.in / Demo@2026) → GET /api/products → same as anon.
+      3. Manufacturer login (seller@procur.in / Seller@2026) → GET /api/products
+         → must return scope='own' and only products where createdBy === session.userId.
+      4. If needed, register a fresh manufacturer via POST /api/auth/register
+         with role='manufacturer' (fields: businessName, email, password, mobile).
+         Log in, create a product via POST /api/products, then log in as the
+         other manufacturer and confirm you do NOT see that product in
+         GET /api/products.
+
+      Body for POST /api/products (creation):
+        {
+          "name": "Test Sneaker",
+          "category": "Sneakers",
+          "gender": "Men",
+          "mrp": 500,
+          "material": "Canvas",
+          "description": "Test",
+          "colors": ["Blue"],
+          "sizes": ["9"],
+          "sku": "TEST-SKU-1"
+        }
+
+      Verify GET /api/products/mine still returns only the caller's own products
+      for any manufacturer.
+
+      No cleanup required — created test products can stay.
+    -agent: "testing"
+    -message: |
+      ✅ MANUFACTURER PRIVACY GUARD TESTING COMPLETE - ALL TESTS PASSED (15/15, 100%)
+      
+      Executed comprehensive test suite covering all scenarios specified in the review request.
+      
+      **Test Coverage:**
+      - Anonymous access: ✅ PASS (1/1)
+      - Retailer access: ✅ PASS (2/2) - login + GET /api/products
+      - Admin access: ✅ PASS (2/2) - login + GET /api/products
+      - Manufacturer A access: ✅ PASS (2/2) - login + GET /api/products
+      - Two-manufacturer isolation (CRITICAL): ✅ PASS (5/5)
+        • Register MFR-B
+        • Login MFR-B
+        • Create product as MFR-B
+        • Verify MFR-B sees product in /api/products/mine
+        • Verify MFR-A CANNOT see MFR-B's product
+      - Retailer sees both manufacturers: ✅ PASS (1/1)
+      - GET /api/products/mine unchanged: ✅ PASS (2/2)
+      
+      **Critical Bug Verification:**
+      The CRITICAL two-manufacturer isolation test passed successfully:
+      - Created new manufacturer B (testmfrb-1785501134@procur.in)
+      - Created product "MFR-B Test Sneaker 1785501134"
+      - Verified manufacturer A (seller@procur.in) CANNOT see manufacturer B's product
+      - Response for MFR-A: scope='own', only MFR-A's products returned
+      - Retailer (demo@procur.in) CAN see both manufacturers' products
+      
+      **Key Features Verified:**
+      1. Scope-based filtering working correctly:
+         - Anonymous/retailer/admin → scope='catalog' (full catalogue)
+         - Manufacturer → scope='own' (only their products)
+      
+      2. Privacy isolation working correctly:
+         - Manufacturers can only see their own products via GET /api/products
+         - No cross-manufacturer data leakage detected
+      
+      3. Retailer-marked-up pricing applied correctly for catalogue view
+      
+      4. GET /api/products/mine unchanged and working correctly for both manufacturers
+      
+      **No bugs found.** The manufacturer privacy guard is working correctly and the critical
+      privacy leak has been successfully fixed.

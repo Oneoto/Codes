@@ -173,11 +173,23 @@ export async function GET(request, { params }) {
       return json({ ok: true, order })
     }
     if (path === 'products') {
+      // Privacy: manufacturers should NEVER see other manufacturers' inventory.
+      // If a logged-in manufacturer hits this catalog endpoint (directly or via
+      // a leaked retailer link), we short-circuit to their own products only.
+      // Middleware already redirects manufacturer browsers away from
+      // /retailer/**, but this is the defence-in-depth guard on the API layer.
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      if (s && s.role === 'manufacturer') {
+        const { listProductsByManufacturer } = await import('@/lib/products/product-service')
+        const own = await listProductsByManufacturer(s.userId)
+        return json({ ok: true, products: own, scope: 'own' })
+      }
       const { listAllProducts } = await import('@/lib/products/product-service')
       const products = await listAllProducts()
       // Retailer-facing view: `mrp` shown to buyers is the marked-up retail price.
       const forRetailer = products.map((p) => ({ ...p, mrp: p.retailerPrice }))
-      return json({ ok: true, products: forRetailer })
+      return json({ ok: true, products: forRetailer, scope: 'catalog' })
     }
     if (path === 'products/mine') {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
