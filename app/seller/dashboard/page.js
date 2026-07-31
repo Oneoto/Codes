@@ -5,7 +5,7 @@ import { motion } from 'framer-motion'
 import {
   Package, Upload, ClipboardList, Sparkles, TrendingUp, IndianRupee,
   ShoppingBag, Layers, ArrowRight, Factory, Store, Copy, CheckCircle2, ExternalLink, Loader2, QrCode,
-  Eye, ScanLine,
+  Eye, ScanLine, Download,
 } from 'lucide-react'
 import WhatsAppShareButton from '@/components/share/WhatsAppShareButton'
 import { Card, CardContent } from '@/components/ui/card'
@@ -346,14 +346,27 @@ function StorefrontCard() {
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">Refreshes every 30 seconds</div>
             </div>
-            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-              {[7, 30].map((n) => (
-                <button key={n} onClick={() => setRange(n)}
-                  className={cn(
-                    'px-3 py-1 text-xs font-semibold rounded-md transition-colors',
-                    range === n ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
-                  )}>{n === 7 ? '7 days' : '30 days'}</button>
-              ))}
+            <div className="flex items-center gap-2">
+              <Button asChild variant="outline" size="sm" className="rounded-lg h-8 text-xs border-slate-200 hover:bg-slate-50">
+                <Link
+                  href={`/api/seller/storefront/analytics/export.csv?days=${range}`}
+                  prefetch={false}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`Download the last ${range} days as CSV`}
+                >
+                  <Download className="h-3.5 w-3.5 mr-1.5" /> CSV
+                </Link>
+              </Button>
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                {[7, 30].map((n) => (
+                  <button key={n} onClick={() => setRange(n)}
+                    className={cn(
+                      'px-3 py-1 text-xs font-semibold rounded-md transition-colors',
+                      range === n ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+                    )}>{n === 7 ? '7 days' : '30 days'}</button>
+                ))}
+              </div>
             </div>
           </div>
 
