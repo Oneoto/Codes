@@ -223,11 +223,11 @@ export default function Footer() {
                 </div>
                 D@procur.in
               </a>
-              <a href="tel:+911169313205" className="flex items-center gap-2 text-slate-400 hover:text-blue-400 transition group">
+              <a href="tel:+919986657411" className="flex items-center gap-2 text-slate-400 hover:text-blue-400 transition group">
                 <div className="h-8 w-8 rounded-lg bg-white/5 border border-white/10 grid place-items-center group-hover:bg-blue-500/20 group-hover:border-blue-400/30 transition-colors">
                   <PhoneCall className="h-3.5 w-3.5" />
                 </div>
-                011-693 13 205
+                +91 99866 57411
               </a>
               <a href="https://www.google.com/maps/search/?api=1&query=Ardente+Office+One+Hoodi+Bengaluru" target="_blank" rel="noopener noreferrer" className="flex items-start gap-2 text-slate-400 hover:text-blue-400 transition group">
                 <div className="mt-0.5 h-8 w-8 rounded-lg bg-white/5 border border-white/10 grid place-items-center group-hover:bg-blue-500/20 group-hover:border-blue-400/30 transition-colors shrink-0">
