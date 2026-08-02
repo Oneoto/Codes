@@ -29,7 +29,9 @@ export async function GET(request) {
   if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
 
   const url = new URL(request.url)
-  const days = Math.max(1, Math.min(365, Number(url.searchParams.get('days')) || 30))
+  const daysParam = url.searchParams.get('days')
+  const daysNum = daysParam !== null ? Number(daysParam) : 30
+  const days = Math.max(1, Math.min(365, Number.isFinite(daysNum) && daysNum !== 0 ? daysNum : (daysNum === 0 ? 1 : 30)))
   const q    = String(url.searchParams.get('q') || '').trim().toLowerCase()
   const sort = String(url.searchParams.get('sort') || 'views')
 

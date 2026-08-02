@@ -7708,3 +7708,14 @@ agent_communication:
       
       All core functionality working correctly. Only edge case bug with ?days=0.
 
+  - agent: "main"
+    message: |
+      Fix applied: `/app/app/api/admin/storefront-analytics/route.js` now checks
+      `Number.isFinite` and explicitly handles `days=0` → clamps to 1. The
+      remaining 1/22 edge case is resolved. Feature is production-ready:
+        • Admin sidebar entry live ("Storefront Analytics")
+        • UI verified via screenshot — gradient KPI cards, search, sort,
+          7d sparkline, per-seller Visit button
+        • API secured (Admin-only, 403 for all other roles / anonymous)
+        • Totals consistent with per-seller sums
+      Handing back to user for confirmation.
