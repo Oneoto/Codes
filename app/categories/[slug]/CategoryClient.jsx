@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import Footer from '@/components/nav/Footer'
 
 const SORT_OPTIONS = [
   { id: 'newest',    label: 'Newest first' },
@@ -32,7 +33,7 @@ const SORT_OPTIONS = [
 
 const GENDER_CHIPS = ['All', 'Men', 'Women', 'Unisex', 'Kids']
 
-export default function CategoryClient({ category, products, canSeePrice }) {
+export default function CategoryClient({ category, products, canSeePrice, siblings = [] }) {
   const [query, setQuery]     = useState('')
   const [gender, setGender]   = useState('All')
   const [verifiedOnly, setVerifiedOnly] = useState(false)
@@ -277,6 +278,51 @@ export default function CategoryClient({ category, products, canSeePrice }) {
         )}
       </section>
 
+      {/* Related categories — horizontal scroll */}
+      {siblings.length > 0 && (
+        <section className="container pb-10">
+          <div className="flex items-end justify-between mb-4">
+            <div>
+              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">Keep browsing</div>
+              <h2 className="text-lg md:text-xl font-bold tracking-tight text-slate-900 mt-0.5">Explore more categories</h2>
+            </div>
+            <Link href="/#categories" className="text-xs font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1">
+              View all <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+          <div className="-mx-4 px-4 md:mx-0 md:px-0 overflow-x-auto no-scrollbar">
+            <div className="flex gap-3 md:gap-4 pb-2 min-w-max md:min-w-0 md:grid md:grid-cols-4 lg:grid-cols-6 md:gap-4">
+              {siblings.map((sib) => (
+                <Link
+                  key={sib.slug}
+                  href={`/categories/${sib.slug}`}
+                  className={cn(
+                    'relative w-40 md:w-auto shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-br shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all group',
+                    sib.accent || 'from-slate-500 to-slate-700',
+                  )}
+                >
+                  <div className="absolute inset-0 opacity-25 pointer-events-none"
+                    style={{ backgroundImage: 'radial-gradient(circle at 30% 0%, rgba(255,255,255,0.4), transparent 40%), radial-gradient(circle at 90% 100%, rgba(0,0,0,0.15), transparent 45%)' }} />
+                  {/* Bottom-up dark scrim so white text is legible on ANY accent — even light gradients like Sandals/Slippers. */}
+                  <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent pointer-events-none" />
+                  <div className="relative p-4 h-24 flex flex-col justify-between text-white">
+                    <div className="h-8 w-8 rounded-lg bg-white/25 backdrop-blur grid place-items-center">
+                      <Package className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold leading-tight line-clamp-1">{sib.name}</div>
+                      <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-white/90">
+                        Browse <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* CTA */}
       <section className="border-t border-slate-200 bg-white">
         <div className="container py-12 flex flex-col md:flex-row items-start md:items-center gap-6 md:justify-between">
@@ -294,6 +340,9 @@ export default function CategoryClient({ category, products, canSeePrice }) {
           </div>
         </div>
       </section>
+
+      {/* Global marketing footer (same as homepage) */}
+      <Footer />
     </div>
   )
 }

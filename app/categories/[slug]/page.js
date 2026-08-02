@@ -38,6 +38,11 @@ export default async function CategoryPage({ params }) {
   // eslint-disable-next-line no-unused-vars
   const { icon, ...category } = cat
 
+  // Sibling categories (everything except the current one). Icons removed.
+  const siblings = CATEGORIES
+    .filter((c) => c.slug !== slug)
+    .map(({ icon: _i, ...rest }) => rest)
+
   const session = await getSessionFromCookies()
   const canSeePrice = !!session && ['retailer', 'admin', 'manufacturer'].includes(session.role)
 
@@ -48,5 +53,5 @@ export default async function CategoryPage({ params }) {
     return rest
   })
 
-  return <CategoryClient category={category} products={products} canSeePrice={canSeePrice} />
+  return <CategoryClient category={category} products={products} canSeePrice={canSeePrice} siblings={siblings} />
 }
