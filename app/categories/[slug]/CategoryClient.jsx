@@ -33,6 +33,29 @@ const SORT_OPTIONS = [
 
 const GENDER_CHIPS = ['All', 'Men', 'Women', 'Unisex', 'Kids']
 
+/**
+ * Explicit hex-value gradients keyed by category slug. We store them here
+ * instead of relying on Tailwind gradient classes because Tailwind's JIT
+ * purges dynamic class names (e.g. from-sky-500 to-blue-500) if the exact
+ * string never appears verbatim in source. Inline styles are Purge-proof.
+ */
+const CATEGORY_GRADIENTS = {
+  'sports-shoes':    ['#3b82f6', '#06b6d4'], // blue → cyan
+  'casual-shoes':    ['#6366f1', '#a855f7'], // indigo → purple
+  'formal-shoes':    ['#334155', '#0f172a'], // slate-700 → slate-900
+  'school-shoes':    ['#f59e0b', '#f97316'], // amber → orange
+  'sandals':         ['#eab308', '#f59e0b'], // yellow → amber
+  'slippers':        ['#0ea5e9', '#3b82f6'], // sky → blue
+  'safety-shoes':    ['#ca8a04', '#854d0e'], // yellow-600 → yellow-800
+  'boots':           ['#ef4444', '#ea580c'], // red → orange
+  'kids-footwear':   ['#14b8a6', '#10b981'], // teal → emerald
+  'womens-footwear': ['#ec4899', '#f43f5e'], // pink → rose
+}
+function gradientFor(slug) {
+  const [a, b] = CATEGORY_GRADIENTS[slug] || ['#64748b', '#334155']
+  return { linear: `linear-gradient(135deg, ${a}, ${b})`, vertical: `linear-gradient(180deg, ${a}, ${b})` }
+}
+
 export default function CategoryClient({ category, products, canSeePrice, siblings = [] }) {
   const [query, setQuery]     = useState('')
   const [gender, setGender]   = useState('All')
@@ -292,18 +315,19 @@ export default function CategoryClient({ category, products, canSeePrice, siblin
           </div>
           <div className="-mx-4 px-4 md:mx-0 md:px-0 overflow-x-auto no-scrollbar">
             <div className="flex gap-3 md:gap-4 pb-2 min-w-max md:min-w-0 md:grid md:grid-cols-4 lg:grid-cols-6 md:gap-4">
-              {siblings.map((sib) => (
+              {siblings.map((sib) => {
+                const g = gradientFor(sib.slug)
+                return (
                 <Link
                   key={sib.slug}
                   href={`/categories/${sib.slug}`}
                   className="group relative w-44 md:w-auto shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-white hover:border-blue-300 hover:shadow-lg hover:-translate-y-0.5 transition-all"
                 >
-                  {/* Left accent stripe using each category's brand gradient */}
-                  <div className={cn('absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b',
-                    sib.accent || 'from-slate-400 to-slate-600')} />
+                  {/* Left accent stripe using each category's brand gradient (inline hex, Purge-proof) */}
+                  <div className="absolute inset-y-0 left-0 w-1.5" style={{ background: g.vertical }} />
                   <div className="pl-4 pr-3 py-3.5 flex items-center gap-3">
-                    <div className={cn('h-10 w-10 rounded-xl grid place-items-center shrink-0 bg-gradient-to-br text-white shadow-sm',
-                      sib.accent || 'from-slate-400 to-slate-600')}>
+                    <div className="h-10 w-10 rounded-xl grid place-items-center shrink-0 text-white shadow-sm"
+                      style={{ background: g.linear }}>
                       <Package className="h-4 w-4" strokeWidth={2.5} />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -314,7 +338,7 @@ export default function CategoryClient({ category, products, canSeePrice, siblin
                     </div>
                   </div>
                 </Link>
-              ))}
+              )})}
             </div>
           </div>
         </section>
