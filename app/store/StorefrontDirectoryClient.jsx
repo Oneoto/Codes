@@ -313,31 +313,6 @@ export default function StorefrontDirectoryClient({ initialItems, initialTotal, 
           </div>
         )}
       </section>
-
-      {/* ============ CTA STRIP (before footer) ============ */}
-      <section className="border-t border-slate-200 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white">
-        <div className="container mx-auto px-4 py-12 md:py-16">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest ring-1 ring-white/15">
-                <Building2 className="h-3.5 w-3.5 text-orange-400" /> Are you a manufacturer?
-              </div>
-              <h3 className="mt-3 text-2xl md:text-3xl font-bold tracking-tight">Launch your own Procur storefront in minutes.</h3>
-              <p className="mt-2 text-slate-300">Free listing, KYC-verified badge, QR poster, and analytics baked in. Retailers across India are waiting.</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <Button asChild size="lg" className="rounded-xl bg-orange-500 hover:bg-orange-600 h-12">
-                <Link href="/get-started">
-                  Start selling <ArrowRight className="h-4 w-4 ml-1.5" />
-                </Link>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="rounded-xl h-12 bg-transparent border-white/25 text-white hover:bg-white/10 hover:text-white">
-                <Link href="/login">Sign in</Link>
-              </Button>
-            </div>
-          </div>
-        </div>
-      </section>
     </main>
   )
 }
