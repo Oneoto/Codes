@@ -1,6 +1,7 @@
 import { json, readJson } from '@/lib/api/helpers'
 import { getSessionFromCookies } from '@/lib/auth/session'
 import { listIncidents, createIncident, SERVICE_CATALOGUE } from '@/lib/health/health-service'
+import { logAdmin } from '@/lib/audit/audit-service'
 
 async function guard() {
   const s = await getSessionFromCookies()
@@ -22,5 +23,8 @@ export async function POST(request) {
   const g = await guard(); if (!g.ok) return g.err
   const body = await readJson(request)
   const r = await createIncident(body, { adminId: g.session.userId })
+  if (r?.ok) logAdmin({ actor: g.session, action: 'admin.status.incident.create', entity: 'incident', entityId: r.incident?.id,
+    summary: `Opened incident "${(body?.title || '').slice(0, 80)}" (${body?.severity || 'minor'}).`,
+    after: { title: body?.title, severity: body?.severity, services: body?.services }, req: request })
   return json(r, r.ok ? 200 : 400)
 }

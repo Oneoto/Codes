@@ -1,6 +1,7 @@
 import { json, readJson } from '@/lib/api/helpers'
 import { getSessionFromCookies } from '@/lib/auth/session'
 import { listMaintenance, createMaintenance, SERVICE_CATALOGUE } from '@/lib/health/health-service'
+import { logAdmin } from '@/lib/audit/audit-service'
 
 async function guard() {
   const s = await getSessionFromCookies()
@@ -22,5 +23,8 @@ export async function POST(request) {
   const g = await guard(); if (!g.ok) return g.err
   const body = await readJson(request)
   const r = await createMaintenance(body, { adminId: g.session.userId })
+  if (r?.ok) logAdmin({ actor: g.session, action: 'admin.status.maintenance.create', entity: 'maintenance', entityId: r.maintenance?.id,
+    summary: `Scheduled maintenance "${(body?.title || '').slice(0, 80)}".`,
+    after: { title: body?.title, startsAt: body?.startsAt, endsAt: body?.endsAt, services: body?.services }, req: request })
   return json(r, r.ok ? 200 : 400)
 }

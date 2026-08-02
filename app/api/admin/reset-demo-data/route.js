@@ -1,6 +1,7 @@
 import { json } from '@/lib/api/helpers'
 import { getSessionFromCookies } from '@/lib/auth/session'
 import { getDb as _sharedGetDb } from '@/lib/db/mongo'
+import { logAdmin } from '@/lib/audit/audit-service'
 
 async function getDb() { return _sharedGetDb() }
 
@@ -62,6 +63,17 @@ export async function POST(request) {
   for (const name of targets) {
     after[name] = await db.collection(name).countDocuments()
   }
+
+  logAdmin({
+    actor: s,
+    action: 'admin.reset_demo_data',
+    entity: 'system',
+    summary: `Wiped ${Object.values(deleted).reduce((a, b) => a + b, 0)} transactional docs across ${Object.keys(deleted).length} collections.`,
+    before,
+    after,
+    meta: { deleted },
+    req: request,
+  })
 
   return json({
     ok: true,

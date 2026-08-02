@@ -34,6 +34,7 @@ import { json } from '@/lib/api/helpers'
 import { getSessionFromCookies } from '@/lib/auth/session'
 import { getPlatformSettings } from '@/lib/platform/settings-service'
 import { getDb as _sharedGetDb } from '@/lib/db/mongo'
+import { logAdmin } from '@/lib/audit/audit-service'
 
 async function getDb() { return _sharedGetDb() }
 
@@ -133,7 +134,6 @@ export async function POST(request) {
     }, 400)
   }
   const dryRun = !!body.dryRun
-
   const db = await getDb()
   const settings = await getPlatformSettings()
   const platformFeeInr = Number(settings.platformFeeInr || 49)
@@ -200,6 +200,25 @@ export async function POST(request) {
       stampedOk = r2.modifiedCount
     }
   }
+
+  logAdmin({
+    actor: s,
+    action: dryRun ? 'admin.backfill_order_fees.dry_run' : 'admin.backfill_order_fees',
+    entity: 'order',
+    summary: dryRun
+      ? `Dry-run: would backfill fees on ${eligible.length} legacy order(s), delta ₹${deltaSum.toFixed(2)}.`
+      : `Backfilled fees on ${updated} legacy order(s), stamped ${stampedOk} others, revenue delta ₹${deltaSum.toFixed(2)}.`,
+    meta: {
+      dryRun,
+      updated,
+      stampedOk,
+      eligibleCount: eligible.length,
+      totalRevenueDelta: deltaSum,
+      platformFeeInr,
+      handlingFeeInr,
+    },
+    req: request,
+  })
 
   return json({
     ok: true,

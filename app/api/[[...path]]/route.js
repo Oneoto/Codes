@@ -816,6 +816,12 @@ export async function POST(request, { params }) {
       if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
       const { runWeeklyPayoutCycle } = await import('@/lib/payouts/payout-service')
       const r = await runWeeklyPayoutCycle(body || {})
+      if (r?.ok) {
+        const { logAdmin } = await import('@/lib/audit/audit-service')
+        logAdmin({ actor: s, action: 'admin.payout.run_cycle', entity: 'payout',
+          summary: `Ran weekly payout cycle — ${r.created || 0} payout(s) created.`,
+          meta: { params: body || {}, result: { created: r.created, total: r.total } }, req: request })
+      }
       return json(r)
     }
 
@@ -827,6 +833,12 @@ export async function POST(request, { params }) {
       const id = path.slice('admin/payouts/'.length, -('/paid'.length))
       const { markPayoutPaid } = await import('@/lib/payouts/payout-service')
       const r = await markPayoutPaid({ id, transactionRef: body?.transactionRef, paidBy: s.userId })
+      if (r?.ok) {
+        const { logAdmin } = await import('@/lib/audit/audit-service')
+        logAdmin({ actor: s, action: 'admin.payout.mark_paid', entity: 'payout', entityId: id,
+          summary: `Marked payout ${id.slice(0, 8)} as paid${body?.transactionRef ? ` (txn ${body.transactionRef})` : ''}.`,
+          meta: { transactionRef: body?.transactionRef || null }, req: request })
+      }
       return json(r, r.ok ? 200 : 400)
     }
 
@@ -853,60 +865,90 @@ export async function POST(request, { params }) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
       if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+      const { logAdmin } = await import('@/lib/audit/audit-service')
 
       if (path.startsWith('admin/users/') && path.endsWith('/status')) {
         const id = path.slice('admin/users/'.length, -('/status'.length))
         const { setUserStatus } = await import('@/lib/admin/admin-service')
         const r = await setUserStatus(id, String(body?.status || ''))
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.user.status_change', entity: 'user', entityId: id,
+          summary: `Changed user ${id.slice(0, 8)} status → ${body?.status}.`,
+          after: { status: body?.status }, req: request })
         return json(r, r.ok ? 200 : 400)
       }
       if (path.startsWith('admin/users/') && path.endsWith('/reset-password')) {
         const id = path.slice('admin/users/'.length, -('/reset-password'.length))
         const { adminResetPassword } = await import('@/lib/admin/admin-service')
         const r = await adminResetPassword(id, String(body?.password || ''))
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.user.reset_password', entity: 'user', entityId: id,
+          summary: `Reset password for user ${id.slice(0, 8)}.`, req: request })
         return json(r, r.ok ? 200 : 400)
       }
       if (path === 'admin/users') {
         const { adminCreateUser } = await import('@/lib/admin/admin-service')
         const r = await adminCreateUser(body || {})
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.user.create', entity: 'user', entityId: r.user?.id,
+          summary: `Created ${body?.role || 'user'} — ${body?.name || body?.email || r.user?.id}.`,
+          after: { name: body?.name, email: body?.email, role: body?.role }, req: request })
         return json(r, r.ok ? 201 : 400)
       }
       if (path === 'admin/products/bulk') {
         const { adminBulkProductAction } = await import('@/lib/admin/admin-service')
         const r = await adminBulkProductAction({ ids: body?.ids, action: body?.action })
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.product.bulk', entity: 'product',
+          summary: `Bulk ${body?.action} on ${(body?.ids || []).length} product(s).`,
+          meta: { ids: (body?.ids || []).slice(0, 50), action: body?.action }, req: request })
         return json(r, r.ok ? 200 : 400)
       }
       if (path.startsWith('admin/products/') && path.endsWith('/publish')) {
         const id = path.slice('admin/products/'.length, -('/publish'.length))
         const { setProductStatus } = await import('@/lib/admin/admin-service')
         const r = await setProductStatus(id, !!body?.published)
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.product.publish', entity: 'product', entityId: id,
+          summary: `${body?.published ? 'Published' : 'Unpublished'} product ${id.slice(0, 8)}.`,
+          after: { published: !!body?.published }, req: request })
         return json(r, r.ok ? 200 : 400)
       }
       if (path.startsWith('admin/products/') && path.split('/').length === 3) {
         const id = path.slice('admin/products/'.length)
         const { adminUpdateProduct } = await import('@/lib/admin/admin-service')
         const r = await adminUpdateProduct(id, body || {})
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.product.update', entity: 'product', entityId: id,
+          summary: `Edited product ${id.slice(0, 8)}.`,
+          after: Object.fromEntries(Object.entries(body || {}).slice(0, 20)), req: request })
         return json(r, r.ok ? 200 : 400)
       }
       if (path === 'admin/marketing/promos') {
         const { createPromoCode } = await import('@/lib/marketing/promo-service')
         const r = await createPromoCode(body || {}, s.userId)
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.promo.create', entity: 'promo', entityId: r.promo?.id,
+          summary: `Created promo code "${body?.code || r.promo?.code}".`,
+          after: { code: body?.code, discount: body?.discount, type: body?.type }, req: request })
         return json(r, r.ok ? 201 : 400)
       }
       if (path === 'admin/marketing/notifications') {
         const { sendNotification } = await import('@/lib/marketing/notification-service')
         const r = await sendNotification({ ...(body || {}), sentBy: s.userId })
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.notification.send', entity: 'notification', entityId: r.notification?.id,
+          summary: `Sent notification "${(body?.title || '').slice(0, 60)}" to ${body?.audience || 'audience'}.`,
+          meta: { audience: body?.audience, title: body?.title }, req: request })
         return json(r, r.ok ? 201 : 400)
       }
       if (path.startsWith('admin/marketing/promos/') && path.endsWith('/toggle')) {
         const id = path.slice('admin/marketing/promos/'.length, -('/toggle'.length))
         const { togglePromoCode } = await import('@/lib/marketing/promo-service')
         const r = await togglePromoCode(id)
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.promo.toggle', entity: 'promo', entityId: id,
+          summary: `Toggled promo ${id.slice(0, 8)} → ${r.promo?.active ? 'active' : 'paused'}.`,
+          after: { active: r.promo?.active }, req: request })
         return json(r, r.ok ? 200 : 404)
       }
       if (path === 'admin/settings') {
         const { updatePlatformSettings } = await import('@/lib/platform/settings-service')
         const r = await updatePlatformSettings(body || {})
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.settings.update', entity: 'settings',
+          summary: `Updated platform settings (${Object.keys(body || {}).length} field(s)).`,
+          after: body || {}, req: request })
         return json(r, r.ok ? 200 : 400)
       }
       if (path.startsWith('admin/seller-orders/') && path.endsWith('/assign-logistics')) {
@@ -918,6 +960,9 @@ export async function POST(request, { params }) {
           adminId: s.userId,
           notes: body?.notes,
         })
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.seller_order.assign_logistics', entity: 'seller_order', entityId: id,
+          summary: `Assigned ${body?.courierName || 'courier'} to sub-order ${id.slice(0, 8)}.`,
+          after: { courierName: body?.courierName, notes: body?.notes }, req: request })
         return json(r, r.ok ? 200 : (r.code === 'NOT_FOUND' ? 404 : 400))
       }
       if (path.startsWith('admin/creators/') && path.endsWith('/status')) {
@@ -960,28 +1005,38 @@ export async function DELETE(request, { params }) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
       if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+      const { logAdmin } = await import('@/lib/audit/audit-service')
 
       if (path.startsWith('admin/marketing/promos/')) {
         const id = path.slice('admin/marketing/promos/'.length)
         const { deletePromoCode } = await import('@/lib/marketing/promo-service')
-        return json(await deletePromoCode(id))
+        const r = await deletePromoCode(id)
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.promo.delete', entity: 'promo', entityId: id,
+          summary: `Deleted promo ${id.slice(0, 8)}.`, req: request })
+        return json(r)
       }
       if (path.startsWith('admin/marketing/notifications/')) {
         const id = path.slice('admin/marketing/notifications/'.length)
         const { deleteNotification } = await import('@/lib/marketing/notification-service')
         const r = await deleteNotification(id)
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.notification.delete', entity: 'notification', entityId: id,
+          summary: `Deleted notification ${id.slice(0, 8)}.`, req: request })
         return json(r, r.ok ? 200 : 404)
       }
       if (path.startsWith('admin/users/')) {
         const id = path.slice('admin/users/'.length)
         const { adminDeleteUser } = await import('@/lib/admin/admin-service')
         const r = await adminDeleteUser(id, s.userId)
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.user.delete', entity: 'user', entityId: id,
+          summary: `Deleted user ${id.slice(0, 8)}.`, req: request })
         return json(r, r.ok ? 200 : 400)
       }
       if (path.startsWith('admin/products/')) {
         const id = path.slice('admin/products/'.length)
         const { adminDeleteProduct } = await import('@/lib/admin/admin-service')
         const r = await adminDeleteProduct(id)
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.product.delete', entity: 'product', entityId: id,
+          summary: `Deleted product ${id.slice(0, 8)}.`, req: request })
         return json(r, r.ok ? 200 : 400)
       }
     }
