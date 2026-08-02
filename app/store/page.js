@@ -1,5 +1,7 @@
 import { listPublicStorefronts, listFeaturedStorefronts } from '@/lib/store/slug-service'
 import { CATEGORIES } from '@/lib/data/categories'
+import Header from '@/components/nav/Header'
+import Footer from '@/components/nav/Footer'
 import StorefrontDirectoryClient from './StorefrontDirectoryClient'
 
 /**
@@ -33,11 +35,15 @@ export default async function StorefrontDirectoryPage() {
   // Trim heavy icon component off — the client renders its own icon lookup.
   const categories = CATEGORIES.map(({ slug, name, description, accent }) => ({ slug, name, description, accent }))
   return (
-    <StorefrontDirectoryClient
-      initialItems={items}
-      initialTotal={total}
-      initialFeatured={featured}
-      categories={categories}
-    />
+    <>
+      <Header />
+      <StorefrontDirectoryClient
+        initialItems={items}
+        initialTotal={total}
+        initialFeatured={featured}
+        categories={categories}
+      />
+      <Footer />
+    </>
   )
 }
