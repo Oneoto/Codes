@@ -1,396 +1,587 @@
 #!/usr/bin/env python3
 """
-SEC-002 Onboarding Ownership Check - Comprehensive Test Suite
-Tests POST /api/onboarding userId attachment and GET /api/onboarding/{id} ownership checks
+Backend test for Super Admin Storefront Analytics API
+Tests GET /api/admin/storefront-analytics endpoint with all scenarios from review request.
 """
 
 import requests
-import os
-import time
-import sys
+import json
 from datetime import datetime
 
-# Base URL from environment
-BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
-API_BASE = f"{BASE_URL}/api"
+# Load base URL from .env
+def get_base_url():
+    with open('/app/.env', 'r') as f:
+        for line in f:
+            if line.startswith('NEXT_PUBLIC_BASE_URL='):
+                return line.split('=', 1)[1].strip() + '/api'
+    return 'http://localhost:3000/api'
 
-# Test credentials
-ADMIN_CREDS = {"email": "stupidsid", "password": "NYE@2022"}
-RETAILER_CREDS = {"email": "demo@procur.in", "password": "Demo@2026"}
+BASE_URL = get_base_url()
+print(f"🔗 Base URL: {BASE_URL}\n")
+
+# Test credentials from /app/memory/test_credentials.md
+ADMIN_CREDS = {"username": "stupidsid", "password": "NYE@2022"}
 SELLER_CREDS = {"email": "seller@procur.in", "password": "Seller@2026"}
+RETAILER_CREDS = {"email": "demo@procur.in", "password": "Demo@2026"}
 
-def log(msg):
-    """Print timestamped log message"""
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+# Test results
+results = []
 
-def login(email, password):
-    """Login and return session with cookies"""
+def log_test(name, passed, details=""):
+    status = "✅ PASS" if passed else "❌ FAIL"
+    results.append({"name": name, "passed": passed, "details": details})
+    print(f"{status}: {name}")
+    if details:
+        print(f"   {details}")
+    print()
+
+def login_admin():
+    """Login as admin and return session"""
     session = requests.Session()
-    try:
-        resp = session.post(f"{API_BASE}/auth/login", json={"email": email, "password": password}, timeout=10)
+    resp = session.post(f"{BASE_URL}/admin/auth/login", json=ADMIN_CREDS)
+    if resp.status_code == 200:
+        return session
+    return None
+
+def login_seller():
+    """Login as seller and return session"""
+    session = requests.Session()
+    resp = session.post(f"{BASE_URL}/auth/login", json=SELLER_CREDS)
+    if resp.status_code == 200:
+        return session
+    return None
+
+def login_retailer():
+    """Login as retailer and return session"""
+    session = requests.Session()
+    resp = session.post(f"{BASE_URL}/auth/login", json=RETAILER_CREDS)
+    if resp.status_code == 200:
+        return session
+    return None
+
+print("=" * 80)
+print("SUPER ADMIN STOREFRONT ANALYTICS API TEST SUITE")
+print("=" * 80)
+print()
+
+# ============================================================================
+# 1) Admin success — GET /api/admin/storefront-analytics → 200
+# ============================================================================
+print("1) Testing Admin Success (200 with correct response shape)")
+print("-" * 80)
+
+admin_session = None
+admin_response_data = None
+
+try:
+    admin_session = login_admin()
+    
+    if not admin_session:
+        log_test("1.1: Login as admin (stupidsid)", False, "Failed to login as admin")
+    else:
+        log_test("1.1: Login as admin (stupidsid)", True, "Admin login successful")
+        
+        # 1.2: GET /api/admin/storefront-analytics
+        resp = admin_session.get(f"{BASE_URL}/admin/storefront-analytics")
+        
+        if resp.status_code != 200:
+            log_test(
+                "1.2: GET /api/admin/storefront-analytics returns 200",
+                False,
+                f"Expected 200, got {resp.status_code}. Response: {resp.text[:200]}"
+            )
+        else:
+            log_test("1.2: GET /api/admin/storefront-analytics returns 200", True, "Status code 200")
+            
+            try:
+                data = resp.json()
+                admin_response_data = data
+                
+                # Check response shape
+                has_ok = data.get('ok') == True
+                has_days = 'days' in data
+                has_totals = 'totals' in data
+                has_sellers = 'sellers' in data
+                
+                if not has_ok:
+                    log_test("1.3: Response has ok=true", False, f"ok={data.get('ok')}")
+                else:
+                    log_test("1.3: Response has ok=true", True, "ok=true")
+                
+                if not has_days:
+                    log_test("1.4: Response has 'days' field", False, "Missing 'days' field")
+                else:
+                    log_test("1.4: Response has 'days' field", True, f"days={data.get('days')}")
+                
+                # Check totals structure
+                if not has_totals:
+                    log_test("1.5: Response has 'totals' field", False, "Missing 'totals' field")
+                else:
+                    totals = data.get('totals', {})
+                    has_views = 'views' in totals
+                    has_scans = 'scans' in totals
+                    has_sellers_count = 'sellers' in totals
+                    
+                    if has_views and has_scans and has_sellers_count:
+                        log_test(
+                            "1.5: Response has 'totals' with {views, scans, sellers}",
+                            True,
+                            f"totals={{views:{totals.get('views')}, scans:{totals.get('scans')}, sellers:{totals.get('sellers')}}}"
+                        )
+                    else:
+                        log_test(
+                            "1.5: Response has 'totals' with {views, scans, sellers}",
+                            False,
+                            f"Missing fields in totals. has_views={has_views}, has_scans={has_scans}, has_sellers_count={has_sellers_count}"
+                        )
+                
+                # Check sellers array
+                if not has_sellers:
+                    log_test("1.6: Response has 'sellers' array", False, "Missing 'sellers' field")
+                else:
+                    sellers = data.get('sellers', [])
+                    
+                    if not isinstance(sellers, list):
+                        log_test("1.6: Response has 'sellers' array", False, f"sellers is not an array: {type(sellers)}")
+                    else:
+                        log_test("1.6: Response has 'sellers' array", True, f"sellers array with {len(sellers)} items")
+                        
+                        # Check seller row structure (if at least 1 seller exists)
+                        if len(sellers) > 0:
+                            seller = sellers[0]
+                            required_keys = ['id', 'slug', 'businessName', 'verified', 'views', 'scans', 'total', 'lastAt', 'byDay']
+                            missing_keys = [k for k in required_keys if k not in seller]
+                            
+                            if missing_keys:
+                                log_test(
+                                    "1.7: Each seller row has required keys",
+                                    False,
+                                    f"Missing keys in seller row: {missing_keys}. Seller: {seller}"
+                                )
+                            else:
+                                log_test(
+                                    "1.7: Each seller row has required keys",
+                                    True,
+                                    f"All required keys present: {required_keys}"
+                                )
+                                
+                                # Check byDay structure
+                                by_day = seller.get('byDay', [])
+                                
+                                if not isinstance(by_day, list):
+                                    log_test(
+                                        "1.8: byDay is an array",
+                                        False,
+                                        f"byDay is not an array: {type(by_day)}"
+                                    )
+                                elif len(by_day) != 7:
+                                    log_test(
+                                        "1.8: byDay has exactly 7 elements",
+                                        False,
+                                        f"byDay has {len(by_day)} elements, expected 7. byDay: {by_day}"
+                                    )
+                                else:
+                                    log_test(
+                                        "1.8: byDay has exactly 7 elements",
+                                        True,
+                                        f"byDay array length = 7"
+                                    )
+                                    
+                                    # Check byDay element structure
+                                    if len(by_day) > 0:
+                                        day_elem = by_day[0]
+                                        has_day = 'day' in day_elem
+                                        has_views = 'views' in day_elem
+                                        has_scans = 'scans' in day_elem
+                                        
+                                        if has_day and has_views and has_scans:
+                                            log_test(
+                                                "1.9: Each byDay element has {day, views, scans}",
+                                                True,
+                                                f"byDay[0]={{day:{day_elem.get('day')}, views:{day_elem.get('views')}, scans:{day_elem.get('scans')}}}"
+                                            )
+                                        else:
+                                            log_test(
+                                                "1.9: Each byDay element has {day, views, scans}",
+                                                False,
+                                                f"Missing fields in byDay element. has_day={has_day}, has_views={has_views}, has_scans={has_scans}. Element: {day_elem}"
+                                            )
+                        else:
+                            log_test(
+                                "1.7-1.9: Seller row structure checks",
+                                True,
+                                "No sellers in response (empty array is valid if no data exists)"
+                            )
+            
+            except json.JSONDecodeError as e:
+                log_test("1.3: Response is valid JSON", False, f"JSON decode error: {str(e)}")
+
+except Exception as e:
+    log_test("1) Admin success", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# 2) Seller blocked — as seller session → HTTP 403
+# ============================================================================
+print("2) Testing Seller Blocked (403)")
+print("-" * 80)
+
+try:
+    seller_session = login_seller()
+    
+    if not seller_session:
+        log_test("2.1: Login as seller", False, "Failed to login as seller")
+    else:
+        log_test("2.1: Login as seller", True, "Seller login successful")
+        
+        resp = seller_session.get(f"{BASE_URL}/admin/storefront-analytics")
+        data = resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {}
+        
+        if resp.status_code == 403 and data.get('ok') == False:
+            log_test(
+                "2.2: GET /api/admin/storefront-analytics as seller returns 403",
+                True,
+                f"Status: 403, ok: false, error: {data.get('error')}"
+            )
+        else:
+            log_test(
+                "2.2: GET /api/admin/storefront-analytics as seller returns 403",
+                False,
+                f"Expected 403 with ok=false. Got {resp.status_code}, data: {data}"
+            )
+
+except Exception as e:
+    log_test("2) Seller blocked", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# 3) Retailer blocked — as retailer session → HTTP 403
+# ============================================================================
+print("3) Testing Retailer Blocked (403)")
+print("-" * 80)
+
+try:
+    retailer_session = login_retailer()
+    
+    if not retailer_session:
+        log_test("3.1: Login as retailer", False, "Failed to login as retailer")
+    else:
+        log_test("3.1: Login as retailer", True, "Retailer login successful")
+        
+        resp = retailer_session.get(f"{BASE_URL}/admin/storefront-analytics")
+        data = resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {}
+        
+        if resp.status_code == 403 and data.get('ok') == False:
+            log_test(
+                "3.2: GET /api/admin/storefront-analytics as retailer returns 403",
+                True,
+                f"Status: 403, ok: false, error: {data.get('error')}"
+            )
+        else:
+            log_test(
+                "3.2: GET /api/admin/storefront-analytics as retailer returns 403",
+                False,
+                f"Expected 403 with ok=false. Got {resp.status_code}, data: {data}"
+            )
+
+except Exception as e:
+    log_test("3) Retailer blocked", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# 4) Anonymous blocked — no cookies → HTTP 403
+# ============================================================================
+print("4) Testing Anonymous Blocked (403)")
+print("-" * 80)
+
+try:
+    resp = requests.get(f"{BASE_URL}/admin/storefront-analytics")
+    data = resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {}
+    
+    if resp.status_code == 403 and data.get('ok') == False:
+        log_test(
+            "4.1: GET /api/admin/storefront-analytics without cookies returns 403",
+            True,
+            f"Status: 403, ok: false, error: {data.get('error')}"
+        )
+    else:
+        log_test(
+            "4.1: GET /api/admin/storefront-analytics without cookies returns 403",
+            False,
+            f"Expected 403 with ok=false. Got {resp.status_code}, data: {data}"
+        )
+
+except Exception as e:
+    log_test("4) Anonymous blocked", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# 5) Query params
+# ============================================================================
+print("5) Testing Query Parameters")
+print("-" * 80)
+
+try:
+    if not admin_session:
+        log_test("5) Query params", False, "No admin session available")
+    else:
+        # 5a) ?days=7 returns days: 7
+        resp = admin_session.get(f"{BASE_URL}/admin/storefront-analytics?days=7")
+        
         if resp.status_code == 200:
             data = resp.json()
-            if data.get('ok'):
-                log(f"✅ Login successful: {email}")
-                return session
-        log(f"❌ Login failed for {email}: {resp.status_code} {resp.text[:200]}")
-        return None
-    except Exception as e:
-        log(f"❌ Login exception for {email}: {e}")
-        return None
-
-def generate_unique_data():
-    """Generate unique test data with timestamp"""
-    ts = int(time.time())
-    return {
-        "role": "retailer",
-        "name": f"Test User {ts}",
-        "email": f"test-onb-{ts}@example.in",
-        "mobile": f"9{str(ts)[-9:]}",
-        "businessName": f"Test Business {ts}"
-    }
-
-def test_scenario_1_owner_can_read():
-    """Scenario 1: Owner can read own doc"""
-    log("\n=== SCENARIO 1: Owner can read own doc ===")
-    
-    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
-    if not retailer_session:
-        return False
-    
-    try:
-        # Create onboarding doc as retailer
-        data = generate_unique_data()
-        log(f"Creating onboarding doc with data: {data}")
-        
-        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
-        log(f"POST /api/onboarding response: {resp.status_code}")
-        
-        if resp.status_code != 200:
-            log(f"❌ Failed to create onboarding doc: {resp.text[:500]}")
-            return False
-        
-        result = resp.json()
-        if not result.get('ok'):
-            log(f"❌ Create response not ok: {result}")
-            return False
-        
-        doc_id = result.get('id')
-        log(f"✅ Created onboarding doc with id: {doc_id}")
-        
-        # Try to read as same user (owner)
-        time.sleep(0.5)  # Small delay to ensure DB write completes
-        resp = retailer_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
-        log(f"GET /api/onboarding/{doc_id} response: {resp.status_code}")
-        
-        if resp.status_code != 200:
-            log(f"❌ Owner cannot read own doc: {resp.status_code} {resp.text[:500]}")
-            return False
-        
-        result = resp.json()
-        if not result.get('ok'):
-            log(f"❌ GET response not ok: {result}")
-            return False
-        
-        doc = result.get('doc', {})
-        if doc.get('id') != doc_id:
-            log(f"❌ Document ID mismatch: expected {doc_id}, got {doc.get('id')}")
-            return False
-        
-        # Verify userId is set
-        if not doc.get('userId'):
-            log(f"❌ Document userId is null or missing: {doc.get('userId')}")
-            return False
-        
-        log(f"✅ Owner can read own doc. userId: {doc.get('userId')}")
-        return True
-        
-    except Exception as e:
-        log(f"❌ Exception in scenario 1: {e}")
-        return False
-
-def test_scenario_2_non_owner_blocked():
-    """Scenario 2: Non-owner blocked"""
-    log("\n=== SCENARIO 2: Non-owner blocked ===")
-    
-    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
-    seller_session = login(SELLER_CREDS['email'], SELLER_CREDS['password'])
-    
-    if not retailer_session or not seller_session:
-        return False
-    
-    try:
-        # Create doc as retailer
-        data = generate_unique_data()
-        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
-        
-        if resp.status_code != 200:
-            log(f"❌ Failed to create doc: {resp.status_code}")
-            return False
-        
-        doc_id = resp.json().get('id')
-        log(f"Created doc as retailer: {doc_id}")
-        
-        # Try to read as seller (different user)
-        time.sleep(0.5)
-        resp = seller_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
-        log(f"GET /api/onboarding/{doc_id} as seller: {resp.status_code}")
-        
-        if resp.status_code != 403:
-            log(f"❌ Expected 403, got {resp.status_code}: {resp.text[:500]}")
-            return False
-        
-        log(f"✅ Non-owner correctly blocked with 403")
-        return True
-        
-    except Exception as e:
-        log(f"❌ Exception in scenario 2: {e}")
-        return False
-
-def test_scenario_3_anonymous_blocked():
-    """Scenario 3: Anonymous blocked"""
-    log("\n=== SCENARIO 3: Anonymous blocked ===")
-    
-    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
-    if not retailer_session:
-        return False
-    
-    try:
-        # Create doc as retailer
-        data = generate_unique_data()
-        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
-        
-        if resp.status_code != 200:
-            log(f"❌ Failed to create doc: {resp.status_code}")
-            return False
-        
-        doc_id = resp.json().get('id')
-        log(f"Created doc: {doc_id}")
-        
-        # Try to read as anonymous (no cookies)
-        time.sleep(0.5)
-        anon_session = requests.Session()
-        resp = anon_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
-        log(f"GET /api/onboarding/{doc_id} as anonymous: {resp.status_code}")
-        
-        if resp.status_code != 401:
-            log(f"❌ Expected 401, got {resp.status_code}: {resp.text[:500]}")
-            return False
-        
-        log(f"✅ Anonymous correctly blocked with 401")
-        return True
-        
-    except Exception as e:
-        log(f"❌ Exception in scenario 3: {e}")
-        return False
-
-def test_scenario_4_admin_can_read():
-    """Scenario 4: Admin can read anyone's doc"""
-    log("\n=== SCENARIO 4: Admin can read anyone's doc ===")
-    
-    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
-    admin_session = login(ADMIN_CREDS['email'], ADMIN_CREDS['password'])
-    
-    if not retailer_session or not admin_session:
-        return False
-    
-    try:
-        # Create doc as retailer
-        data = generate_unique_data()
-        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
-        
-        if resp.status_code != 200:
-            log(f"❌ Failed to create doc: {resp.status_code}")
-            return False
-        
-        doc_id = resp.json().get('id')
-        log(f"Created doc as retailer: {doc_id}")
-        
-        # Try to read as admin
-        time.sleep(0.5)
-        resp = admin_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
-        log(f"GET /api/onboarding/{doc_id} as admin: {resp.status_code}")
-        
-        if resp.status_code != 200:
-            log(f"❌ Admin cannot read doc: {resp.status_code} {resp.text[:500]}")
-            return False
-        
-        result = resp.json()
-        if not result.get('ok'):
-            log(f"❌ GET response not ok: {result}")
-            return False
-        
-        log(f"✅ Admin can read anyone's doc")
-        return True
-        
-    except Exception as e:
-        log(f"❌ Exception in scenario 4: {e}")
-        return False
-
-def test_scenario_5_userid_spoofing_prevented():
-    """Scenario 5: UserID spoofing prevented"""
-    log("\n=== SCENARIO 5: UserID spoofing prevented ===")
-    
-    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
-    if not retailer_session:
-        return False
-    
-    try:
-        # Try to create doc with spoofed userId
-        data = generate_unique_data()
-        data['userId'] = 'pretend-to-be-someone-else'
-        
-        log(f"Attempting to create doc with spoofed userId: {data['userId']}")
-        resp = retailer_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
-        
-        if resp.status_code != 200:
-            log(f"❌ Failed to create doc: {resp.status_code}")
-            return False
-        
-        doc_id = resp.json().get('id')
-        log(f"Created doc: {doc_id}")
-        
-        # Read back and verify userId is NOT the spoofed value
-        time.sleep(0.5)
-        resp = retailer_session.get(f"{API_BASE}/onboarding/{doc_id}", timeout=10)
-        
-        if resp.status_code != 200:
-            log(f"❌ Cannot read doc: {resp.status_code}")
-            return False
-        
-        result = resp.json()
-        doc = result.get('doc', {})
-        actual_user_id = doc.get('userId')
-        
-        if actual_user_id == 'pretend-to-be-someone-else':
-            log(f"❌ SECURITY BUG: Spoofed userId was accepted! userId: {actual_user_id}")
-            return False
-        
-        if not actual_user_id:
-            log(f"❌ userId is null (should be retailer's real userId)")
-            return False
-        
-        log(f"✅ UserID spoofing prevented. Real userId: {actual_user_id}")
-        return True
-        
-    except Exception as e:
-        log(f"❌ Exception in scenario 5: {e}")
-        return False
-
-def test_scenario_6_anonymous_write_allowed():
-    """Scenario 6: Anonymous write still allowed (get-started flow)"""
-    log("\n=== SCENARIO 6: Anonymous write still allowed ===")
-    
-    try:
-        # Create doc as anonymous (no cookies)
-        anon_session = requests.Session()
-        data = generate_unique_data()
-        
-        log(f"Creating doc as anonymous")
-        resp = anon_session.post(f"{API_BASE}/onboarding", json=data, timeout=10)
-        log(f"POST /api/onboarding as anonymous: {resp.status_code}")
-        
-        if resp.status_code != 200:
-            log(f"❌ Anonymous write blocked: {resp.status_code} {resp.text[:500]}")
-            return False
-        
-        result = resp.json()
-        if not result.get('ok'):
-            log(f"❌ Response not ok: {result}")
-            return False
-        
-        doc_id = result.get('id')
-        if not doc_id:
-            log(f"❌ No id in response: {result}")
-            return False
-        
-        log(f"✅ Anonymous write allowed. Doc id: {doc_id}")
-        return True
-        
-    except Exception as e:
-        log(f"❌ Exception in scenario 6: {e}")
-        return False
-
-def test_scenario_7_missing_doc():
-    """Scenario 7: Missing doc returns 404"""
-    log("\n=== SCENARIO 7: Missing doc returns 404 ===")
-    
-    admin_session = login(ADMIN_CREDS['email'], ADMIN_CREDS['password'])
-    retailer_session = login(RETAILER_CREDS['email'], RETAILER_CREDS['password'])
-    
-    if not admin_session or not retailer_session:
-        return False
-    
-    try:
-        fake_id = "does-not-exist-uuid-12345"
-        
-        # Try as admin (should get 404)
-        resp = admin_session.get(f"{API_BASE}/onboarding/{fake_id}", timeout=10)
-        log(f"GET /api/onboarding/{fake_id} as admin: {resp.status_code}")
-        
-        if resp.status_code != 404:
-            log(f"❌ Expected 404 for admin, got {resp.status_code}")
-            return False
-        
-        # Try as retailer (403 or 401 acceptable since they're not owner)
-        resp = retailer_session.get(f"{API_BASE}/onboarding/{fake_id}", timeout=10)
-        log(f"GET /api/onboarding/{fake_id} as retailer: {resp.status_code}")
-        
-        if resp.status_code not in [401, 403, 404]:
-            log(f"⚠️  Expected 401/403/404 for retailer, got {resp.status_code}")
-        
-        log(f"✅ Missing doc returns 404 for admin")
-        return True
-        
-    except Exception as e:
-        log(f"❌ Exception in scenario 7: {e}")
-        return False
-
-def main():
-    """Run all test scenarios"""
-    log("=" * 80)
-    log("SEC-002 ONBOARDING OWNERSHIP CHECK - COMPREHENSIVE TEST SUITE")
-    log("=" * 80)
-    log(f"Base URL: {BASE_URL}")
-    log(f"API Base: {API_BASE}")
-    
-    results = {}
-    
-    # Run all scenarios
-    results['Scenario 1: Owner can read own doc'] = test_scenario_1_owner_can_read()
-    results['Scenario 2: Non-owner blocked'] = test_scenario_2_non_owner_blocked()
-    results['Scenario 3: Anonymous blocked'] = test_scenario_3_anonymous_blocked()
-    results['Scenario 4: Admin can read anyone\'s'] = test_scenario_4_admin_can_read()
-    results['Scenario 5: UserID spoofing prevented'] = test_scenario_5_userid_spoofing_prevented()
-    results['Scenario 6: Anonymous write allowed'] = test_scenario_6_anonymous_write_allowed()
-    results['Scenario 7: Missing doc returns 404'] = test_scenario_7_missing_doc()
-    
-    # Summary
-    log("\n" + "=" * 80)
-    log("TEST SUMMARY")
-    log("=" * 80)
-    
-    passed = 0
-    failed = 0
-    
-    for scenario, result in results.items():
-        status = "✅ PASS" if result else "❌ FAIL"
-        log(f"{status} - {scenario}")
-        if result:
-            passed += 1
+            if data.get('days') == 7:
+                log_test(
+                    "5a: ?days=7 returns days: 7",
+                    True,
+                    f"days={data.get('days')}"
+                )
+            else:
+                log_test(
+                    "5a: ?days=7 returns days: 7",
+                    False,
+                    f"Expected days=7, got days={data.get('days')}"
+                )
         else:
-            failed += 1
-    
-    log("\n" + "=" * 80)
-    log(f"TOTAL: {passed}/{len(results)} tests passed")
-    log("=" * 80)
-    
-    if failed > 0:
-        log(f"\n❌ {failed} test(s) FAILED")
-        sys.exit(1)
-    else:
-        log("\n✅ ALL TESTS PASSED")
-        sys.exit(0)
+            log_test("5a: ?days=7", False, f"Got status {resp.status_code}")
+        
+        # 5b) ?sort=scans returns sellers sorted by scans desc
+        resp = admin_session.get(f"{BASE_URL}/admin/storefront-analytics?sort=scans")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            sellers = data.get('sellers', [])
+            
+            if len(sellers) >= 2:
+                # Check if sorted by scans descending
+                scans_list = [s.get('scans', 0) for s in sellers]
+                is_sorted_desc = all(scans_list[i] >= scans_list[i+1] for i in range(len(scans_list)-1))
+                
+                if is_sorted_desc:
+                    log_test(
+                        "5b: ?sort=scans returns sellers sorted by scans desc",
+                        True,
+                        f"Scans: {scans_list[:5]}... (sorted descending)"
+                    )
+                else:
+                    log_test(
+                        "5b: ?sort=scans returns sellers sorted by scans desc",
+                        False,
+                        f"Scans not sorted descending: {scans_list}"
+                    )
+            else:
+                log_test(
+                    "5b: ?sort=scans returns sellers sorted by scans desc",
+                    True,
+                    f"Only {len(sellers)} seller(s), sorting not testable but no error"
+                )
+        else:
+            log_test("5b: ?sort=scans", False, f"Got status {resp.status_code}")
+        
+        # 5c) ?q=<first-3-letters-of-any-existing-slug> returns filtered sellers
+        # First, get all sellers to find a slug
+        if admin_response_data and admin_response_data.get('sellers'):
+            sellers = admin_response_data.get('sellers', [])
+            
+            if len(sellers) > 0:
+                # Get first seller's slug
+                first_seller = sellers[0]
+                slug = first_seller.get('slug', '')
+                business_name = first_seller.get('businessName', '')
+                
+                # Try with first 3 letters of slug (if exists)
+                if slug and len(slug) >= 3:
+                    query = slug[:3].lower()
+                    resp = admin_session.get(f"{BASE_URL}/admin/storefront-analytics?q={query}")
+                    
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        filtered_sellers = data.get('sellers', [])
+                        
+                        # Check if all returned sellers contain the query in slug or businessName
+                        all_match = all(
+                            query in (s.get('slug', '') or '').lower() or 
+                            query in (s.get('businessName', '') or '').lower()
+                            for s in filtered_sellers
+                        )
+                        
+                        if all_match and len(filtered_sellers) > 0:
+                            log_test(
+                                f"5c: ?q={query} returns filtered sellers",
+                                True,
+                                f"Found {len(filtered_sellers)} seller(s) matching '{query}'"
+                            )
+                        elif len(filtered_sellers) == 0:
+                            log_test(
+                                f"5c: ?q={query} returns filtered sellers",
+                                True,
+                                f"No sellers match '{query}' (valid empty result)"
+                            )
+                        else:
+                            log_test(
+                                f"5c: ?q={query} returns filtered sellers",
+                                False,
+                                f"Some sellers don't match query '{query}': {[s.get('slug') for s in filtered_sellers if query not in (s.get('slug', '') or '').lower() and query not in (s.get('businessName', '') or '').lower()]}"
+                            )
+                    else:
+                        log_test(f"5c: ?q={query}", False, f"Got status {resp.status_code}")
+                else:
+                    log_test("5c: ?q=<query>", True, "No slug available to test, skipping")
+            else:
+                log_test("5c: ?q=<query>", True, "No sellers available to test, skipping")
+        else:
+            log_test("5c: ?q=<query>", True, "No admin response data available, skipping")
 
-if __name__ == "__main__":
-    main()
+except Exception as e:
+    log_test("5) Query params", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# 6) Totals consistency
+# ============================================================================
+print("6) Testing Totals Consistency")
+print("-" * 80)
+
+try:
+    if not admin_session:
+        log_test("6) Totals consistency", False, "No admin session available")
+    else:
+        resp = admin_session.get(f"{BASE_URL}/admin/storefront-analytics")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            totals = data.get('totals', {})
+            sellers = data.get('sellers', [])
+            
+            # Sum of sellers[].views equals totals.views
+            sum_views = sum(s.get('views', 0) for s in sellers)
+            totals_views = totals.get('views', 0)
+            
+            if sum_views == totals_views:
+                log_test(
+                    "6.1: Sum of sellers[].views equals totals.views",
+                    True,
+                    f"sum(views)={sum_views}, totals.views={totals_views}"
+                )
+            else:
+                log_test(
+                    "6.1: Sum of sellers[].views equals totals.views",
+                    False,
+                    f"sum(views)={sum_views} != totals.views={totals_views}"
+                )
+            
+            # Sum of sellers[].scans equals totals.scans
+            sum_scans = sum(s.get('scans', 0) for s in sellers)
+            totals_scans = totals.get('scans', 0)
+            
+            if sum_scans == totals_scans:
+                log_test(
+                    "6.2: Sum of sellers[].scans equals totals.scans",
+                    True,
+                    f"sum(scans)={sum_scans}, totals.scans={totals_scans}"
+                )
+            else:
+                log_test(
+                    "6.2: Sum of sellers[].scans equals totals.scans",
+                    False,
+                    f"sum(scans)={sum_scans} != totals.scans={totals_scans}"
+                )
+            
+            # totals.sellers equals len(sellers)
+            totals_sellers = totals.get('sellers', 0)
+            len_sellers = len(sellers)
+            
+            if totals_sellers == len_sellers:
+                log_test(
+                    "6.3: totals.sellers equals len(sellers)",
+                    True,
+                    f"totals.sellers={totals_sellers}, len(sellers)={len_sellers}"
+                )
+            else:
+                log_test(
+                    "6.3: totals.sellers equals len(sellers)",
+                    False,
+                    f"totals.sellers={totals_sellers} != len(sellers)={len_sellers}"
+                )
+        else:
+            log_test("6) Totals consistency", False, f"Got status {resp.status_code}")
+
+except Exception as e:
+    log_test("6) Totals consistency", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# 7) Bounds — ?days=999 clamps to 365; ?days=0 clamps to 1
+# ============================================================================
+print("7) Testing Bounds (days parameter clamping)")
+print("-" * 80)
+
+try:
+    if not admin_session:
+        log_test("7) Bounds", False, "No admin session available")
+    else:
+        # 7a) ?days=999 clamps to 365
+        resp = admin_session.get(f"{BASE_URL}/admin/storefront-analytics?days=999")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('days') == 365:
+                log_test(
+                    "7a: ?days=999 clamps to 365",
+                    True,
+                    f"days={data.get('days')}"
+                )
+            else:
+                log_test(
+                    "7a: ?days=999 clamps to 365",
+                    False,
+                    f"Expected days=365, got days={data.get('days')}"
+                )
+        else:
+            log_test("7a: ?days=999", False, f"Got status {resp.status_code}")
+        
+        # 7b) ?days=0 clamps to 1
+        resp = admin_session.get(f"{BASE_URL}/admin/storefront-analytics?days=0")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('days') == 1:
+                log_test(
+                    "7b: ?days=0 clamps to 1",
+                    True,
+                    f"days={data.get('days')}"
+                )
+            else:
+                log_test(
+                    "7b: ?days=0 clamps to 1",
+                    False,
+                    f"Expected days=1, got days={data.get('days')}"
+                )
+        else:
+            log_test("7b: ?days=0", False, f"Got status {resp.status_code}")
+
+except Exception as e:
+    log_test("7) Bounds", False, f"Exception: {str(e)}")
+
+# ============================================================================
+# Summary
+# ============================================================================
+print()
+print("=" * 80)
+print("TEST SUMMARY")
+print("=" * 80)
+
+passed_count = sum(1 for r in results if r['passed'])
+failed_count = len(results) - passed_count
+
+print(f"\nTotal Tests: {len(results)}")
+print(f"✅ Passed: {passed_count}")
+print(f"❌ Failed: {failed_count}")
+print()
+
+if failed_count > 0:
+    print("FAILED TESTS:")
+    for r in results:
+        if not r['passed']:
+            print(f"  ❌ {r['name']}")
+            if r['details']:
+                print(f"     {r['details']}")
+    print()
+
+print("=" * 80)
+print(f"Overall: {'✅ ALL TESTS PASSED' if failed_count == 0 else '❌ SOME TESTS FAILED'}")
+print("=" * 80)

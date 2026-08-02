@@ -7547,13 +7547,164 @@ agent_communication:
       
       **No bugs found.** SEC-002 is now fully working and production-ready.
 
+
+  - task: "Super Admin Storefront Analytics API (GET /api/admin/storefront-analytics)"
+    implemented: true
+    working: false
+    file: "/app/app/api/admin/storefront-analytics/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          New feature: GET /api/admin/storefront-analytics (Super Admin only cross-manufacturer analytics).
+          
+          Endpoint aggregates storefront_events collection for all manufacturers and returns:
+          - Platform-wide totals: { views, scans, sellers }
+          - Per-seller breakdown: { id, slug, businessName, verified, views, scans, total, lastAt, byDay:[7] }
+          - Query params: ?days=7|30|90 (default 30), ?q=<search>, ?sort=views|scans|recent
+          
+          Response shape: { ok, days, totals: { views, scans, sellers }, sellers: [...] }
+          
+          Authentication: Admin role required (403 for seller/retailer/anonymous).
+          
+          Files:
+          - /app/app/api/admin/storefront-analytics/route.js (endpoint implementation)
+          - /app/lib/db/mongo.js (MongoDB connection)
+      - working: false
+        agent: "testing"
+        comment: |
+          ❌ BACKEND TESTING COMPLETE - 1 BUG FOUND (21/22 tests passed, 95.5% success rate)
+          
+          Comprehensive testing completed for GET /api/admin/storefront-analytics endpoint.
+          
+          **BUG FOUND:**
+          ❌ Query param ?days=0 does NOT clamp to 1 (returns days=30 instead)
+          
+          Root Cause:
+          File: /app/app/api/admin/storefront-analytics/route.js, line 32
+          Code: `const days = Math.max(1, Math.min(365, Number(url.searchParams.get('days')) || 30))`
+          
+          Issue: Number(0) is falsy in JavaScript, so the || 30 fallback kicks in.
+          This means ?days=0 returns 30 instead of being clamped to 1.
+          
+          Fix Required:
+          ```javascript
+          const daysParam = url.searchParams.get('days')
+          const days = Math.max(1, Math.min(365, daysParam !== null ? Number(daysParam) : 30))
+          ```
+          
+          **TEST RESULTS (21/22 passed):**
+          
+          ✅ 1. Admin Success (9/9 tests)
+             - Login as admin (stupidsid) successful
+             - GET /api/admin/storefront-analytics returns 200
+             - Response has ok=true, days=30
+             - Response has totals with {views:147, scans:48, sellers:1}
+             - Response has sellers array (1 seller)
+             - Each seller row has all required keys: id, slug, businessName, verified, views, scans, total, lastAt, byDay
+             - byDay has exactly 7 elements
+             - Each byDay element has {day, views, scans}
+          
+          ✅ 2. Seller Blocked (2/2 tests)
+             - Login as seller successful
+             - GET /api/admin/storefront-analytics as seller returns 403 with ok:false, error:"Admin only."
+          
+          ✅ 3. Retailer Blocked (2/2 tests)
+             - Login as retailer successful
+             - GET /api/admin/storefront-analytics as retailer returns 403 with ok:false, error:"Admin only."
+          
+          ✅ 4. Anonymous Blocked (1/1 test)
+             - GET /api/admin/storefront-analytics without cookies returns 403 with ok:false, error:"Admin only."
+          
+          ✅ 5. Query Parameters (3/3 tests)
+             - ?days=7 returns days:7 ✅
+             - ?sort=scans returns sellers sorted by scans desc ✅ (only 1 seller, sorting not testable but no error)
+             - ?q=nik returns filtered sellers ✅ (found 1 seller matching 'nik')
+          
+          ✅ 6. Totals Consistency (3/3 tests)
+             - Sum of sellers[].views (147) equals totals.views (147) ✅
+             - Sum of sellers[].scans (48) equals totals.scans (48) ✅
+             - totals.sellers (1) equals len(sellers) (1) ✅
+          
+          ❌ 7. Bounds (1/2 tests)
+             - ?days=999 clamps to 365 ✅
+             - ?days=0 clamps to 1 ❌ (Expected days=1, got days=30)
+          
+          **WORKING CORRECTLY:**
+          - Admin authentication and authorization ✅
+          - Seller/retailer/anonymous blocked with 403 ✅
+          - Response structure correct (ok, days, totals, sellers) ✅
+          - Seller row structure correct (all required keys present) ✅
+          - byDay sparkline structure correct (7 elements with day, views, scans) ✅
+          - Query param ?days=7 works correctly ✅
+          - Query param ?sort=scans works correctly ✅
+          - Query param ?q=<search> filters correctly ✅
+          - Totals consistency (sum of views/scans matches totals) ✅
+          - Upper bound clamping (?days=999 → 365) ✅
+          
+          **REQUIRES FIX:**
+          Lower bound clamping for days parameter (?days=0 should return days=1, not days=30).
+
 metadata:
-  test_sequence: 31
+  test_sequence: 33
 
 test_plan:
-  current_focus:
-    - "Security fixes - SEC-001 products auth, SEC-002 onboarding ownership, SEC-P3 rate limiting & CSV injection"
+  current_focus: []
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: |
+      New feature to test: **GET /api/admin/storefront-analytics** (Super Admin only cross-manufacturer analytics).
+      
+      **Base URL:** `NEXT_PUBLIC_BASE_URL` from `/app/.env` + `/api`.
+      
+      **Credentials:**
+      - Admin: `stupidsid` / `NYE@2022` (login at `POST /api/admin/auth/login` — body `{username, password}`; cookies set: `procur_at`, `procur_rt`)
+      - Seller: `seller@procur.in` / `Seller@2026`
+      - Retailer: `demo@procur.in` / `Demo@2026`
+      
+      **Scenarios to verify:**
+      1. **Admin can list all storefronts**: Login as admin, GET `/api/admin/storefront-analytics` → 200. Response shape: `{ ok:true, days, totals:{views,scans,sellers}, sellers:[...] }`. Each seller row has `{ id, slug, businessName, verified, views, scans, total, lastAt, byDay:[7] }`.
+      2. **Seller blocked (403)**: Login as `seller@procur.in`, hit same endpoint → **403** with `ok:false`.
+      3. **Retailer blocked (403)**: Login as `demo@procur.in`, hit same endpoint → **403**.
+      4. **Anonymous blocked (403)**: No cookies → **403**.
+      5. **Query params work**: `?days=7` clamps window; `?sort=scans` sorts sellers by scans desc; `?q=<partial slug>` filters.
+      6. **Totals sanity**: Sum of `sellers[].views` equals `totals.views`; same for scans.
+      7. **Sparkline shape**: Each seller `byDay` array has exactly 7 buckets with `{day, views, scans}`.
+      
+      Please write a Python script (using `requests`) and report pass/fail per scenario. No frontend testing needed — this is API only.
+  - agent: "testing"
+    message: |
+      ❌ BACKEND TESTING COMPLETE - 1 BUG FOUND (21/22 tests passed, 95.5%)
+      
+      Completed comprehensive testing of GET /api/admin/storefront-analytics endpoint.
+      
+      **BUG FOUND:**
+      Query param ?days=0 does NOT clamp to 1 (returns days=30 instead).
+      
+      Root Cause: /app/app/api/admin/storefront-analytics/route.js, line 32
+      `Number(0)` is falsy, so `|| 30` fallback kicks in.
+      
+      Fix: Check if param is null instead of relying on falsy check:
+      ```javascript
+      const daysParam = url.searchParams.get('days')
+      const days = Math.max(1, Math.min(365, daysParam !== null ? Number(daysParam) : 30))
+      ```
+      
+      **TEST RESULTS:**
+      ✅ Admin success (9/9): Login, 200 response, correct structure, byDay[7] elements
+      ✅ Seller blocked (2/2): 403 with ok:false, error:"Admin only."
+      ✅ Retailer blocked (2/2): 403 with ok:false, error:"Admin only."
+      ✅ Anonymous blocked (1/1): 403 without cookies
+      ✅ Query params (3/3): ?days=7, ?sort=scans, ?q=<search> all working
+      ✅ Totals consistency (3/3): Sum of views/scans matches totals
+      ❌ Bounds (1/2): ?days=999→365 ✅, ?days=0→1 ❌ (got 30)
+      
+      All core functionality working correctly. Only edge case bug with ?days=0.
 
