@@ -24,9 +24,10 @@ function json(payload, status = 200) {
 
 export async function GET(request) {
   const url = new URL(request.url)
-  const q     = url.searchParams.get('q')     || ''
-  const page  = Number(url.searchParams.get('page'))  || 1
-  const limit = Number(url.searchParams.get('limit')) || 24
-  const data = await listPublicStorefronts({ q, page, limit })
+  const q        = url.searchParams.get('q')        || ''
+  const category = url.searchParams.get('category') || ''
+  const page     = Number(url.searchParams.get('page'))  || 1
+  const limit    = Number(url.searchParams.get('limit')) || 24
+  const data = await listPublicStorefronts({ q, category, page, limit })
   return json({ ok: true, ...data })
 }
