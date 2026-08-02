@@ -296,22 +296,19 @@ export default function CategoryClient({ category, products, canSeePrice, siblin
                 <Link
                   key={sib.slug}
                   href={`/categories/${sib.slug}`}
-                  className={cn(
-                    'relative w-40 md:w-auto shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-br shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all group',
-                    sib.accent || 'from-slate-500 to-slate-700',
-                  )}
+                  className="group relative w-44 md:w-auto shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-white hover:border-blue-300 hover:shadow-lg hover:-translate-y-0.5 transition-all"
                 >
-                  <div className="absolute inset-0 opacity-25 pointer-events-none"
-                    style={{ backgroundImage: 'radial-gradient(circle at 30% 0%, rgba(255,255,255,0.4), transparent 40%), radial-gradient(circle at 90% 100%, rgba(0,0,0,0.15), transparent 45%)' }} />
-                  {/* Bottom-up dark scrim so white text is legible on ANY accent — even light gradients like Sandals/Slippers. */}
-                  <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent pointer-events-none" />
-                  <div className="relative p-4 h-24 flex flex-col justify-between text-white">
-                    <div className="h-8 w-8 rounded-lg bg-white/25 backdrop-blur grid place-items-center">
-                      <Package className="h-4 w-4" />
+                  {/* Left accent stripe using each category's brand gradient */}
+                  <div className={cn('absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b',
+                    sib.accent || 'from-slate-400 to-slate-600')} />
+                  <div className="pl-4 pr-3 py-3.5 flex items-center gap-3">
+                    <div className={cn('h-10 w-10 rounded-xl grid place-items-center shrink-0 bg-gradient-to-br text-white shadow-sm',
+                      sib.accent || 'from-slate-400 to-slate-600')}>
+                      <Package className="h-4 w-4" strokeWidth={2.5} />
                     </div>
-                    <div>
-                      <div className="text-sm font-bold leading-tight line-clamp-1">{sib.name}</div>
-                      <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-white/90">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900 leading-tight line-clamp-1 group-hover:text-blue-700 transition-colors">{sib.name}</div>
+                      <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 group-hover:text-blue-600 transition-colors">
                         Browse <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
                       </div>
                     </div>
