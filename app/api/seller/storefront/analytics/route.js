@@ -2,11 +2,12 @@
  * GET /api/seller/storefront/analytics
  * -------------------------------------
  * Returns view + scan counts and last-N days breakdown for the authenticated
- * manufacturer's own storefront. Auth: manufacturer only.
+ * manufacturer's own storefront, plus per-poster breakdown for the printed-QR
+ * campaign leaderboard. Auth: manufacturer only.
  */
 import { NextResponse } from 'next/server'
 import { getSessionFromCookies } from '@/lib/auth/session'
-import { getStorefrontAnalytics } from '@/lib/store/analytics-service'
+import { getStorefrontAnalytics, getPosterBreakdown } from '@/lib/store/analytics-service'
 
 function json(payload, status = 200) {
   return NextResponse.json(payload, {
@@ -22,6 +23,9 @@ export async function GET(request) {
   const url = new URL(request.url)
   const days = Math.max(1, Math.min(90, Number(url.searchParams.get('days')) || 7))
 
-  const data = await getStorefrontAnalytics(s.userId, days)
-  return json({ ok: true, ...data, days })
+  const [core, posters] = await Promise.all([
+    getStorefrontAnalytics(s.userId, days),
+    getPosterBreakdown(s.userId),
+  ])
+  return json({ ok: true, ...core, days, posters })
 }

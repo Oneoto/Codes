@@ -245,7 +245,7 @@ function StorefrontCard() {
         const r = await fetch(`/api/seller/storefront/analytics?days=${range}`, { credentials: 'include' })
         const d = await r.json()
         if (!alive) return
-        if (r.ok && d.ok) setAnalytics({ totals: d.totals, byDay: d.byDay })
+        if (r.ok && d.ok) setAnalytics({ totals: d.totals, byDay: d.byDay, posters: d.posters || [] })
       } catch {}
     }
     load()
@@ -482,6 +482,63 @@ function StorefrontCard() {
               </div>
             </div>
           </div>
+
+          {/* Per-poster leaderboard — surfaces which physical posters drive traffic. */}
+          {analytics && Array.isArray(analytics.posters) && analytics.posters.length > 0 && (
+            <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex items-baseline justify-between mb-3">
+                <div>
+                  <div className="text-sm font-bold text-slate-900">Poster performance</div>
+                  <div className="text-[11px] text-slate-500">Scans grouped by the poster ID baked into each printed QR code.</div>
+                </div>
+                <a href="/seller/storefront/poster" className="text-[11px] font-semibold text-blue-700 hover:text-blue-900">
+                  Generate new →
+                </a>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-slate-100">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-[10px] uppercase tracking-widest font-bold text-slate-500 bg-slate-50">
+                      <th className="text-left px-3 py-2">Poster ID</th>
+                      <th className="text-right px-3 py-2">Scans</th>
+                      <th className="text-right px-3 py-2 hidden sm:table-cell">Views</th>
+                      <th className="text-right px-3 py-2 hidden md:table-cell">First seen</th>
+                      <th className="text-right px-3 py-2">Last scan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.posters.slice(0, 10).map((p) => {
+                      const tag = p.tag
+                      return (
+                        <tr key={tag || '__none__'} className="border-t border-slate-100 hover:bg-slate-50/60">
+                          <td className="px-3 py-2">
+                            {tag ? (
+                              <span className="font-mono text-xs bg-blue-50 text-blue-800 border border-blue-200 rounded px-1.5 py-0.5">{tag}</span>
+                            ) : (
+                              <span className="text-xs text-slate-500 italic">No poster ID</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700">{p.scans}</td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-600 hidden sm:table-cell">{p.views}</td>
+                          <td className="px-3 py-2 text-right text-[11px] text-slate-500 hidden md:table-cell">
+                            {p.firstAt ? new Date(p.firstAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'}
+                          </td>
+                          <td className="px-3 py-2 text-right text-[11px] text-slate-500">
+                            {p.lastAt ? new Date(p.lastAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {analytics.posters.length > 10 && (
+                <div className="mt-2 text-[11px] text-slate-500 text-right">
+                  Showing top 10 · {analytics.posters.length} total posters tracked
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </motion.div>

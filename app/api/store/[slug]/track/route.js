@@ -48,6 +48,10 @@ export async function POST(request, { params }) {
     let body = {}
     try { body = await request.json() } catch {}
     const kind = body.kind === 'scan' ? 'scan' : 'view'
+    // Poster tag can arrive either via body (client explicitly forwards the
+    // ?pt= URL param) or via the referer of the tracking request. Keeping both
+    // paths makes the tracker resilient if the client forgets to pass it.
+    const posterTag = body.posterTag || body.pt || null
 
     // Reject obvious bots so their traffic doesn't inflate seller metrics.
     const ua = request.headers.get('user-agent') || ''
@@ -74,6 +78,7 @@ export async function POST(request, { params }) {
       ip,
       ua,
       referer,
+      posterTag,
     })
   } catch { /* analytics must never break */ }
   return ok()

@@ -73,15 +73,21 @@ export default function StorefrontClient({ seller, products, canSeePrice = false
   useEffect(() => {
     if (!seller?.slug) return
     let cancelled = false
-    const kind = new URLSearchParams(window.location.search).get('src') === 'qr' ? 'scan' : 'view'
-    const key = `procur.st.${seller.slug}.${kind}`
+    const params = new URLSearchParams(window.location.search)
+    const kind = params.get('src') === 'qr' ? 'scan' : 'view'
+    // Poster tag from the printed QR code (e.g. ?pt=shop-delhi). Kept as-is
+    // on the client; the server normalises it once before recording.
+    const posterTag = params.get('pt') || null
+    // Sessionstore key is scoped by poster tag too so a visitor arriving from
+    // two different physical posters in one session gets both counted.
+    const key = `procur.st.${seller.slug}.${kind}.${posterTag || 'none'}`
     if (sessionStorage.getItem(key)) return
     sessionStorage.setItem(key, '1')
     fetch(`/api/store/${encodeURIComponent(seller.slug)}/track`, {
       method: 'POST',
       credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind }),
+      body: JSON.stringify({ kind, posterTag }),
       keepalive: true,
     }).catch(() => { if (!cancelled) sessionStorage.removeItem(key) })
     return () => { cancelled = true }
