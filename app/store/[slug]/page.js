@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { getSellerBySlug, getPublicProductsForSeller } from '@/lib/store/slug-service'
-import { getSessionFromCookies } from '@/lib/auth/session'
+import Header from '@/components/nav/Header'
+import Footer from '@/components/nav/Footer'
 import StorefrontClient from './StorefrontClient'
 
 /**
@@ -8,7 +9,10 @@ import StorefrontClient from './StorefrontClient'
  * -----------------------------------------
  * Server component: SSR fetches seller + product list so pages are shareable
  * previews (WhatsApp / Twitter / Google will see real content).  All
- * interactive bits (Copy Link, Filter, etc.) live in the client component.
+ * interactive bits (Copy Link, Filter, share) live in the client component.
+ *
+ * The page is wrapped in the site-wide <Header /> and <Footer /> so this
+ * storefront lives inside the same shell as the marketing site.
  */
 export async function generateMetadata({ params }) {
   const { slug } = await params
@@ -41,5 +45,11 @@ export default async function StorefrontPage({ params }) {
     const { mrp, retailerPrice, price, ...rest } = p || {}
     return rest
   })
-  return <StorefrontClient seller={seller} products={products} canSeePrice={canSeePrice} />
+  return (
+    <>
+      <Header />
+      <StorefrontClient seller={seller} products={products} canSeePrice={canSeePrice} />
+      <Footer />
+    </>
+  )
 }
