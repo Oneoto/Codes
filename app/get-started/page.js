@@ -1198,13 +1198,11 @@ function GetStartedPage() {
       // Clear the local draft so a returning user doesn't see the wizard again.
       try { localStorage.removeItem(STORAGE_KEY) } catch {}
       setSaving(false)
-      setDone(true)
-      // Small delay so the confetti + welcome screen shows before the redirect.
-      setTimeout(() => {
-        if (j.redirect && typeof window !== 'undefined') {
-          window.location.href = j.redirect
-        }
-      }, 2500)
+      // Redirect straight to the role-specific dashboard so the new user
+      // lands where they can actually work — the confetti "welcome" screen
+      // was pretty but slowed manufacturers down from seeing their store.
+      const target = j.redirect || (role === 'manufacturer' ? '/seller/dashboard' : '/retailer/explore')
+      if (typeof window !== 'undefined') window.location.href = target
     } catch (e) {
       setSaving(false)
       alert('Network error while creating your account. Please try again.')
