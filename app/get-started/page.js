@@ -59,7 +59,16 @@ const getStepLabels = (role) => (role === 'manufacturer' ? MANUFACTURER_STEP_LAB
 const getTotalSteps = (role) => (role === 'manufacturer' ? 3 : 4)
 
 /* ------------------------------ SCHEMAS ------------------------------ */
-const manufacturerSchema = z.object({
+const passwordFields = {
+  password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password too long'),
+  confirmPassword: z.string(),
+}
+const withPasswordCheck = (schema) => schema.refine(
+  (v) => v.password === v.confirmPassword,
+  { message: 'Passwords do not match', path: ['confirmPassword'] },
+)
+
+const manufacturerSchema = withPasswordCheck(z.object({
   businessName: z.string().min(2, 'Business name is required'),
   gst: z.string().length(15, 'GST must be 15 characters').regex(/^[0-9A-Z]+$/, 'Invalid GST'),
   pan: z.string().length(10, 'PAN must be 10 characters'),
@@ -72,9 +81,10 @@ const manufacturerSchema = z.object({
   // Slim onboarding — profile fields moved out to be captured later in the Seller
   // dashboard. Only core KYC data is required to go live.
   website: z.string().url('Invalid URL').optional().or(z.literal('')),
-})
+  ...passwordFields,
+}))
 
-const retailerSchema = z.object({
+const retailerSchema = withPasswordCheck(z.object({
   businessName: z.string().min(2, 'Business name is required'),
   gst: z.string().length(15, 'GST must be 15 characters').regex(/^[0-9A-Z]+$/, 'Invalid GST'),
   ownerName: z.string().min(2, 'Owner name is required'),
@@ -87,7 +97,8 @@ const retailerSchema = z.object({
   yearsInBusiness: z.string().min(1, 'Required'),
   monthlyVolume: z.string().min(1, 'Required'),
   preferredCategories: z.array(z.string()).min(1, 'Select at least one category'),
-})
+  ...passwordFields,
+}))
 
 /* ------------------------------ UI ATOMS ------------------------------ */
 function FloatingInput({ label, error, icon: Icon, hint, className, ...props }) {
@@ -632,6 +643,38 @@ function Step2Info({ role, data, setData, next, prev }) {
 
         <Card className="mt-5 rounded-3xl border-slate-200 shadow-sm">
           <CardContent className="p-6">
+            <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2"><Lock className="h-5 w-5 text-blue-600" /> Set your login password</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              You&rsquo;ll use your email + this password to sign in on <span className="font-mono text-slate-700">/login</span> after signup. Minimum 8 characters.
+            </p>
+            <div className="grid md:grid-cols-2 gap-4">
+              <FloatingInput
+                label="Password"
+                type="password"
+                icon={Lock}
+                {...register('password')}
+                value={values.password || ''}
+                onChange={(e) => setValue('password', e.target.value, { shouldValidate: true })}
+                error={errors.password?.message}
+                hint="At least 8 characters"
+                autoComplete="new-password"
+              />
+              <FloatingInput
+                label="Confirm password"
+                type="password"
+                icon={Lock}
+                {...register('confirmPassword')}
+                value={values.confirmPassword || ''}
+                onChange={(e) => setValue('confirmPassword', e.target.value, { shouldValidate: true })}
+                error={errors.confirmPassword?.message}
+                autoComplete="new-password"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="mt-5 rounded-3xl border-slate-200 shadow-sm">
+          <CardContent className="p-6">
             <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2"><MapPin className="h-5 w-5 text-blue-600" /> {role === 'manufacturer' ? 'Factory Address' : 'Store Address'}</h3>
             <div className="grid md:grid-cols-2 gap-4">
               <div className="md:col-span-2">
@@ -1128,9 +1171,44 @@ function GetStartedPage() {
 
   async function finish() {
     setSaving(true)
+    // Persist a final snapshot with completed status.
     await persist({ status: 'completed', completedAt: new Date().toISOString() })
-    setSaving(false)
-    setDone(true)
+
+    // Finalize: create real user account, copy KYC data, issue session so user
+    // is auto-logged in. `info.password` was captured on Step 2 alongside the
+    // rest of the business data.
+    try {
+      const r = await fetch('/api/onboarding/finalize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: savedId,
+          role,
+          info,
+          profile,
+          password: info.password,
+        }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.ok) {
+        setSaving(false)
+        alert(j.error || 'Could not create your account. Please try again or contact support.')
+        return
+      }
+      // Clear the local draft so a returning user doesn't see the wizard again.
+      try { localStorage.removeItem(STORAGE_KEY) } catch {}
+      setSaving(false)
+      setDone(true)
+      // Small delay so the confetti + welcome screen shows before the redirect.
+      setTimeout(() => {
+        if (j.redirect && typeof window !== 'undefined') {
+          window.location.href = j.redirect
+        }
+      }, 2500)
+    } catch (e) {
+      setSaving(false)
+      alert('Network error while creating your account. Please try again.')
+    }
   }
 
   if (done) return (
