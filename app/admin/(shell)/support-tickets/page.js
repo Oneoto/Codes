@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   LifeBuoy, Search, Loader2, Mail, User, ChevronDown, ChevronRight, Save, Trash2, Clock,
+  MessageSquare, Send, AlertTriangle,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -27,6 +28,8 @@ export default function AdminSupportTicketsPage() {
   const [expanded, setExpanded] = useState({})
   const [drafts, setDrafts]     = useState({})
   const [saving, setSaving]     = useState({})
+  const [replyDraft, setReplyDraft] = useState({}) // ticketId -> string
+  const [replying, setReplying]     = useState({}) // ticketId -> bool
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -67,6 +70,29 @@ export default function AdminSupportTicketsPage() {
       if (r.ok && d.ok) { toast.success('Deleted'); setData((s) => ({ ...s, items: s.items.filter((t) => t.id !== id) })) }
       else toast.error(d.error || 'Delete failed')
     } catch { toast.error('Network error') } finally { setSaving((m) => ({ ...m, [id]: false })) }
+  }
+
+  async function sendReply(id) {
+    const message = (replyDraft[id] || '').trim()
+    if (message.length < 5) { toast.error('Reply must be at least 5 characters'); return }
+    setReplying((m) => ({ ...m, [id]: true }))
+    try {
+      const r = await fetch(`/api/admin/support-tickets/${id}/reply`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+      })
+      const d = await r.json()
+      if (r.ok && d.ok) {
+        // Refresh this row + counts.
+        setData((s) => ({ ...s, items: s.items.map((t) => t.id === id ? d.ticket : t) }))
+        setReplyDraft((m) => ({ ...m, [id]: '' }))
+        if (d.reply.emailed) toast.success('Reply sent — email delivered')
+        else toast.warning('Reply saved, but email delivery failed. Check RESEND logs.')
+      } else {
+        toast.error(d.error || 'Reply failed')
+      }
+    } catch { toast.error('Network error') } finally { setReplying((m) => ({ ...m, [id]: false })) }
   }
 
   function fmtDate(iso) {
@@ -149,6 +175,67 @@ export default function AdminSupportTicketsPage() {
                     {isOpen && (
                       <div className="mt-3 ml-7 space-y-3">
                         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap">{t.message}</div>
+
+                        {/* Reply thread */}
+                        {Array.isArray(t.replies) && t.replies.length > 0 && (
+                          <div className="space-y-2">
+                            <div className="text-[10px] uppercase font-bold text-slate-500 tracking-widest inline-flex items-center gap-1.5">
+                              <MessageSquare className="h-3 w-3" /> Reply thread &middot; {t.replies.length}
+                            </div>
+                            {t.replies.map((rp) => (
+                              <div key={rp.id} className="rounded-xl bg-orange-50/60 border border-orange-200 p-3">
+                                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                                  <div className="inline-flex items-center gap-1.5 font-semibold text-orange-900">
+                                    <div className="h-5 w-5 rounded-md bg-gradient-to-br from-orange-500 to-pink-500 text-white grid place-items-center text-[9px] font-bold">
+                                      {(rp.adminName || 'P').charAt(0).toUpperCase()}
+                                    </div>
+                                    {rp.adminName || 'Procur Support'}
+                                  </div>
+                                  <div className="inline-flex items-center gap-2">
+                                    <span>{fmtDate(rp.at)}</span>
+                                    {rp.emailed ? (
+                                      <span className="inline-flex items-center gap-0.5 text-emerald-700 font-bold">
+                                        <Mail className="h-3 w-3" /> emailed
+                                      </span>
+                                    ) : (
+                                      <span title={rp.emailError || 'Email not delivered'}
+                                        className="inline-flex items-center gap-0.5 text-red-700 font-bold">
+                                        <AlertTriangle className="h-3 w-3" /> not sent
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="mt-2 text-sm text-slate-800 whitespace-pre-wrap">{rp.message}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Compose reply */}
+                        <div className="rounded-xl border border-slate-200 bg-white p-3">
+                          <div className="text-[10px] uppercase font-bold text-slate-500 tracking-widest mb-1.5 inline-flex items-center gap-1.5">
+                            <Send className="h-3 w-3" /> Send a reply to {t.email}
+                          </div>
+                          <textarea
+                            value={replyDraft[t.id] || ''}
+                            onChange={(e) => setReplyDraft((m) => ({ ...m, [t.id]: e.target.value }))}
+                            rows={3}
+                            placeholder="Write a helpful reply. The user will receive this as an email from Procur Support."
+                            className="w-full rounded-md border border-slate-200 p-2 text-sm focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-100"
+                            maxLength={6000}
+                          />
+                          <div className="mt-2 flex items-center justify-between">
+                            <div className="text-[11px] text-slate-500">
+                              {(replyDraft[t.id] || '').length}/6000 &middot; Sent via Resend, from support@procur.in
+                            </div>
+                            <Button size="sm" className="rounded-lg bg-orange-500 hover:bg-orange-600 text-white"
+                              disabled={replying[t.id] || (replyDraft[t.id] || '').trim().length < 5}
+                              onClick={() => sendReply(t.id)}>
+                              {replying[t.id] ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Sending…</> : <><Send className="h-3.5 w-3.5 mr-1.5" /> Send reply</>}
+                            </Button>
+                          </div>
+                        </div>
+
                         <div className="grid md:grid-cols-2 gap-3">
                           <label className="block">
                             <div className="text-[10px] uppercase font-bold text-slate-500 tracking-widest mb-1">Status</div>
