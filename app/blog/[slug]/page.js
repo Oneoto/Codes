@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Clock, User } from 'lucide-react'
 import Header from '@/components/nav/Header'
 import Footer from '@/components/nav/Footer'
 import BlogShareRow from './BlogShareRow'
+import BlogFeaturedManufacturers from './BlogFeaturedManufacturers'
 import { Button } from '@/components/ui/button'
 import { BLOG_POSTS, BLOG_CATEGORIES } from '@/lib/data/blog-posts'
 
@@ -177,6 +178,9 @@ export default async function BlogPostPage({ params }) {
             </div>
           </aside>
         </article>
+
+        {/* ============ FEATURED MANUFACTURERS ============ */}
+        <BlogFeaturedManufacturers />
 
         {/* ============ MORE STORIES ============ */}
         {related.length > 0 && (
