@@ -41,14 +41,9 @@ export default function TopNavbar({ user, onOpenMobileMenu, showCart = true }) {
     pathname?.startsWith('/seller')   ? '/seller'   :
     pathname?.startsWith('/retailer') ? '/retailer' :
     '/seller'
+  const profileHref  = `${rolePrefix}/profile`
   const settingsHref = `${rolePrefix}/settings`
-  // Support opens the user's mail client with a pre-filled subject + a body
-  // that carries the signed-in email so our support desk can identify them.
-  const supportSubject = encodeURIComponent('Procur support — need help')
-  const supportBody    = encodeURIComponent(
-    `Hi Procur team,\n\n[Describe your issue here]\n\n— ${user?.name || ''}${user?.email ? ` (${user.email})` : ''}`,
-  )
-  const supportHref = `mailto:support@procur.in?subject=${supportSubject}&body=${supportBody}`
+  const supportHref  = '/support'
 
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
@@ -114,13 +109,13 @@ export default function TopNavbar({ user, onOpenMobileMenu, showCart = true }) {
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
-                <Link href={settingsHref}><User className="h-4 w-4 mr-2" /> Profile</Link>
+                <Link href={profileHref}><User className="h-4 w-4 mr-2" /> Profile</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href={settingsHref}><Settings className="h-4 w-4 mr-2" /> Business Settings</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <a href={supportHref}><LifeBuoy className="h-4 w-4 mr-2" /> Support</a>
+                <Link href={supportHref}><LifeBuoy className="h-4 w-4 mr-2" /> Support</Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={logout} className="text-red-600 focus:text-red-700">
