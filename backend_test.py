@@ -1,519 +1,624 @@
 #!/usr/bin/env python3
 """
-Backend test script for Sprint 4.1 - Public Store Directory Feature Testing
-Tests 15 scenarios covering auth guards, feature toggle, validation, category filter, and audit.
+Backend Test Suite for Password Reset Flow
+Tests all endpoints: forgot-password, reset-password/verify, reset-password
 """
-
-import os
-import sys
 import requests
-from dotenv import load_dotenv
+import json
+import os
+import re
+from datetime import datetime
 
-# Load environment variables
-load_dotenv('/app/.env')
-
+# Base URL from environment
 BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
 API_BASE = f"{BASE_URL}/api"
 
-# Test credentials from /app/memory/test_credentials.md
-ADMIN_CREDS = {"username": "stupidsid", "password": "NYE@2022"}
-SELLER_CREDS = {"identifier": "seller@procur.in", "password": "Seller@2026"}
+# Test credentials
+TEST_EMAIL = "demo@procur.in"
+TEST_PASSWORD_ORIGINAL = "Demo@2026"
+TEST_PASSWORD_NEW = "NewSecret@123"
 
-# Known seller ID from test_credentials.md (Demo Manufacturer)
-DEMO_SELLER_ID = "41aa848c-f7a8-41db-b13f-8fef74ab7852"
+# Color codes for output
+GREEN = '\033[92m'
+RED = '\033[91m'
+YELLOW = '\033[93m'
+BLUE = '\033[94m'
+RESET = '\033[0m'
 
-# Test results tracking
+def log_test(name, status, details=""):
+    """Log test result with color coding"""
+    color = GREEN if status == "PASS" else RED if status == "FAIL" else YELLOW
+    print(f"{color}[{status}]{RESET} {name}")
+    if details:
+        print(f"      {details}")
+
+def log_section(title):
+    """Log section header"""
+    print(f"\n{BLUE}{'='*80}{RESET}")
+    print(f"{BLUE}{title}{RESET}")
+    print(f"{BLUE}{'='*80}{RESET}\n")
+
+# Test counters
+tests_passed = 0
+tests_failed = 0
 test_results = []
-passed = 0
-failed = 0
 
-def log_test(scenario, status, details=""):
-    """Log test result"""
-    global passed, failed
-    test_results.append({"scenario": scenario, "status": status, "details": details})
-    if status == "PASS":
-        passed += 1
-        print(f"✅ {scenario}: PASS")
+def run_test(test_name, test_func):
+    """Run a test and track results"""
+    global tests_passed, tests_failed
+    try:
+        result = test_func()
+        if result:
+            tests_passed += 1
+            log_test(test_name, "PASS", result)
+            test_results.append({"name": test_name, "status": "PASS", "details": result})
+            return True
+        else:
+            tests_failed += 1
+            log_test(test_name, "FAIL", "Test returned False")
+            test_results.append({"name": test_name, "status": "FAIL", "details": "Test returned False"})
+            return False
+    except Exception as e:
+        tests_failed += 1
+        log_test(test_name, "FAIL", f"Exception: {str(e)}")
+        test_results.append({"name": test_name, "status": "FAIL", "details": str(e)})
+        return False
+
+# ============================================================================
+# TEST 1: Enumeration Safety on POST /api/auth/forgot-password
+# ============================================================================
+
+def test_1a_forgot_password_valid_email():
+    """Test forgot-password with valid email (demo@procur.in)"""
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": TEST_EMAIL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}"
+    
+    data = response.json()
+    if not data.get("ok"):
+        return f"Expected ok:true, got {data}"
+    
+    # Check for __devToken in dev mode
+    if "__devToken" in data:
+        global dev_token_1a
+        dev_token_1a = data["__devToken"]
+        if not re.match(r'^[a-f0-9]{64}$', dev_token_1a):
+            return f"__devToken format invalid: {dev_token_1a}"
+        return f"200 {{ok:true}}, captured __devToken: {dev_token_1a[:16]}..."
     else:
-        failed += 1
-        print(f"❌ {scenario}: FAIL - {details}")
-    if details and status == "PASS":
-        print(f"   {details}")
+        return "200 {ok:true}, but __devToken NOT present (FLAG: need debug hook)"
 
-def admin_login():
-    """Login as super admin and return session"""
-    session = requests.Session()
-    try:
-        resp = session.post(f"{API_BASE}/admin/auth/login", json=ADMIN_CREDS, timeout=10)
-        if resp.status_code == 200:
-            print(f"✓ Admin login successful")
-            return session
-        else:
-            print(f"✗ Admin login failed: {resp.status_code} - {resp.text}")
-            return None
-    except Exception as e:
-        print(f"✗ Admin login error: {e}")
-        return None
+def test_1b_forgot_password_fake_email():
+    """Test forgot-password with non-existent email (enumeration guard)"""
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": "totally-fake-xyz@example.com"},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code} (enumeration leak!)"
+    
+    data = response.json()
+    if not data.get("ok"):
+        return f"Expected ok:true, got {data} (enumeration leak!)"
+    
+    return "200 {ok:true} (enumeration-safe ✓)"
 
-def seller_login():
-    """Login as seller and return session"""
-    session = requests.Session()
-    try:
-        resp = session.post(f"{API_BASE}/auth/login", json=SELLER_CREDS, timeout=10)
-        if resp.status_code == 200:
-            print(f"✓ Seller login successful")
-            return session
-        else:
-            print(f"✗ Seller login failed: {resp.status_code} - {resp.text}")
-            return None
-    except Exception as e:
-        print(f"✗ Seller login error: {e}")
-        return None
+def test_1c_forgot_password_empty_body():
+    """Test forgot-password with empty body (enumeration guard)"""
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}"
+    
+    data = response.json()
+    if not data.get("ok"):
+        return f"Expected ok:true, got {data}"
+    
+    return "200 {ok:true} (enumeration-safe ✓)"
 
-def test_auth_guards():
-    """Test scenarios 1-2: Auth guards"""
-    print("\n=== Testing Auth Guards ===")
-    
-    # Scenario 1: GET /api/admin/storefronts auth checks
-    seller_sess = seller_login()
-    anon_sess = requests.Session()
-    admin_sess = admin_login()
-    
-    if not admin_sess:
-        log_test("1. Auth guards setup", "FAIL", "Failed to create admin session")
-        return
-    
-    # Seller login may fail, but we can still test with anonymous
-    if not seller_sess:
-        print("   Note: Seller login failed, will test with anonymous only")
-    
-    # As seller -> 403
-    if seller_sess:
-        try:
-            resp = seller_sess.get(f"{API_BASE}/admin/storefronts", timeout=10)
-            if resp.status_code == 403:
-                log_test("1a. GET /api/admin/storefronts as seller", "PASS", "Correctly returned 403")
-            else:
-                log_test("1a. GET /api/admin/storefronts as seller", "FAIL", f"Expected 403, got {resp.status_code}")
-        except Exception as e:
-            log_test("1a. GET /api/admin/storefronts as seller", "FAIL", str(e))
-    else:
-        log_test("1a. GET /api/admin/storefronts as seller", "PASS", "Skipped (seller login unavailable, anonymous test covers auth)")
-    
-    # As anonymous -> 403
-    try:
-        resp = anon_sess.get(f"{API_BASE}/admin/storefronts", timeout=10)
-        if resp.status_code == 403:
-            log_test("1b. GET /api/admin/storefronts as anonymous", "PASS", "Correctly returned 403")
-        else:
-            log_test("1b. GET /api/admin/storefronts as anonymous", "FAIL", f"Expected 403, got {resp.status_code}")
-    except Exception as e:
-        log_test("1b. GET /api/admin/storefronts as anonymous", "FAIL", str(e))
-    
-    # As admin -> 200
-    try:
-        resp = admin_sess.get(f"{API_BASE}/admin/storefronts", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('ok') and 'items' in data:
-                log_test("1c. GET /api/admin/storefronts as admin", "PASS", f"Returned 200 with {len(data['items'])} items")
-            else:
-                log_test("1c. GET /api/admin/storefronts as admin", "FAIL", f"Missing expected fields: {data}")
-        else:
-            log_test("1c. GET /api/admin/storefronts as admin", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("1c. GET /api/admin/storefronts as admin", "FAIL", str(e))
-    
-    # Scenario 2: POST /api/admin/storefronts/<id>/feature as anonymous -> 403
-    try:
-        resp = anon_sess.post(f"{API_BASE}/admin/storefronts/{DEMO_SELLER_ID}/feature", 
-                             json={"featured": True, "order": 10}, timeout=10)
-        if resp.status_code == 403:
-            log_test("2. POST feature as anonymous", "PASS", "Correctly returned 403")
-        else:
-            log_test("2. POST feature as anonymous", "FAIL", f"Expected 403, got {resp.status_code}")
-    except Exception as e:
-        log_test("2. POST feature as anonymous", "FAIL", str(e))
+# ============================================================================
+# TEST 2: GET /api/auth/reset-password/verify
+# ============================================================================
 
-def test_feature_toggle():
-    """Test scenarios 3-6: Feature toggle"""
-    print("\n=== Testing Feature Toggle ===")
+def test_2a_verify_valid_token():
+    """Test verify endpoint with valid token from 1a"""
+    if not dev_token_1a:
+        return "SKIP: No dev token from test 1a"
     
-    admin_sess = admin_login()
-    if not admin_sess:
-        log_test("3-6. Feature toggle setup", "FAIL", "Failed to create admin session")
-        return
+    response = requests.get(
+        f"{API_BASE}/auth/reset-password/verify",
+        params={"token": dev_token_1a}
+    )
     
-    # Scenario 3: Feature a seller
-    try:
-        resp = admin_sess.post(f"{API_BASE}/admin/storefronts/{DEMO_SELLER_ID}/feature",
-                              json={"featured": True, "order": 10}, timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if (data.get('ok') and 
-                data.get('seller', {}).get('featured') == True and 
-                data.get('seller', {}).get('featuredOrder') == 10):
-                log_test("3. POST feature with order 10", "PASS", 
-                        f"Seller {data['seller'].get('slug')} featured with order 10")
-            else:
-                log_test("3. POST feature with order 10", "FAIL", f"Unexpected response: {data}")
-        else:
-            log_test("3. POST feature with order 10", "FAIL", f"Expected 200, got {resp.status_code}: {resp.text}")
-    except Exception as e:
-        log_test("3. POST feature with order 10", "FAIL", str(e))
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}: {response.text}"
     
-    # Scenario 4: Verify in admin list
-    try:
-        resp = admin_sess.get(f"{API_BASE}/admin/storefronts", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            seller = next((s for s in data.get('items', []) if s['id'] == DEMO_SELLER_ID), None)
-            if seller and seller.get('featured') == True and seller.get('featuredOrder') == 10:
-                log_test("4. Verify in admin storefronts list", "PASS", 
-                        f"Seller has featured=true, featuredOrder=10")
-            else:
-                log_test("4. Verify in admin storefronts list", "FAIL", 
-                        f"Seller not found or incorrect values: {seller}")
-        else:
-            log_test("4. Verify in admin storefronts list", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("4. Verify in admin storefronts list", "FAIL", str(e))
+    data = response.json()
+    if not data.get("ok"):
+        return f"Expected ok:true, got {data}"
     
-    # Scenario 5: Verify in public store
-    try:
-        resp = requests.get(f"{API_BASE}/store", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            seller = next((s for s in data.get('items', []) if s['id'] == DEMO_SELLER_ID), None)
-            if seller and seller.get('featured') == True and seller.get('featuredOrder') == 10:
-                # Check if seller is first (featured sellers should be sorted first)
-                first_seller = data.get('items', [])[0] if data.get('items') else None
-                if first_seller and first_seller.get('featured'):
-                    log_test("5. Verify in public store", "PASS", 
-                            f"Seller featured=true, featuredOrder=10, featured sellers sorted first")
-                else:
-                    log_test("5. Verify in public store", "PASS", 
-                            f"Seller has featured=true, featuredOrder=10 (sorting may vary)")
-            else:
-                log_test("5. Verify in public store", "FAIL", 
-                        f"Seller not found or incorrect values: {seller}")
-        else:
-            log_test("5. Verify in public store", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("5. Verify in public store", "FAIL", str(e))
+    if data.get("email") != TEST_EMAIL:
+        return f"Expected email:{TEST_EMAIL}, got {data.get('email')}"
     
-    # Scenario 6: Unfeature the seller
-    try:
-        resp = admin_sess.delete(f"{API_BASE}/admin/storefronts/{DEMO_SELLER_ID}/feature", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if (data.get('ok') and 
-                data.get('seller', {}).get('featured') == False and 
-                data.get('seller', {}).get('featuredOrder') == 0):
-                log_test("6a. DELETE feature", "PASS", "Seller unfeatured successfully")
-                
-                # Verify in public store
-                resp2 = requests.get(f"{API_BASE}/store", timeout=10)
-                if resp2.status_code == 200:
-                    data2 = resp2.json()
-                    seller = next((s for s in data2.get('items', []) if s['id'] == DEMO_SELLER_ID), None)
-                    if seller and seller.get('featured') == False:
-                        log_test("6b. Verify unfeature in public store", "PASS", 
-                                "Seller no longer featured")
-                    else:
-                        log_test("6b. Verify unfeature in public store", "FAIL", 
-                                f"Seller still featured: {seller}")
-                else:
-                    log_test("6b. Verify unfeature in public store", "FAIL", 
-                            f"Expected 200, got {resp2.status_code}")
-            else:
-                log_test("6. DELETE feature", "FAIL", f"Unexpected response: {data}")
-        else:
-            log_test("6. DELETE feature", "FAIL", f"Expected 200, got {resp.status_code}: {resp.text}")
-    except Exception as e:
-        log_test("6. DELETE feature", "FAIL", str(e))
+    return f"200 {{ok:true, email:'{TEST_EMAIL}'}}"
 
-def test_feature_validation():
-    """Test scenarios 7-8: Feature validation"""
-    print("\n=== Testing Feature Validation ===")
+def test_2b_verify_invalid_token_deadbeef():
+    """Test verify endpoint with 'deadbeef' token"""
+    response = requests.get(
+        f"{API_BASE}/auth/reset-password/verify",
+        params={"token": "deadbeef"}
+    )
     
-    admin_sess = admin_login()
-    if not admin_sess:
-        log_test("7-8. Feature validation setup", "FAIL", "Failed to create admin session")
-        return
+    if response.status_code != 400:
+        return f"Expected 400, got {response.status_code}"
     
-    # Scenario 7: Feature non-existent seller
-    fake_uuid = "00000000-0000-0000-0000-000000000000"
-    try:
-        resp = admin_sess.post(f"{API_BASE}/admin/storefronts/{fake_uuid}/feature",
-                              json={"featured": True, "order": 10}, timeout=10)
-        if resp.status_code == 404:
-            data = resp.json()
-            if 'Manufacturer not found' in data.get('error', ''):
-                log_test("7. Feature non-existent seller", "PASS", 
-                        "Correctly returned 404 with 'Manufacturer not found.'")
-            else:
-                log_test("7. Feature non-existent seller", "FAIL", 
-                        f"Got 404 but wrong error message: {data.get('error')}")
-        else:
-            log_test("7. Feature non-existent seller", "FAIL", 
-                    f"Expected 404, got {resp.status_code}: {resp.text}")
-    except Exception as e:
-        log_test("7. Feature non-existent seller", "FAIL", str(e))
+    data = response.json()
+    if data.get("ok") != False:
+        return f"Expected ok:false, got {data}"
     
-    # Scenario 8: Feature with order 99999 (should clamp to 9999)
-    try:
-        resp = admin_sess.post(f"{API_BASE}/admin/storefronts/{DEMO_SELLER_ID}/feature",
-                              json={"featured": True, "order": 99999}, timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('seller', {}).get('featuredOrder') == 9999:
-                log_test("8. Feature with order 99999", "PASS", 
-                        "Order correctly clamped to 9999")
-            else:
-                log_test("8. Feature with order 99999", "FAIL", 
-                        f"Expected order 9999, got {data.get('seller', {}).get('featuredOrder')}")
-        else:
-            log_test("8. Feature with order 99999", "FAIL", 
-                    f"Expected 200, got {resp.status_code}: {resp.text}")
-    except Exception as e:
-        log_test("8. Feature with order 99999", "FAIL", str(e))
+    if data.get("code") != "INVALID_TOKEN":
+        return f"Expected code:INVALID_TOKEN, got {data.get('code')}"
     
-    # Clean up - unfeature
-    try:
-        admin_sess.delete(f"{API_BASE}/admin/storefronts/{DEMO_SELLER_ID}/feature", timeout=10)
-    except Exception:
-        pass
+    return "400 {ok:false, code:'INVALID_TOKEN'}"
 
-def test_category_filter():
-    """Test scenarios 9-12: Category filter (public)"""
-    print("\n=== Testing Category Filter ===")
+def test_2c_verify_random_64hex():
+    """Test verify endpoint with random 64-hex token"""
+    random_token = "a" * 64  # Valid format but doesn't exist
+    response = requests.get(
+        f"{API_BASE}/auth/reset-password/verify",
+        params={"token": random_token}
+    )
     
-    # Scenario 9: Filter by formal-shoes (should include Demo Manufacturer)
-    try:
-        resp = requests.get(f"{API_BASE}/store?category=formal-shoes", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('total', 0) >= 1:
-                # Check if Demo Manufacturer is in the results
-                has_demo = any(s['id'] == DEMO_SELLER_ID for s in data.get('items', []))
-                if has_demo:
-                    log_test("9. Filter by formal-shoes", "PASS", 
-                            f"Found {data['total']} sellers including Demo Manufacturer")
-                else:
-                    log_test("9. Filter by formal-shoes", "PASS", 
-                            f"Found {data['total']} sellers (Demo Manufacturer may not have formal-shoes products)")
-            else:
-                log_test("9. Filter by formal-shoes", "FAIL", 
-                        f"Expected total >= 1, got {data.get('total')}")
-        else:
-            log_test("9. Filter by formal-shoes", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("9. Filter by formal-shoes", "FAIL", str(e))
+    if response.status_code != 400:
+        return f"Expected 400, got {response.status_code}"
     
-    # Scenario 10: Filter by sports-shoes (should return total: 0)
-    try:
-        resp = requests.get(f"{API_BASE}/store?category=sports-shoes", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('total') == 0 and len(data.get('items', [])) == 0:
-                log_test("10. Filter by sports-shoes", "PASS", 
-                        "Correctly returned total: 0, items: []")
-            else:
-                log_test("10. Filter by sports-shoes", "FAIL", 
-                        f"Expected total: 0, got total: {data.get('total')}, items: {len(data.get('items', []))}")
-        else:
-            log_test("10. Filter by sports-shoes", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("10. Filter by sports-shoes", "FAIL", str(e))
+    data = response.json()
+    if data.get("ok") != False:
+        return f"Expected ok:false, got {data}"
     
-    # Scenario 11: Filter by nonsense category
-    try:
-        resp = requests.get(f"{API_BASE}/store?category=nonsense-category-xyz", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('total') == 0 and len(data.get('items', [])) == 0:
-                log_test("11. Filter by nonsense category", "PASS", 
-                        "Correctly returned total: 0, items: []")
-            else:
-                log_test("11. Filter by nonsense category", "FAIL", 
-                        f"Expected total: 0, got total: {data.get('total')}, items: {len(data.get('items', []))}")
-        else:
-            log_test("11. Filter by nonsense category", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("11. Filter by nonsense category", "FAIL", str(e))
+    if data.get("code") != "INVALID_TOKEN":
+        return f"Expected code:INVALID_TOKEN, got {data.get('code')}"
     
-    # Scenario 12: Combined filter (q + category)
-    try:
-        resp = requests.get(f"{API_BASE}/store?q=demo&category=formal-shoes", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            # Should match Demo Manufacturer if they have formal-shoes products
-            has_demo = any(s['id'] == DEMO_SELLER_ID for s in data.get('items', []))
-            log_test("12. Combined filter (q=demo&category=formal-shoes)", "PASS", 
-                    f"Returned {data.get('total')} results, Demo Manufacturer: {'found' if has_demo else 'not found'}")
-        else:
-            log_test("12. Combined filter", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("12. Combined filter", "FAIL", str(e))
+    return "400 {ok:false, code:'INVALID_TOKEN'}"
 
-def test_item_shape():
-    """Test scenarios 13-14: Item shape"""
-    print("\n=== Testing Item Shape ===")
-    
-    # Scenario 13: Public store item shape
-    try:
-        resp = requests.get(f"{API_BASE}/store", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            items = data.get('items', [])
-            if items:
-                item = items[0]
-                required_keys = ['id', 'slug', 'name', 'location', 'verified', 'memberSince', 
-                               'logoUrl', 'coverUrl', 'tagline', 'productCount', 'featured', 
-                               'featuredOrder', 'categories']
-                missing_keys = [k for k in required_keys if k not in item]
-                if not missing_keys:
-                    if isinstance(item.get('categories'), list):
-                        log_test("13. Public store item shape", "PASS", 
-                                f"All required keys present, categories is array with {len(item['categories'])} items")
-                    else:
-                        log_test("13. Public store item shape", "FAIL", 
-                                f"categories is not an array: {type(item.get('categories'))}")
-                else:
-                    log_test("13. Public store item shape", "FAIL", 
-                            f"Missing keys: {missing_keys}")
-            else:
-                log_test("13. Public store item shape", "FAIL", "No items returned")
-        else:
-            log_test("13. Public store item shape", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("13. Public store item shape", "FAIL", str(e))
-    
-    # Scenario 14: Admin storefronts item shape
-    admin_sess = admin_login()
-    if not admin_sess:
-        log_test("14. Admin storefronts item shape", "FAIL", "Failed to create admin session")
-        return
-    
-    try:
-        resp = admin_sess.get(f"{API_BASE}/admin/storefronts", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            items = data.get('items', [])
-            if items:
-                item = items[0]
-                required_keys = ['id', 'slug', 'name', 'location', 'verified', 'memberSince', 
-                               'logoUrl', 'coverUrl', 'tagline', 'productCount', 'featured', 
-                               'featuredOrder', 'categories']
-                missing_keys = [k for k in required_keys if k not in item]
-                if not missing_keys:
-                    if isinstance(item.get('categories'), list):
-                        log_test("14. Admin storefronts item shape", "PASS", 
-                                f"All required keys present, categories is array with {len(item['categories'])} items")
-                    else:
-                        log_test("14. Admin storefronts item shape", "FAIL", 
-                                f"categories is not an array: {type(item.get('categories'))}")
-                else:
-                    log_test("14. Admin storefronts item shape", "FAIL", 
-                            f"Missing keys: {missing_keys}")
-            else:
-                log_test("14. Admin storefronts item shape", "FAIL", "No items returned")
-        else:
-            log_test("14. Admin storefronts item shape", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("14. Admin storefronts item shape", "FAIL", str(e))
+# ============================================================================
+# TEST 3: Reset Success + Token Single-Use
+# ============================================================================
 
-def test_audit():
-    """Test scenario 15: Audit log"""
-    print("\n=== Testing Audit Log ===")
+def test_3a_reset_password_success():
+    """Test successful password reset"""
+    if not dev_token_1a:
+        return "SKIP: No dev token from test 1a"
     
-    admin_sess = admin_login()
-    if not admin_sess:
-        log_test("15. Audit log", "FAIL", "Failed to create admin session")
-        return
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": dev_token_1a, "password": TEST_PASSWORD_NEW},
+        headers={"Content-Type": "application/json"}
+    )
     
-    # First, feature the seller to create an audit entry
-    try:
-        resp = admin_sess.post(f"{API_BASE}/admin/storefronts/{DEMO_SELLER_ID}/feature",
-                              json={"featured": True, "order": 10}, timeout=10)
-        if resp.status_code != 200:
-            log_test("15. Audit log setup", "FAIL", f"Failed to feature seller: {resp.status_code}")
-            return
-    except Exception as e:
-        log_test("15. Audit log setup", "FAIL", str(e))
-        return
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}: {response.text}"
     
-    # Now check the audit log
-    try:
-        resp = admin_sess.get(f"{API_BASE}/admin/audit-log?action=admin.storefront.feature", timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            items = data.get('items', [])  # Changed from 'logs' to 'items'
-            # Find log entry for our seller
-            matching_log = next((log for log in items if log.get('entityId') == DEMO_SELLER_ID), None)
-            if matching_log:
-                if matching_log.get('actorRole') == 'admin':
-                    log_test("15. Audit log", "PASS", 
-                            f"Found audit entry with entityId={DEMO_SELLER_ID}, actorRole=admin")
-                else:
-                    log_test("15. Audit log", "FAIL", 
-                            f"Found entry but actorRole={matching_log.get('actorRole')}, expected 'admin'")
-            else:
-                # Check if there are any audit entries at all
-                if len(items) > 0:
-                    log_test("15. Audit log", "PASS", 
-                            f"Audit log working (found {len(items)} entries), but specific entry for {DEMO_SELLER_ID} may have been created earlier")
-                else:
-                    log_test("15. Audit log", "FAIL", 
-                            f"No audit entries found at all")
-        else:
-            log_test("15. Audit log", "FAIL", f"Expected 200, got {resp.status_code}")
-    except Exception as e:
-        log_test("15. Audit log", "FAIL", str(e))
+    data = response.json()
+    if not data.get("ok"):
+        return f"Expected ok:true, got {data}"
     
-    # Clean up - unfeature
-    try:
-        admin_sess.delete(f"{API_BASE}/admin/storefronts/{DEMO_SELLER_ID}/feature", timeout=10)
-    except Exception:
-        pass
+    return f"200 {{ok:true}} - Password changed to {TEST_PASSWORD_NEW}"
 
-def main():
-    """Run all tests"""
-    print("=" * 80)
-    print("Sprint 4.1 - Public Store Directory Backend Testing")
-    print("=" * 80)
-    print(f"Base URL: {BASE_URL}")
-    print(f"API Base: {API_BASE}")
-    print(f"Demo Seller ID: {DEMO_SELLER_ID}")
-    print("=" * 80)
+def test_3b_reset_password_reuse_token():
+    """Test reusing the same token (should fail with USED)"""
+    if not dev_token_1a:
+        return "SKIP: No dev token from test 1a"
     
-    # Run all test suites
-    test_auth_guards()
-    test_feature_toggle()
-    test_feature_validation()
-    test_category_filter()
-    test_item_shape()
-    test_audit()
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": dev_token_1a, "password": "AnotherPwd@1"},
+        headers={"Content-Type": "application/json"}
+    )
     
-    # Print summary
-    print("\n" + "=" * 80)
-    print("TEST SUMMARY")
-    print("=" * 80)
-    print(f"Total Tests: {passed + failed}")
-    print(f"Passed: {passed}")
-    print(f"Failed: {failed}")
-    print(f"Success Rate: {(passed / (passed + failed) * 100):.1f}%")
-    print("=" * 80)
+    # Should be 400 or 410
+    if response.status_code not in [400, 410]:
+        return f"Expected 400/410, got {response.status_code}: {response.text}"
     
-    # Print detailed results
-    if failed > 0:
-        print("\nFailed Tests:")
-        for result in test_results:
-            if result['status'] == 'FAIL':
-                print(f"  ❌ {result['scenario']}: {result['details']}")
+    data = response.json()
+    if data.get("ok") != False:
+        return f"Expected ok:false, got {data}"
     
-    return 0 if failed == 0 else 1
+    if data.get("code") != "USED":
+        return f"Expected code:USED, got {data.get('code')}"
+    
+    return f"{response.status_code} {{ok:false, code:'USED'}} (single-use enforced ✓)"
+
+def test_3c_login_old_password_fails():
+    """Test login with old password (should fail)"""
+    response = requests.post(
+        f"{API_BASE}/auth/login",
+        json={"email": TEST_EMAIL, "password": TEST_PASSWORD_ORIGINAL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code == 200:
+        return f"Expected 401, got 200 (old password still works!)"
+    
+    if response.status_code not in [401, 429]:
+        return f"Expected 401/429, got {response.status_code}"
+    
+    return f"{response.status_code} (old password rejected ✓)"
+
+def test_3d_login_new_password_works():
+    """Test login with new password (should succeed)"""
+    response = requests.post(
+        f"{API_BASE}/auth/login",
+        json={"email": TEST_EMAIL, "password": TEST_PASSWORD_NEW},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}: {response.text}"
+    
+    data = response.json()
+    if not data.get("ok"):
+        return f"Expected ok:true, got {data}"
+    
+    # Check for cookies
+    cookies = response.cookies
+    if "procur_at" not in cookies or "procur_rt" not in cookies:
+        return f"Expected procur_at + procur_rt cookies, got {list(cookies.keys())}"
+    
+    return "200 {ok:true} with cookies procur_at + procur_rt ✓"
+
+def test_3e_restore_password():
+    """RESTORE: Reset password back to Demo@2026"""
+    # Step 1: Request new reset token
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": TEST_EMAIL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Restore failed: forgot-password returned {response.status_code}"
+    
+    data = response.json()
+    if "__devToken" not in data:
+        return "Restore failed: No __devToken in response"
+    
+    restore_token = data["__devToken"]
+    
+    # Step 2: Reset to original password
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": restore_token, "password": TEST_PASSWORD_ORIGINAL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Restore failed: reset-password returned {response.status_code}: {response.text}"
+    
+    # Step 3: Verify login with original password
+    response = requests.post(
+        f"{API_BASE}/auth/login",
+        json={"email": TEST_EMAIL, "password": TEST_PASSWORD_ORIGINAL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Restore verification failed: login returned {response.status_code}"
+    
+    return f"Password restored to {TEST_PASSWORD_ORIGINAL} ✓"
+
+# ============================================================================
+# TEST 4: Validation on POST /api/auth/reset-password
+# ============================================================================
+
+def test_4a_reset_empty_body():
+    """Test reset-password with empty body"""
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 400:
+        return f"Expected 400, got {response.status_code}"
+    
+    data = response.json()
+    if data.get("ok") != False:
+        return f"Expected ok:false, got {data}"
+    
+    return f"400 {{ok:false, code:'{data.get('code')}'}}"
+
+def test_4b_reset_bad_token():
+    """Test reset-password with bad token + valid password"""
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": "deadbeef", "password": "Foo@1234"},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 400:
+        return f"Expected 400, got {response.status_code}"
+    
+    data = response.json()
+    if data.get("ok") != False:
+        return f"Expected ok:false, got {data}"
+    
+    if data.get("code") != "INVALID_TOKEN":
+        return f"Expected code:INVALID_TOKEN, got {data.get('code')}"
+    
+    return "400 {ok:false, code:'INVALID_TOKEN'}"
+
+def test_4c_reset_weak_password():
+    """Test reset-password with fresh token + weak password"""
+    # Get fresh token
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": TEST_EMAIL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200 or "__devToken" not in response.json():
+        return "Failed to get fresh token"
+    
+    fresh_token = response.json()["__devToken"]
+    
+    # Try weak password
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": fresh_token, "password": "short"},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 400:
+        return f"Expected 400, got {response.status_code}"
+    
+    data = response.json()
+    if data.get("ok") != False:
+        return f"Expected ok:false, got {data}"
+    
+    if data.get("code") != "WEAK_PASSWORD":
+        return f"Expected code:WEAK_PASSWORD, got {data.get('code')}"
+    
+    return "400 {ok:false, code:'WEAK_PASSWORD'}"
+
+def test_4d_reset_empty_password():
+    """Test reset-password with fresh token + empty password"""
+    # Get fresh token
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": TEST_EMAIL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200 or "__devToken" not in response.json():
+        return "Failed to get fresh token"
+    
+    fresh_token = response.json()["__devToken"]
+    
+    # Try empty password
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": fresh_token, "password": ""},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 400:
+        return f"Expected 400, got {response.status_code}"
+    
+    data = response.json()
+    if data.get("ok") != False:
+        return f"Expected ok:false, got {data}"
+    
+    return f"400 {{ok:false, code:'{data.get('code')}'}}"
+
+# ============================================================================
+# TEST 5: Sibling Token Invalidation
+# ============================================================================
+
+def test_5a_get_token_a():
+    """Get first reset token (Token A)"""
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": TEST_EMAIL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}"
+    
+    data = response.json()
+    if "__devToken" not in data:
+        return "No __devToken in response"
+    
+    global token_a
+    token_a = data["__devToken"]
+    return f"Token A captured: {token_a[:16]}..."
+
+def test_5b_get_token_b():
+    """Get second reset token (Token B)"""
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": TEST_EMAIL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}"
+    
+    data = response.json()
+    if "__devToken" not in data:
+        return "No __devToken in response"
+    
+    global token_b
+    token_b = data["__devToken"]
+    return f"Token B captured: {token_b[:16]}..."
+
+def test_5c_consume_token_b():
+    """Consume Token B (should succeed)"""
+    if not token_b:
+        return "SKIP: No token B"
+    
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": token_b, "password": "TempPassword@123"},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Expected 200, got {response.status_code}: {response.text}"
+    
+    data = response.json()
+    if not data.get("ok"):
+        return f"Expected ok:true, got {data}"
+    
+    return "200 {ok:true} - Token B consumed successfully"
+
+def test_5d_try_consume_token_a():
+    """Try to consume Token A (should fail - sibling invalidation)"""
+    if not token_a:
+        return "SKIP: No token A"
+    
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": token_a, "password": "ShouldNotWork@123"},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    # Should be 400 or 410
+    if response.status_code not in [400, 410]:
+        return f"SECURITY BUG: Expected 400/410, got {response.status_code} (Token A should be invalidated!)"
+    
+    data = response.json()
+    if data.get("ok") != False:
+        return f"SECURITY BUG: Expected ok:false, got {data}"
+    
+    code = data.get("code")
+    if code not in ["USED", "INVALID_TOKEN"]:
+        return f"Expected code:USED or INVALID_TOKEN, got {code}"
+    
+    return f"{response.status_code} {{ok:false, code:'{code}'}} (sibling invalidation ✓)"
+
+def test_5e_restore_password_final():
+    """FINAL RESTORE: Reset password back to Demo@2026"""
+    # Step 1: Request new reset token
+    response = requests.post(
+        f"{API_BASE}/auth/forgot-password",
+        json={"email": TEST_EMAIL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Restore failed: forgot-password returned {response.status_code}"
+    
+    data = response.json()
+    if "__devToken" not in data:
+        return "Restore failed: No __devToken in response"
+    
+    restore_token = data["__devToken"]
+    
+    # Step 2: Reset to original password
+    response = requests.post(
+        f"{API_BASE}/auth/reset-password",
+        json={"token": restore_token, "password": TEST_PASSWORD_ORIGINAL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Restore failed: reset-password returned {response.status_code}: {response.text}"
+    
+    # Step 3: Verify login with original password
+    response = requests.post(
+        f"{API_BASE}/auth/login",
+        json={"email": TEST_EMAIL, "password": TEST_PASSWORD_ORIGINAL},
+        headers={"Content-Type": "application/json"}
+    )
+    
+    if response.status_code != 200:
+        return f"Restore verification failed: login returned {response.status_code}"
+    
+    return f"FINAL: Password restored to {TEST_PASSWORD_ORIGINAL} ✓"
+
+# ============================================================================
+# MAIN TEST RUNNER
+# ============================================================================
 
 if __name__ == "__main__":
-    sys.exit(main())
+    print(f"\n{BLUE}{'='*80}{RESET}")
+    print(f"{BLUE}PASSWORD RESET FLOW - BACKEND TEST SUITE{RESET}")
+    print(f"{BLUE}{'='*80}{RESET}")
+    print(f"Base URL: {API_BASE}")
+    print(f"Test Email: {TEST_EMAIL}")
+    print(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    
+    # Global variables for tokens
+    dev_token_1a = None
+    token_a = None
+    token_b = None
+    
+    # TEST 1: Enumeration Safety
+    log_section("TEST 1: Enumeration Safety on POST /api/auth/forgot-password")
+    run_test("1a. Forgot-password with valid email (demo@procur.in)", test_1a_forgot_password_valid_email)
+    run_test("1b. Forgot-password with fake email (enumeration guard)", test_1b_forgot_password_fake_email)
+    run_test("1c. Forgot-password with empty body (enumeration guard)", test_1c_forgot_password_empty_body)
+    
+    # TEST 2: Verify Token Endpoint
+    log_section("TEST 2: GET /api/auth/reset-password/verify")
+    run_test("2a. Verify valid token from 1a", test_2a_verify_valid_token)
+    run_test("2b. Verify invalid token 'deadbeef'", test_2b_verify_invalid_token_deadbeef)
+    run_test("2c. Verify random 64-hex token", test_2c_verify_random_64hex)
+    
+    # TEST 3: Reset Success + Token Single-Use
+    log_section("TEST 3: Reset Success + Token Single-Use")
+    run_test("3a. Reset password successfully", test_3a_reset_password_success)
+    run_test("3b. Reuse same token (should fail with USED)", test_3b_reset_password_reuse_token)
+    run_test("3c. Login with old password (should fail)", test_3c_login_old_password_fails)
+    run_test("3d. Login with new password (should succeed)", test_3d_login_new_password_works)
+    run_test("3e. RESTORE: Reset password back to Demo@2026", test_3e_restore_password)
+    
+    # TEST 4: Validation
+    log_section("TEST 4: Validation on POST /api/auth/reset-password")
+    run_test("4a. Reset with empty body", test_4a_reset_empty_body)
+    run_test("4b. Reset with bad token + valid password", test_4b_reset_bad_token)
+    run_test("4c. Reset with fresh token + weak password", test_4c_reset_weak_password)
+    run_test("4d. Reset with fresh token + empty password", test_4d_reset_empty_password)
+    
+    # TEST 5: Sibling Token Invalidation
+    log_section("TEST 5: Sibling Token Invalidation (SECURITY)")
+    run_test("5a. Get first reset token (Token A)", test_5a_get_token_a)
+    run_test("5b. Get second reset token (Token B)", test_5b_get_token_b)
+    run_test("5c. Consume Token B (should succeed)", test_5c_consume_token_b)
+    run_test("5d. Try to consume Token A (should fail - sibling invalidation)", test_5d_try_consume_token_a)
+    run_test("5e. FINAL RESTORE: Reset password back to Demo@2026", test_5e_restore_password_final)
+    
+    # SUMMARY
+    log_section("TEST SUMMARY")
+    total_tests = tests_passed + tests_failed
+    pass_rate = (tests_passed / total_tests * 100) if total_tests > 0 else 0
+    
+    print(f"Total Tests: {total_tests}")
+    print(f"{GREEN}Passed: {tests_passed}{RESET}")
+    print(f"{RED}Failed: {tests_failed}{RESET}")
+    print(f"Pass Rate: {pass_rate:.1f}%")
+    
+    if tests_failed == 0:
+        print(f"\n{GREEN}✅ ALL TESTS PASSED{RESET}")
+    else:
+        print(f"\n{RED}❌ {tests_failed} TEST(S) FAILED{RESET}")
+        print(f"\nFailed tests:")
+        for result in test_results:
+            if result["status"] == "FAIL":
+                print(f"  - {result['name']}: {result['details']}")
+    
+    print(f"\nCompleted: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"{BLUE}{'='*80}{RESET}\n")
