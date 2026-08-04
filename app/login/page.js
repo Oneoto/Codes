@@ -105,14 +105,14 @@ function ModeTabs({ mode, setMode }) {
 }
 
 /* ------------------------------ EMAIL FORM ------------------------------ */
-function EmailForm({ onSuccess }) {
+function EmailForm({ onSuccess, initialEmail = '' }) {
   const [showPwd, setShowPwd] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState('')
 
   const { register, handleSubmit, watch, formState: { errors, isValid } } = useForm({
     resolver: zodResolver(emailSchema), mode: 'onChange',
-    defaultValues: { email: '', password: '', remember: true },
+    defaultValues: { email: initialEmail, password: '', remember: true },
   })
   const values = watch()
 
@@ -168,9 +168,9 @@ function EmailForm({ onSuccess }) {
 }
 
 /* ------------------------------ MOBILE FORM ------------------------------ */
-function MobileForm({ onSuccess }) {
+function MobileForm({ onSuccess, initialMobile = '' }) {
   const [step, setStep] = useState('phone') // phone | otp
-  const [mobile, setMobile] = useState('')
+  const [mobile, setMobile] = useState(initialMobile || '')
   const [otp, setOtp] = useState('')
   const [sending, setSending] = useState(false)
   const [verifying, setVerifying] = useState(false)
@@ -178,7 +178,7 @@ function MobileForm({ onSuccess }) {
   const [countdown, setCountdown] = useState(0)
   const timer = useRef(null)
 
-  const phoneForm = useForm({ resolver: zodResolver(mobileSchema), mode: 'onChange', defaultValues: { mobile: '' } })
+  const phoneForm = useForm({ resolver: zodResolver(mobileSchema), mode: 'onChange', defaultValues: { mobile: initialMobile || '' } })
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
 
@@ -401,18 +401,19 @@ export default function LoginPage() {
 function LoginInner() {
   const router = useRouter()
   const params = useSearchParams()
-  const [mode, setMode] = useState('email')
+  const prefillEmail  = params.get('email')  || ''
+  const prefillMobile = params.get('mobile') || ''
+  const reason        = params.get('reason') || ''
+  // Auto-switch to the mobile tab when the caller has provided a mobile.
+  const [mode, setMode] = useState(prefillMobile ? 'mobile' : 'email')
   const next = params.get('next')
 
   function onSuccess(user) {
     const dest = next || (user.role === 'manufacturer' ? '/seller/dashboard' : user.role === 'admin' ? '/admin/dashboard' : '/retailer/dashboard')
-    // Full-page navigation guarantees the freshly-set httpOnly cookies are sent
-    // with the next request. router.push() can race the Set-Cookie header on
-    // some browsers, resulting in the middleware bouncing back to /login.
     window.location.replace(dest)
   }
 
-  const oauthDisabled = true // enable once AUTH_GOOGLE_ID / AUTH_MICROSOFT_ID env vars are set
+  const oauthDisabled = true
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -454,16 +455,34 @@ function LoginInner() {
                 <p className="mt-1 text-sm text-slate-500">Welcome back! Please enter your credentials.</p>
               </div>
 
+              {/* Friendly banner when the user arrived here from a
+                  "Duplicate account found" callout during signup. */}
+              {reason === 'duplicate' && (prefillEmail || prefillMobile) && (
+                <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+                  className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 flex items-start gap-3">
+                  <div className="h-9 w-9 rounded-xl bg-amber-100 grid place-items-center shrink-0">
+                    <ShieldCheck className="h-5 w-5 text-amber-700" />
+                  </div>
+                  <div className="flex-1 text-sm">
+                    <div className="font-semibold text-amber-900">You already have a Procur account</div>
+                    <div className="text-amber-800 mt-0.5">
+                      We&apos;ve pre-filled your {prefillMobile ? 'mobile number' : 'email'} below —
+                      just enter your {prefillMobile ? 'OTP' : 'password'} to sign in.
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
               <ModeTabs mode={mode} setMode={setMode} />
 
               <AnimatePresence mode="wait">
                 {mode === 'email' ? (
                   <motion.div key="email" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }}>
-                    <EmailForm onSuccess={onSuccess} />
+                    <EmailForm onSuccess={onSuccess} initialEmail={prefillEmail} />
                   </motion.div>
                 ) : (
                   <motion.div key="mobile" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }}>
-                    <MobileForm onSuccess={onSuccess} />
+                    <MobileForm onSuccess={onSuccess} initialMobile={prefillMobile} />
                   </motion.div>
                 )}
               </AnimatePresence>

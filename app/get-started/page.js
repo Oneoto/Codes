@@ -22,6 +22,94 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from '@/components/ui/input-otp'
 import { cn } from '@/lib/utils'
 
+/* ------------------------------ DUPLICATE ACCOUNT MODAL ------------------------------ */
+/**
+ * Beautiful blocking modal shown whenever the backend rejects signup with
+ * EMAIL_EXISTS / MOBILE_EXISTS / GSTIN_EXISTS.
+ *
+ * The primary CTA jumps the user straight to /login with the appropriate
+ * identifier pre-filled — so it's genuinely one-tap.
+ */
+function DuplicateAccountModal({ dupe, onClose }) {
+  if (!dupe) return null
+  const { kind, identifier } = dupe
+  const labels = {
+    email:  { name: 'email address', icon: Mail },
+    mobile: { name: 'mobile number', icon: Phone },
+    gstin:  { name: 'GSTIN',         icon: FileText },
+  }
+  const { name, icon: Icon } = labels[kind] || labels.email
+  // For GSTIN duplicates there's no direct GSTIN-based login, so we point
+  // the user to the generic /login page. For email/mobile, we prefill.
+  const loginHref =
+    kind === 'email'  ? `/login?reason=duplicate&email=${encodeURIComponent(identifier || '')}`
+  : kind === 'mobile' ? `/login?reason=duplicate&mobile=${encodeURIComponent(identifier || '')}`
+                      : `/login?reason=duplicate`
+  const buttonLabel =
+    kind === 'mobile' ? 'Sign in with this mobile'
+  : kind === 'email'  ? 'Sign in with this email'
+                      : 'Sign in to the existing account'
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm grid place-items-center p-4"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ scale: 0.95, y: 12, opacity: 0 }}
+        animate={{ scale: 1, y: 0, opacity: 1 }}
+        exit={{ scale: 0.95, y: 12, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-md rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+      >
+        <button type="button" onClick={onClose}
+          aria-label="Close"
+          className="absolute right-3 top-3 h-8 w-8 rounded-full grid place-items-center hover:bg-slate-100 text-slate-500">
+          <X className="h-4 w-4" />
+        </button>
+
+        <div className="pt-8 pb-6 px-8 text-center bg-gradient-to-b from-amber-50 to-white border-b border-amber-100">
+          <div className="mx-auto h-14 w-14 rounded-2xl bg-amber-100 grid place-items-center ring-4 ring-amber-50">
+            <ShieldCheck className="h-7 w-7 text-amber-700" />
+          </div>
+          <h3 className="mt-4 text-xl font-bold text-slate-900 tracking-tight">Duplicate account found</h3>
+          <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
+            A Procur account already exists for this {name}. You can only create one Procur account per email, mobile, and GSTIN — but you can sign in below.
+          </p>
+        </div>
+
+        {identifier && (
+          <div className="px-8 pt-5">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-white border border-slate-200 grid place-items-center shrink-0">
+                <Icon className="h-4 w-4 text-slate-600" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Your {name}</div>
+                <div className="font-semibold text-slate-900 text-sm truncate">{identifier}</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="p-8 pt-5 space-y-3">
+          <Link href={loginHref}>
+            <Button type="button" size="lg"
+              className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-base font-semibold shadow-lg shadow-blue-600/25">
+              <LogIn className="h-5 w-5 mr-2" /> {buttonLabel}
+            </Button>
+          </Link>
+          <button type="button" onClick={onClose}
+            className="w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 py-2">
+            Use a different {name}
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
 /* ------------------------------ CONSTANTS ------------------------------ */
 const STORAGE_KEY = 'procur.onboarding.v1'
 
@@ -372,7 +460,7 @@ function Step1Role({ role, setRole, next }) {
 }
 
 /* ------------------------------ STEP 2 ------------------------------ */
-function Step2Info({ role, data, setData, next, prev }) {
+function Step2Info({ role, data, setData, next, prev, onDuplicate }) {
   const schema = role === 'manufacturer' ? manufacturerSchema : retailerSchema
   const {
     register, handleSubmit, watch, setValue, formState: { errors, isValid }, trigger,
@@ -422,6 +510,13 @@ function Step2Info({ role, data, setData, next, prev }) {
           provider: j.provider, cached: j.cached, verifiedAt: j.verifiedAt,
         })
         setGstStatus('verified')
+      } else if (j.code === 'GSTIN_EXISTS' || r.status === 409) {
+        // A Procur account already exists for this GSTIN — pop the
+        // duplicate-account modal at the parent so the user can jump
+        // straight into /login with the email prefilled.
+        setGstStatus('idle')
+        setGstError('')
+        onDuplicate?.({ kind: 'gstin', identifier: gst })
       } else if (j.code === 'INVALID_FORMAT' || r.status === 400) {
         setGstStatus('invalid'); setGstError(j.error || 'Invalid GSTIN format or checksum.')
       } else if (j.code === 'NOT_FOUND' || r.status === 404) {
@@ -447,6 +542,13 @@ function Step2Info({ role, data, setData, next, prev }) {
     const r = await fetch('/api/onboarding/verify-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ otp: otpCode, mobile: values.mobile }) })
     const j = await r.json()
     if (j.ok) setOtpStatus('verified')
+    else if (j.code === 'MOBILE_EXISTS' || r.status === 409) {
+      // Mobile is already linked to another Procur account. The OTP itself
+      // was valid — bubble to the parent modal so the user can log into
+      // that existing account with a single tap.
+      setOtpStatus('sent')
+      onDuplicate?.({ kind: 'mobile', identifier: values.mobile })
+    }
     else { setOtpStatus('sent'); setOtpError(j.error || 'Invalid OTP') }
   }
 
@@ -1130,6 +1232,12 @@ function GetStartedPage() {
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState(false)
   const [savedId, setSavedId] = useState(null)
+  // Duplicate-account state. When populated, a "Duplicate account found"
+  // modal is shown with a one-tap "Sign in with this <kind>" button that
+  // pre-fills the /login page.
+  //   kind: 'email' | 'mobile' | 'gstin'
+  //   identifier: the raw value the user just entered
+  const [dupe, setDupe] = useState(null)
 
   // Load saved draft
   useEffect(() => {
@@ -1192,6 +1300,12 @@ function GetStartedPage() {
       const j = await r.json()
       if (!r.ok || !j.ok) {
         setSaving(false)
+        // Duplicate-account guard from the backend. Instead of a plain
+        // alert(), pop the modal with a one-tap sign-in CTA so the user
+        // doesn't get stuck at the last step.
+        if (j.code === 'EMAIL_EXISTS')  return setDupe({ kind: 'email',  identifier: info?.email })
+        if (j.code === 'MOBILE_EXISTS') return setDupe({ kind: 'mobile', identifier: info?.mobile })
+        if (j.code === 'GSTIN_EXISTS')  return setDupe({ kind: 'gstin',  identifier: info?.gst })
         alert(j.error || 'Could not create your account. Please try again or contact support.')
         return
       }
@@ -1229,6 +1343,7 @@ function GetStartedPage() {
           )}
           {step === 2 && (
             <Step2Info key="s2" role={role} data={info} setData={setInfo}
+              onDuplicate={setDupe}
               next={(v) => { setInfo(v); persist({ info: v }); setStep(3) }}
               prev={() => setStep(1)} />
           )}
@@ -1267,6 +1382,12 @@ function GetStartedPage() {
           </div>
         </div>
       </div>
+
+      {/* Duplicate-account modal — global overlay, blocks the page until
+          dismissed. Rendered here so it's above every step. */}
+      <AnimatePresence>
+        {dupe && <DuplicateAccountModal dupe={dupe} onClose={() => setDupe(null)} />}
+      </AnimatePresence>
     </div>
   )
 }
