@@ -241,7 +241,6 @@ export default function SellerPayoutsPage() {
             <div className="text-sm text-slate-700">
               <div className="font-semibold text-slate-900">How payouts work</div>
               <ul className="mt-2 list-disc list-inside space-y-1 text-xs text-slate-600">
-                <li>You list a product at ₹X. Retailer sees ₹{'{'}X + {preview?.markupPct || 20}%{'}'} on the marketplace.</li>
                 <li>Once an order is marked <span className="font-semibold">Delivered</span>, {preview?.commissionPct || 10}% platform commission is deducted from your listed price.</li>
                 <li>Every <span className="font-semibold">Friday</span>, all delivered-in-week payouts are bundled into one bank transfer / UPI to the details in your Settings.</li>
                 <li>Bank details are mandatory — payouts stay on hold until we have them.</li>
