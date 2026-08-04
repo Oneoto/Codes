@@ -15,11 +15,17 @@ export async function POST(request) {
   const safeRole = normalizeSelfServiceRole(role)
   const r = await createUser({ email, password, name, role: safeRole, mobile })
   if (!r.ok) {
+    const messages = {
+      EMAIL_EXISTS:  'Duplicate account found — an account with this email already exists. Please sign in instead.',
+      MOBILE_EXISTS: 'Duplicate account found — this mobile number is already registered. Please sign in with mobile OTP.',
+      INVALID_MOBILE: 'Please enter a valid 10-digit Indian mobile number.',
+    }
+    const status = r.code === 'EMAIL_EXISTS' || r.code === 'MOBILE_EXISTS' ? 409 : 400
     return json({
       ok: false,
       code: r.code,
-      error: r.code === 'EMAIL_EXISTS' ? 'An account with this email already exists.' : 'Unable to create account.',
-    }, 400)
+      error: messages[r.code] || 'Unable to create account.',
+    }, status)
   }
   const res = json({ ok: true, user: r.user })
   return issueSession(res, r.user, { remember: true })

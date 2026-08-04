@@ -558,6 +558,19 @@ export async function POST(request, { params }) {
       })
       const status = result.status || (result.ok ? 200 : 400)
       if (result.ok) {
+        // Duplicate-account guard: one GST -> one Procur account. Reject
+        // immediately (409) so the user is told to sign in with the
+        // original owner's credentials rather than making a second account.
+        // We skip this check when a session already owns the GSTIN (edit-in-place).
+        const { findUserByGstin } = await import('@/lib/auth/users')
+        const dup = await findUserByGstin(result.data.gstin)
+        if (dup && (!s || dup.id !== s.userId)) {
+          return json({
+            ok: false,
+            code: 'GSTIN_EXISTS',
+            error: 'Duplicate account found — a Procur account already exists for this GSTIN. Please sign in with the original owner\'s email or mobile.',
+          }, 409)
+        }
         return json({
           ok: true,
           cached: !!result.cached,
@@ -596,12 +609,26 @@ export async function POST(request, { params }) {
     if (path === 'onboarding/verify-otp') {
       const { checkOtp } = await import('@/lib/otp/otp-service')
       const result = await checkOtp(body.mobile, body.otp, { requestedBy: body.userId || 'anonymous' })
-      return json(
-        result.ok
-          ? { ok: true, verified: true, phone: result.phone, verifiedAt: result.verifiedAt }
-          : { ok: false, code: result.code, error: result.message },
-        result.status || (result.ok ? 200 : 400)
-      )
+      if (!result.ok) {
+        return json({ ok: false, code: result.code, error: result.message }, result.status || 400)
+      }
+      // Duplicate-account guard: one mobile -> one Procur account. If this
+      // number already belongs to another user, reject 409 so the client
+      // can send the user to /login instead of finishing signup.
+      const { getSessionFromCookies } = await import('@/lib/auth/session')
+      const s = await getSessionFromCookies()
+      const { findUserByMobile } = await import('@/lib/auth/users')
+      const dup = await findUserByMobile(result.phone)
+      if (dup && (!s || dup.id !== s.userId)) {
+        return json({
+          ok: false,
+          code: 'MOBILE_EXISTS',
+          verified: true, // OTP itself was valid; caller can decide UX.
+          phone: result.phone,
+          error: 'Duplicate account found — this mobile number is already linked to a Procur account. Please sign in with OTP instead.',
+        }, 409)
+      }
+      return json({ ok: true, verified: true, phone: result.phone, verifiedAt: result.verifiedAt }, result.status || 200)
     }
 
     /* -------------------- RFQs -------------------- */

@@ -39,33 +39,44 @@ export async function POST(request) {
     return json({ ok: false, error: 'Password must be at least 8 characters.' }, 400)
   }
 
-  // 1. Create the user account (createUser bcrypts the password + sanitises role)
+  // 1. Create the user account. createUser() enforces uniqueness for
+  //    email + mobile + gstin (all three of which map to a single Procur
+  //    account per the product rule). If any collides, we surface a
+  //    friendly "Duplicate account found" error with a `code` the frontend
+  //    can branch on.
   const created = await createUser({
-    email: info.email,
+    email:  info.email,
     password,
-    name:  info.ownerName || info.businessName || null,
+    name:   info.ownerName || info.businessName || null,
     mobile: info.mobile || null,
+    gstin:  info.gst || null,
     role,
     provider: 'onboarding',
   })
   if (!created.ok) {
-    if (created.code === 'EMAIL_EXISTS') {
-      return json({
-        ok: false, code: 'EMAIL_EXISTS',
-        error: 'An account with this email already exists. Please sign in instead.',
-      }, 409)
+    const messages = {
+      EMAIL_EXISTS:  'Duplicate account found — this email is already linked to a Procur account. Please sign in instead.',
+      MOBILE_EXISTS: 'Duplicate account found — this mobile number is already linked to a Procur account. Please sign in using OTP.',
+      GSTIN_EXISTS:  'Duplicate account found — a Procur account already exists for this GSTIN. Please sign in with the original owner\'s email or mobile.',
+      INVALID_MOBILE: 'Please enter a valid 10-digit Indian mobile number.',
+      INVALID_GSTIN:  'The GSTIN looks invalid. It must be 15 alphanumeric characters.',
     }
-    return json({ ok: false, error: 'Could not create account. Please try again.' }, 500)
+    const status = ['EMAIL_EXISTS', 'MOBILE_EXISTS', 'GSTIN_EXISTS'].includes(created.code) ? 409 : 400
+    return json({
+      ok: false, code: created.code || 'CREATE_FAILED',
+      error: messages[created.code] || 'Could not create account. Please try again.',
+    }, status)
   }
 
-  // 2. Enrich the user doc with KYC + business fields that the app expects
+  // 2. Enrich the user doc with KYC + business fields that the app expects.
+  //    NOTE: mobile + gstin are deliberately NOT overwritten here — createUser
+  //    already saved the normalised versions and we don't want to clobber
+  //    them with the raw form input.
   const db = await getDb()
   const enrichment = {
     businessName:  info.businessName || null,
     ownerName:     info.ownerName    || null,
-    mobile:        info.mobile       || null,
     mobileVerified: !!info.mobileVerified,
-    gstin:         info.gst          || null,
     pan:           info.pan          || null,
     address:       info.address      || null,
     city:          info.city         || null,
