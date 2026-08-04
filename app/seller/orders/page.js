@@ -359,6 +359,34 @@ function OrderCard({ order, busy, onAccept, onReject, onReady, onDispatch, onDel
           </div>
         )}
 
+        {/* Logistics info (populated by admin at dispatch time) */}
+        {order.logistics && (order.status === 'dispatched' || order.status === 'delivered') && (
+          <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/70 p-3">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-violet-900">
+              <Truck className="h-4 w-4" /> Logistics assigned by Procur
+            </div>
+            <div className="mt-1 grid sm:grid-cols-3 gap-2 text-xs">
+              <div>
+                <div className="text-slate-500">Provider</div>
+                <div className="font-semibold text-slate-900">{order.logistics.provider}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Tracking / AWB</div>
+                <div className="font-mono font-semibold text-slate-900">{order.logistics.trackingNumber}</div>
+              </div>
+              {order.logistics.docUrl && (
+                <div>
+                  <div className="text-slate-500">Shipping label</div>
+                  <a href={order.logistics.docUrl} target="_blank" rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-violet-700 hover:text-violet-900">
+                    View / Download →
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Actions */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {order.status === 'placed' && (

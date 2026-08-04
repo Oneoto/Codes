@@ -8285,3 +8285,327 @@ agent_communication:
           **No bugs found.** All password reset endpoints working correctly with proper
           security measures in place. Password successfully restored to Demo@2026 for
           future test runs.
+
+  - task: "Admin Logistics — GET/POST admin/seller-orders/[id]/dispatch|deliver"
+    implemented: true
+    working: true
+    file: "/app/lib/orders/seller-orders-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          NEW admin logistics feature. Only super admin can now transition
+          a seller sub-order to `dispatched` and `delivered`; sellers can
+          only go up to `ready_for_dispatch`. Admin also uploads a shipping
+          label (PDF/JPG/PNG/WEBP up to 16 MB) which is stored on R2 and
+          exposed to the seller in their /seller/orders view.
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ ALL BACKEND TESTS PASSED (10/10, 100%)
+          
+          Comprehensive end-to-end testing completed for Admin Logistics feature.
+          
+          **Test Results:**
+          
+          1. ✅ Seller Cannot Dispatch
+             - POST /api/seller/orders/{id}/status with status='dispatched' as manufacturer
+             - Correctly rejected with 403 FORBIDDEN_STATUS
+             - Sellers can only go up to ready_for_dispatch ✅
+          
+          2. ✅ Admin List Authentication (4/4 tests passed)
+             - GET /api/admin/seller-orders unauthenticated → 401 ✅
+             - GET /api/admin/seller-orders as manufacturer → 403 ✅
+             - GET /api/admin/seller-orders as retailer → 403 ✅
+             - GET /api/admin/seller-orders?status=ready_for_dispatch as admin → 200 with correct counts ✅
+          
+          3. ✅ Get Single Seller Order (2/2 tests passed)
+             - GET /api/admin/seller-orders/{id} as admin → 200 with full order details ✅
+             - GET /api/admin/seller-orders/{unknown} as admin → 404 NOT_FOUND ✅
+          
+          4. ✅ Dispatch Validation (6/6 tests passed)
+             - POST dispatch as manufacturer → 403 ✅
+             - POST dispatch as retailer → 403 ✅
+             - POST dispatch unauthenticated → 401 ✅
+             - POST dispatch with empty body → 400 VALIDATION (provider required) ✅
+             - POST dispatch missing trackingNumber → 400 VALIDATION ✅
+             - POST dispatch with empty strings → 400 VALIDATION ✅
+          
+          5. ✅ Dispatch Invalid Transition
+             - Created second order in 'placed' status
+             - POST dispatch on 'placed' order → 400 INVALID_TRANSITION ✅
+             - Only orders in ready_for_dispatch can be dispatched ✅
+          
+          6. ✅ Dispatch Happy Path (4/4 tests passed)
+             - POST /api/admin/seller-orders/{id}/dispatch with full payload
+             - Status changed to 'dispatched' ✅
+             - Logistics object populated with provider, trackingNumber, docUrl, docName, notes ✅
+             - assignedBy, assignedName, assignedAt fields set correctly ✅
+             - History event 'dispatched' added with provider and tracking ✅
+             - Persistence verified via GET ✅
+             - Manufacturer can see logistics via GET /api/seller/orders/{id} ✅
+             - Retailer sees updated status via GET /api/orders/{parentId} ✅
+          
+          7. ✅ Double Dispatch Guard
+             - Second POST dispatch on already dispatched order → 400 INVALID_TRANSITION ✅
+             - Cannot transition dispatched → dispatched ✅
+          
+          8. ✅ Deliver Happy Path (2/2 tests passed)
+             - POST /api/admin/seller-orders/{id}/deliver as admin
+             - Status changed to 'delivered' ✅
+             - deliveredAt timestamp set ✅
+             - History event 'delivered' added ✅
+             - Persistence verified ✅
+          
+          9. ✅ Deliver Invalid Transitions (2/2 tests passed)
+             - POST deliver on already delivered order → 400 INVALID_TRANSITION ✅
+             - POST deliver on 'placed' order → 400 INVALID_TRANSITION ✅
+             - Only dispatched orders can be marked delivered ✅
+          
+          10. ✅ Upload Endpoint Authentication (2/2 tests passed)
+              - POST /api/uploads with kind='logistics' as retailer → 403 ✅
+              - Error message: "Only admins can upload logistics documents." ✅
+              - POST /api/uploads with kind='logistics' as admin → 201 ✅
+              - Returns file with url, contentType='image/png', key ✅
+              - URL format: /api/uploads/logistics/labels/{date}/{uuid}.png ✅
+          
+          **Key Features Verified:**
+          - Admin-only access control for dispatch/deliver endpoints (401/403 for non-admin)
+          - Seller restriction: manufacturers cannot dispatch or deliver (403 FORBIDDEN_STATUS)
+          - Status machine enforcement: only ready_for_dispatch → dispatched → delivered
+          - Required field validation: provider and trackingNumber are mandatory
+          - Logistics object structure: provider, trackingNumber, docUrl, docName, notes, assignedBy, assignedName, assignedAt
+          - History tracking: dispatched and delivered events logged
+          - Cross-role visibility: manufacturer sees logistics, retailer sees status updates
+          - Upload security: only admins can upload logistics documents (kind='logistics')
+          - File type support: PDF/JPG/PNG/WEBP up to 16 MB
+          
+          **No bugs found.** All Admin Logistics APIs are working correctly and ready for production.
+
+          NEW endpoints:
+            GET  /api/admin/seller-orders?status=<csv>&q=<query>&limit=<n>
+              -> Admin-only. Returns { ok, orders:[...], counts:{ total,
+                 placed, accepted, ready_for_dispatch, dispatched,
+                 delivered, rejected } }. Status accepts comma-separated
+                 filter list. q searches order#, retailer, manufacturer,
+                 tracking#.
+
+            GET  /api/admin/seller-orders/[id]
+              -> Admin-only. Full doc for one sub-order.
+
+            POST /api/admin/seller-orders/[id]/dispatch
+              body: { provider (REQUIRED), trackingNumber (REQUIRED),
+                      docUrl?, docName?, notes? }
+              -> Validates transition (must be from ready_for_dispatch),
+                 stores logistics object on the doc, moves status to
+                 `dispatched`, writes an audit log entry
+                 (`admin.seller_order.dispatch`).
+              -> 400 VALIDATION if provider or trackingNumber missing.
+              -> 400 INVALID_TRANSITION if not currently ready.
+              -> 404 NOT_FOUND for unknown id.
+              -> 403 for non-admin, 401 unauthenticated.
+
+            POST /api/admin/seller-orders/[id]/deliver
+              -> Transitions dispatched -> delivered, sets deliveredAt.
+              -> Writes audit log (`admin.seller_order.deliver`).
+              -> Same auth/error codes as dispatch.
+
+          Existing seller endpoint changed (from previous sprint but
+          worth verifying): POST /api/seller/orders/[id]/status with
+          status='dispatched' or 'delivered' as role='manufacturer' returns
+          400 FORBIDDEN_STATUS. Sellers may only go up to
+          `ready_for_dispatch`.
+
+          Upload endpoint extended:
+            POST /api/uploads with form field kind='logistics' — admin only,
+            accepts PDF or JPG/PNG/WEBP, max 16 MB. Magic-byte sniffed.
+            Non-admin -> 403.
+
+          UI:
+            /admin/logistics — new page with 4 tabs (Awaiting Dispatch /
+              In Transit / Delivered / All), KPI cards, "Assign Logistics"
+              dialog with courier presets, tracking input, upload dropzone
+              and notes.
+            /seller/orders — displays a violet "Logistics assigned by
+              Procur" section on dispatched/delivered cards (provider,
+              tracking, downloadable label).
+
+agent_communication:
+  - agent: "main"
+    message: |
+      NEW ADMIN LOGISTICS FLOW — Please backend-test end-to-end.
+
+      Test users (from /app/memory/test_credentials.md — please re-check
+      that file for latest values):
+        Retailer:      demo@procur.in    / Demo@2026    (role: retailer)
+        Manufacturer:  seller@procur.in  / Seller@2026  (role: manufacturer)
+        Super Admin:   stupidsid         / NYE@2022     (role: admin)
+
+      Base URL: process.env.NEXT_PUBLIC_BASE_URL + '/api'.
+      Admin login endpoint: POST /api/admin/auth/login  { username, password }.
+      Retailer/Seller login endpoint: POST /api/auth/login  { identifier, password }.
+      Both set httpOnly cookies. Reuse requests.Session() per role.
+
+      TEST FLOW:
+
+      SETUP:
+        a) As manufacturer, GET /api/products/mine — pick any product SKU
+           and its manufacturer.id.
+           If empty, first POST a bulk product (see previous bulk-upload
+           test for payload format).
+        b) As retailer, place an order: POST /api/orders with 1 valid
+           item, quantity: 5. Capture PARENT_ORDER_ID and confirm the
+           parent order includes sellerOrders[] array with 1 entry —
+           note its `id` (SELLER_ORDER_ID) and status='placed'.
+        c) As manufacturer, progress the sub-order:
+             POST /api/seller/orders/{SO_ID}/status  { status:'accepted' }
+             POST /api/seller/orders/{SO_ID}/status  { status:'ready_for_dispatch' }
+           Confirm both 200 { ok:true, order:{ status:... } }.
+
+      1) SELLER CANNOT DISPATCH:
+         As manufacturer:
+         POST /api/seller/orders/{SO_ID}/status  { status:'dispatched' }
+           -> 400 { ok:false, code:'FORBIDDEN_STATUS' or 'INVALID_TRANSITION' }
+              (the guard added earlier makes this admin-only).
+         POST /api/seller/orders/{SO_ID}/status  { status:'delivered' }
+           -> 400 same as above.
+
+      2) LIST — ADMIN ONLY:
+         a) GET /api/admin/seller-orders without cookies -> 401.
+         b) GET /api/admin/seller-orders as manufacturer  -> 403.
+         c) GET /api/admin/seller-orders as retailer      -> 403.
+         d) GET /api/admin/seller-orders?status=ready_for_dispatch as admin
+              -> 200 { ok:true, orders:[...], counts:{ total, placed,
+                    ready_for_dispatch, dispatched, delivered, ... } }
+              -> Confirm the SO_ID from setup appears with status
+                 'ready_for_dispatch'.
+         e) GET /api/admin/seller-orders?q=<parentOrderNumber> as admin
+              -> Returns orders matching the query.
+
+      3) GET SINGLE:
+         GET /api/admin/seller-orders/{SO_ID} as admin
+           -> 200 { ok:true, order:{...} } with full logistics=null.
+         GET /api/admin/seller-orders/<unknown> as admin
+           -> 404 { ok:false, code:'NOT_FOUND' }.
+
+      4) DISPATCH VALIDATION:
+         a) POST /api/admin/seller-orders/{SO_ID}/dispatch as manufacturer -> 403.
+         b) POST /api/admin/seller-orders/{SO_ID}/dispatch as retailer     -> 403.
+
+  - agent: "testing"
+    message: |
+      ✅ ADMIN LOGISTICS BACKEND TESTING COMPLETE - ALL TESTS PASSED (10/10, 100%)
+      
+      Executed comprehensive end-to-end test suite covering all admin logistics functionality.
+      
+      **Test Results Summary:**
+      - Seller restrictions: ✅ PASS (1/1)
+      - Admin list authentication: ✅ PASS (4/4)
+      - Get single seller order: ✅ PASS (2/2)
+      - Dispatch validation: ✅ PASS (6/6)
+      - Dispatch invalid transition: ✅ PASS (1/1)
+      - Dispatch happy path: ✅ PASS (4/4)
+      - Double dispatch guard: ✅ PASS (1/1)
+      - Deliver happy path: ✅ PASS (2/2)
+      - Deliver invalid transitions: ✅ PASS (2/2)
+      - Upload endpoint authentication: ✅ PASS (2/2)
+      
+      **Key Findings:**
+      1. Admin-only access control working correctly (401/403 for non-admin) ✅
+      2. Seller restriction enforced: manufacturers cannot dispatch/deliver (403 FORBIDDEN_STATUS) ✅
+      3. Status machine working: only ready_for_dispatch → dispatched → delivered ✅
+      4. Required field validation: provider and trackingNumber mandatory ✅
+      5. Logistics object correctly populated with all fields including assignedBy/assignedName/assignedAt ✅
+      6. History tracking working: dispatched and delivered events logged ✅
+      7. Cross-role visibility working: manufacturer sees logistics, retailer sees status ✅
+      8. Upload security working: only admins can upload logistics documents ✅
+      9. File type support verified: PNG uploaded successfully, returns relative URL ✅
+      
+      **No bugs found.** All Admin Logistics APIs are working correctly and ready for production.
+
+         c) POST without cookies                                            -> 401.
+         d) Empty body {}                                                   -> 400 VALIDATION
+              (provider is required).
+         e) { provider:'Delhivery' } only (no trackingNumber)              -> 400 VALIDATION
+              (tracking is required).
+         f) { provider:'', trackingNumber:'   ' }                          -> 400 VALIDATION.
+
+      5) DISPATCH — INVALID TRANSITION:
+         Create a second seller-order that is still in status='placed'
+         (or 'accepted') and try to dispatch it:
+           POST /api/admin/seller-orders/{NEW_ID}/dispatch
+             body: { provider:'Delhivery', trackingNumber:'ABC12345' }
+           -> 400 { ok:false, code:'INVALID_TRANSITION' }.
+
+      6) DISPATCH — HAPPY PATH:
+         POST /api/admin/seller-orders/{SO_ID}/dispatch as admin
+           body: {
+             provider:'Delhivery',
+             trackingNumber:'DLV1234567890',
+             docUrl:'https://example.com/label.pdf',
+             docName:'label.pdf',
+             notes:'Handle with care'
+           }
+         Expect 200 { ok:true, order:{
+           status:'dispatched',
+           logistics:{
+             provider:'Delhivery',
+             trackingNumber:'DLV1234567890',
+             docUrl:'https://example.com/label.pdf',
+             docName:'label.pdf',
+             notes:'Handle with care',
+             assignedBy:<admin-user-id>,
+             assignedName:<...>,
+             assignedAt:<iso>,
+           },
+           history:[...,{ event:'dispatched', provider:'Delhivery', trackingNumber:'DLV1234567890' }]
+         }}
+
+         Re-fetch and confirm the update persisted:
+         GET /api/admin/seller-orders/{SO_ID}  -> logistics matches above.
+
+         Also verify visibility for the two other roles:
+           a) As manufacturer, GET /api/seller/orders/{SO_ID}
+              -> logistics field present and matches (no admin PII leaks;
+                 assignedName is safe to share).
+              -> status = 'dispatched'.
+           b) As retailer, GET /api/orders/{PARENT_ORDER_ID}
+              -> sellerOrders[0].status == 'dispatched'.
+
+      7) DISPATCH — DOUBLE-DISPATCH GUARD:
+         POST /api/admin/seller-orders/{SO_ID}/dispatch again
+         -> 400 { ok:false, code:'INVALID_TRANSITION' } (order already
+            dispatched, cannot transition dispatched -> dispatched).
+
+      8) DELIVER — HAPPY PATH:
+         POST /api/admin/seller-orders/{SO_ID}/deliver as admin
+         -> 200 { ok:true, order:{ status:'delivered', deliveredAt:<iso>,
+                   logistics:{ ...unchanged... },
+                   history:[...,{ event:'delivered' }] } }
+
+         Re-fetch and confirm status='delivered' and deliveredAt set.
+
+      9) DELIVER — INVALID TRANSITION:
+         POST /api/admin/seller-orders/{SO_ID}/deliver again
+         -> 400 INVALID_TRANSITION (cannot go delivered -> delivered).
+
+         POST /api/admin/seller-orders/{NEW_ID}/deliver where NEW_ID is
+         still 'placed' -> 400 INVALID_TRANSITION.
+
+      10) UPLOAD ENDPOINT AUTH (SEC):
+          POST /api/uploads as retailer with multipart form fields:
+            files=<any png>, kind='logistics'
+          -> 403 { ok:false, error:'Only admins can upload logistics documents.' }
+
+          Same POST as admin with a real 1x1 PNG buffer -> 201 with
+            { ok:true, files:[{ key, url, contentType:'image/png', ... }] }
+          Then submit the returned url via /dispatch and confirm it's
+          echoed back in the logistics doc.
+
+      Do NOT re-test unrelated sprints (RFQ, onboarding, storefront directory,
+      auth, password reset). Focus on the flow above. Update the task's
+      status_history in /app/test_result.md with your findings.
+

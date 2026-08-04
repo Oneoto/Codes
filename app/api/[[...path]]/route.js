@@ -417,11 +417,24 @@ export async function POST(request, { params }) {
       const files = form.getAll('files').filter((f) => f && typeof f === 'object' && 'arrayBuffer' in f)
       if (files.length === 0) return json({ ok: false, error: 'No files provided.' }, 400)
       if (files.length > 10) return json({ ok: false, error: 'Max 10 files per request.' }, 400)
-      // Optional: kind=document lets creators upload PDF media kits. Anything else -> image.
-      const kind = String(form.get('kind') || 'image').toLowerCase() === 'document' ? 'document' : 'image'
-      const prefix = String(form.get('prefix') || (kind === 'document' ? 'creators/docs' : 'products'))
-      // PDFs can legitimately be larger than product images.
-      const maxSize = kind === 'document' ? 16 * 1024 * 1024 : 8 * 1024 * 1024
+      // Optional: kind=document lets creators upload PDF media kits.
+      // kind=logistics lets admins upload shipping labels (PDF/JPG/PNG/WEBP).
+      // Anything else -> image.
+      const kindRaw = String(form.get('kind') || 'image').toLowerCase()
+      const kind = kindRaw === 'document' ? 'document'
+                 : kindRaw === 'logistics' ? 'logistics'
+                 : 'image'
+      // Only admins can upload logistics docs (shipping labels are sensitive).
+      if (kind === 'logistics' && s.role !== 'admin') {
+        return json({ ok: false, error: 'Only admins can upload logistics documents.' }, 403)
+      }
+      const defaultPrefix =
+        kind === 'document'  ? 'creators/docs' :
+        kind === 'logistics' ? 'logistics/labels' :
+                               'products'
+      const prefix = String(form.get('prefix') || defaultPrefix)
+      // PDFs / labels can legitimately be larger than product images.
+      const maxSize = (kind === 'document' || kind === 'logistics') ? 16 * 1024 * 1024 : 8 * 1024 * 1024
       const { uploadBuffer } = await import('@/lib/storage/r2')
       const uploaded = []
       for (const f of files) {
