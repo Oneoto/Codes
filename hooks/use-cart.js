@@ -67,8 +67,25 @@ export function useCart() {
   }, [])
 
   const addItem = useCallback((raw) => {
-    const qty = Math.max(FIXED_MOQ, Number(raw.quantity) || FIXED_MOQ)
-    const id = lineId(raw.sku, raw.color, raw.size)
+    // Per-size breakdown wins over `quantity` when present — it's the
+    // source of truth for products with a carton-based order flow.
+    const breakdown = raw.sizeBreakdown && typeof raw.sizeBreakdown === 'object'
+      ? Object.fromEntries(
+          Object.entries(raw.sizeBreakdown)
+            .map(([k, v]) => [k, Math.max(0, Math.round(Number(v) || 0))])
+            .filter(([, v]) => v > 0)
+        )
+      : null
+    const breakdownTotal = breakdown ? Object.values(breakdown).reduce((a, b) => a + b, 0) : 0
+    const qty = breakdown
+      ? breakdownTotal
+      : Math.max(FIXED_MOQ, Number(raw.quantity) || FIXED_MOQ)
+    // A cart line is unique per (sku, color) when we have a size breakdown
+    // — since sizes are embedded in the breakdown itself. Fall back to
+    // (sku, color, size) for legacy calls without a breakdown.
+    const id = breakdown
+      ? lineId(raw.sku, raw.color, 'multi')
+      : lineId(raw.sku, raw.color, raw.size)
     const line = {
       id,
       sku: raw.sku,
@@ -80,13 +97,27 @@ export function useCart() {
       color: raw.color || null,
       size: raw.size || null,
       leadTime: raw.leadTime || null,
+      pairsPerCarton: raw.pairsPerCarton || null,
+      sizeBreakdown: breakdown,
       quantity: qty,
       addedAt: new Date().toISOString(),
     }
     setItems((prev) => {
       const existing = prev.find((p) => p.id === id)
       const next = existing
-        ? prev.map((p) => p.id === id ? { ...p, quantity: p.quantity + qty, addedAt: line.addedAt } : p)
+        ? prev.map((p) => {
+            if (p.id !== id) return p
+            // Merge the size breakdowns instead of stacking a second copy.
+            if (breakdown) {
+              const merged = { ...(p.sizeBreakdown || {}) }
+              for (const [s, n] of Object.entries(breakdown)) {
+                merged[s] = (Number(merged[s]) || 0) + n
+              }
+              const mergedTotal = Object.values(merged).reduce((a, b) => a + b, 0)
+              return { ...p, sizeBreakdown: merged, quantity: mergedTotal, addedAt: line.addedAt }
+            }
+            return { ...p, quantity: p.quantity + qty, addedAt: line.addedAt }
+          })
         : [line, ...prev]
       writeCart(next)
       return next

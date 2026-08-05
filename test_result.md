@@ -9273,3 +9273,85 @@ agent_communication:
       **NO CRITICAL ISSUES FOUND.** All Sub-Admin role backend APIs are working correctly and ready for production.
 
 
+
+  - task: "Carton-based ordering — per-size pair picker + sizeBreakdown"
+    implemented: true
+    working: "NA"
+    file: "/app/app/retailer/products/[productId]/page.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          Retailers now pick per-size pair quantities on the product detail
+          page. Carton size (pairs per carton) is set by the manufacturer at
+          upload (default 16). Order can only be placed when the total is
+          a whole number of cartons AND >= carton size.
+
+          Files updated:
+            /app/lib/products/product-service.js
+              • createProduct: accepts pairsPerCarton (default 16), sets
+                moq = pairsPerCarton by default.
+              • updateProduct: allows editing pairsPerCarton (>=1).
+              • sanitize passes pairsPerCarton through.
+
+            /app/app/seller/products/new-single/page.js
+              • New "Pairs per Carton" input (required, default 16) with
+                explainer: "Retailers can only order in multiples of a
+                carton. Minimum order = 1 carton."
+
+            /app/app/retailer/products/[productId]/page.js
+              • Replaced single quantity input with per-size grid: each
+                size has +/- and a numeric input. Live totals for pairs +
+                cartons + subtotal shown below.
+              • Add-to-cart / Buy-now buttons DISABLED unless
+                totalPairs >= pairsPerCarton AND totalPairs is a whole
+                multiple of pairsPerCarton.
+              • Amber warning bar telling the retailer how many more
+                pairs to add to hit the next carton, with a "Fill min
+                carton" shortcut that evenly distributes the minimum
+                across sizes.
+              • Cart line payload now includes sizeBreakdown +
+                pairsPerCarton.
+
+            /app/hooks/use-cart.js
+              • addItem now stores sizeBreakdown + pairsPerCarton on the
+                cart line. Cart line id becomes (sku, color, 'multi')
+                for size-breakdown lines so the same variant merges
+                cleanly on re-add (per-size counts get summed).
+
+            /app/app/retailer/cart/page.js
+              • Cart line renders sizeBreakdown as blue chips
+                ("6 × 5", "7 × 3", "8 × 6", "9 × 2") and shows a
+                "1 carton = 16 pairs" hint.
+
+            /app/lib/orders/order-service.js
+              • createOrder now forwards sizeBreakdown + pairsPerCarton
+                into enrichItemsWithManufacturer (via ...it spread),
+                so downstream order docs and seller_orders carry the
+                per-size demand.
+
+            /app/lib/orders/seller-orders-service.js
+              • enrichItemsWithManufacturer projection now includes
+                pairsPerCarton from the products collection.
+              • Enriched item gets pairsPerCarton = client value (if
+                present) else DB fallback.
+
+            /app/app/seller/orders/page.js
+              • Seller's order card renders the sizeBreakdown chips
+                inline so the manufacturer sees exactly how many pairs
+                of each size the retailer ordered. Also shows "(N
+                cartons)" next to the total quantity when
+                pairsPerCarton is known.
+
+          Smoke test via UI screenshots:
+            - Product detail page: per-size grid renders with correct
+              defaults (0 pairs, disabled buttons, amber warning).
+            - "Fill min carton" splits 16 across 4 sizes (4 each). Summary
+              turns green, buttons enable.
+            - Manual entries 5/3/6/2 (total 16) add to cart. Cart displays
+              chips "6 × 5", "7 × 3", "8 × 6", "9 × 2" and subtotal
+              matches (16 × ₹719 = ₹11,504; total incl. GST ₹13,633).
+

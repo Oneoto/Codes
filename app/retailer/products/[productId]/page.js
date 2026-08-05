@@ -76,18 +76,28 @@ export default function ProductPage() {
   // are used while `product` is still null / loading.
   const { addItem } = useCart()
   const [color, setColor] = useState('Default')
-  const [size, setSize]   = useState('UK 8')
-  const [qty, setQty]     = useState(FIXED_MOQ)
+  // Per-size quantity map (pairs). Keys are the sizes we saw on the
+  // product. Values are non-negative integers.
+  const [sizeQty, setSizeQty] = useState({})
   const [imgIdx, setImgIdx] = useState(0)
   const [added, setAdded] = useState(false)
 
-  // Once the product resolves, seed the color/size from its options
+  // Carton size — how many pairs make ONE carton for this product.
+  // Manufacturer sets this at upload (default 16). MOQ / minimum-pair
+  // threshold defaults to one carton so retailers always order in
+  // whole-carton units.
+  const pairsPerCarton = Math.max(1, Number(product?.pairsPerCarton) || 16)
+  const minPairs       = Math.max(pairsPerCarton, Number(product?.moq) || pairsPerCarton)
+
+  // Once the product resolves, seed the color and start each size at 0
   // (only on the first successful load — user selections take precedence
   // afterwards, so we key on product.id).
   useEffect(() => {
     if (!product) return
     if (product.colors?.[0]) setColor(product.colors[0])
-    if (product.sizes?.[0])  setSize(product.sizes[0])
+    const seed = {}
+    ;(product.sizes || []).forEach((s) => { seed[s] = 0 })
+    setSizeQty(seed)
   }, [product?.id])
 
   const gallery = useMemo(() => {
@@ -100,36 +110,72 @@ export default function ProductPage() {
     return PRODUCTS.filter((p) => p.categorySlug === product.categorySlug && p.id !== product.id).slice(0, 4)
   }, [product?.id, product?.categorySlug])
 
+  const totalPairs = useMemo(
+    () => Object.values(sizeQty).reduce((a, b) => a + (Number(b) || 0), 0),
+    [sizeQty],
+  )
+  const cartons          = totalPairs / pairsPerCarton
+  const isWholeCarton    = totalPairs > 0 && totalPairs % pairsPerCarton === 0
+  const meetsMoq         = totalPairs >= minPairs && isWholeCarton
+  const subtotal         = totalPairs * (product?.mrp || 0)
+  const pairsToNextCarton = totalPairs === 0 ? minPairs
+                          : !isWholeCarton    ? pairsPerCarton - (totalPairs % pairsPerCarton)
+                          :                     0
+
   if (!product && !loading) return notFound()
   if (!product) return null
 
-  function inc() { setQty((q) => q + 1) }
-  function dec() { setQty((q) => Math.max(FIXED_MOQ, q - 1)) }
-  function onQtyInput(v) {
+  function bumpSize(s, delta) {
+    setSizeQty((prev) => {
+      const cur  = Math.max(0, Number(prev[s]) || 0)
+      const next = Math.max(0, cur + delta)
+      return { ...prev, [s]: next }
+    })
+  }
+  function setSizeVal(s, v) {
     const n = Number(String(v).replace(/\D/g, ''))
-    setQty(Math.max(FIXED_MOQ, isNaN(n) ? FIXED_MOQ : n))
+    setSizeQty((prev) => ({ ...prev, [s]: Math.max(0, isNaN(n) ? 0 : n) }))
+  }
+  function fillMinCarton() {
+    // Distribute minPairs evenly across sizes as a shortcut.
+    const sizes = product.sizes || []
+    if (sizes.length === 0) return
+    const base = Math.floor(minPairs / sizes.length)
+    let leftover = minPairs - base * sizes.length
+    const next = {}
+    sizes.forEach((s) => { next[s] = base + (leftover > 0 ? 1 : 0); if (leftover > 0) leftover-- })
+    setSizeQty(next)
   }
 
   async function handleAddToCart() {
+    if (!meetsMoq) return
+    // Only include sizes with > 0 pairs in the breakdown.
+    const breakdown = Object.fromEntries(
+      Object.entries(sizeQty).filter(([, n]) => Number(n) > 0)
+    )
     addItem({
       sku: product.id,
       slug: product.slug,
       name: product.name,
       image: product.image,
       mrp: product.mrp,
-      color, size,
+      color,
+      // Keep a single legacy `size` field pointing at the first non-zero
+      // size, so downstream code that isn't sizeBreakdown-aware still
+      // shows something meaningful in the cart.
+      size: Object.keys(breakdown)[0] || (product.sizes?.[0] || 'Assorted'),
       leadTime: product.dispatch,
-      quantity: qty,
+      quantity: totalPairs,
+      pairsPerCarton,
+      sizeBreakdown: breakdown,
     })
     setAdded(true)
     setTimeout(() => setAdded(false), 1400)
   }
 
   function handleBuyNow() {
-    addItem({
-      sku: product.id, slug: product.slug, name: product.name, image: product.image,
-      mrp: product.mrp, color, size, leadTime: product.dispatch, quantity: qty,
-    })
+    if (!meetsMoq) return
+    handleAddToCart()
     router.push('/retailer/cart')
   }
 
@@ -253,56 +299,88 @@ export default function ProductPage() {
             </div>
           </div>
 
-          {/* Size */}
+          {/* Size + per-size quantity table
+              --------------------------------
+              Retailer picks how many pairs of each size they want. Total
+              MUST be a whole number of cartons and >= the minimum-order
+              carton (checked in `meetsMoq` above). Live totals in pairs,
+              cartons, and value shown below. */}
           <div className="mt-5">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Size</span>
-              <span className="text-xs text-slate-700 font-semibold">{size}</span>
+              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Sizes &amp; Quantity</span>
+              <span className="text-[11px] text-slate-500">
+                1 carton = <b className="text-slate-700">{pairsPerCarton}</b> pairs · Min order <b className="text-slate-700">{minPairs}</b> pairs
+              </span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {product.sizes.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setSize(s)}
-                  aria-label={`Select size ${s}`}
-                  className={cn(
-                    'min-w-[52px] h-10 rounded-xl border-2 px-3 text-xs font-semibold transition',
-                    size === s ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-700 hover:border-slate-400'
-                  )}
-                >
-                  {s}
-                </button>
-              ))}
+            <div className="rounded-2xl border-2 border-slate-200 overflow-hidden divide-y divide-slate-100">
+              {(product.sizes || []).map((s) => {
+                const val = Number(sizeQty[s] ?? 0)
+                return (
+                  <div key={s} className="flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50/60">
+                    <span className={cn(
+                      'min-w-[52px] h-9 grid place-items-center rounded-lg text-xs font-semibold border',
+                      val > 0 ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-slate-50 text-slate-700 border-slate-200',
+                    )}>{s}</span>
+                    <span className="text-[11px] text-slate-500 hidden sm:inline">pairs</span>
+                    <div className="ml-auto inline-flex items-stretch rounded-lg border-2 border-slate-200 overflow-hidden bg-white">
+                      <button type="button" onClick={() => bumpSize(s, -1)}
+                        aria-label={`Decrease ${s}`}
+                        className="h-9 w-9 grid place-items-center hover:bg-slate-100 text-slate-700 disabled:opacity-40"
+                        disabled={val <= 0}>
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <input value={val}
+                        onChange={(e) => setSizeVal(s, e.target.value)}
+                        aria-label={`Quantity for ${s}`}
+                        inputMode="numeric"
+                        className="h-9 w-14 text-center font-bold text-slate-900 border-x-2 border-slate-200 outline-none focus:bg-blue-50" />
+                      <button type="button" onClick={() => bumpSize(s, 1)}
+                        aria-label={`Increase ${s}`}
+                        className="h-9 w-9 grid place-items-center hover:bg-slate-100 text-slate-700">
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <span className="text-xs text-slate-500 min-w-[68px] text-right hidden sm:inline">
+                      {val > 0 ? currency(val * product.mrp) : ''}
+                    </span>
+                  </div>
+                )
+              })}
             </div>
-          </div>
 
-          {/* Quantity */}
-          <div className="mt-6">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Quantity</span>
-              <span className="text-[11px] text-slate-500">Minimum {FIXED_MOQ} pairs</span>
-            </div>
-            <div className="inline-flex items-stretch rounded-xl border-2 border-slate-200 overflow-hidden">
-              <button onClick={dec} aria-label="Decrease quantity"
-                className="h-11 w-11 grid place-items-center hover:bg-slate-50 text-slate-700 disabled:opacity-40"
-                disabled={qty <= FIXED_MOQ}>
-                <Minus className="h-4 w-4" />
-              </button>
-              <input
-                value={qty}
-                onChange={(e) => onQtyInput(e.target.value)}
-                aria-label="Quantity"
-                className="h-11 w-16 text-center font-bold text-slate-900 border-x-2 border-slate-200 outline-none focus:bg-blue-50"
-              />
-              <button onClick={inc} aria-label="Increase quantity"
-                className="h-11 w-11 grid place-items-center hover:bg-slate-50 text-slate-700">
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-3 flex items-baseline gap-2 text-sm">
-              <span className="text-slate-500">Subtotal:</span>
-              <span className="font-bold text-slate-900">{currency(product.mrp * qty)}</span>
-              <span className="text-slate-400 text-xs">({qty} × {currency(product.mrp)})</span>
+            {/* Order summary bar */}
+            <div className={cn(
+              'mt-3 rounded-xl border p-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs',
+              meetsMoq
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : totalPairs === 0
+                  ? 'bg-slate-50 border-slate-200 text-slate-700'
+                  : 'bg-amber-50 border-amber-200 text-amber-900',
+            )}>
+              <div className="inline-flex items-center gap-1.5">
+                <Package className="h-3.5 w-3.5" />
+                <b>{totalPairs}</b> pair{totalPairs === 1 ? '' : 's'}
+                <span className="opacity-60">·</span>
+                <b>{Number.isFinite(cartons) ? (cartons % 1 === 0 ? cartons : cartons.toFixed(2)) : 0}</b> carton{cartons === 1 ? '' : 's'}
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <span className="opacity-70">Subtotal</span>
+                <b className="text-slate-900">{currency(subtotal)}</b>
+                <span className="opacity-60">({currency(product.mrp)}/pair)</span>
+              </div>
+              {!meetsMoq && (
+                <div className="ml-auto inline-flex items-center gap-2">
+                  <span>
+                    {totalPairs === 0
+                      ? `Add ${minPairs} pairs to meet the minimum order.`
+                      : `Add ${pairsToNextCarton} more pair${pairsToNextCarton === 1 ? '' : 's'} to complete the next carton.`}
+                  </span>
+                  <button type="button" onClick={fillMinCarton}
+                    className="rounded-md bg-white border border-current px-2 py-0.5 font-semibold hover:bg-amber-100 transition">
+                    Fill min carton
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -311,11 +389,14 @@ export default function ProductPage() {
             <Button
               onClick={handleAddToCart}
               size="lg"
+              disabled={!meetsMoq}
               className={cn(
                 'flex-1 h-14 rounded-xl font-semibold text-base shadow-lg transition-all',
-                added
-                  ? 'bg-emerald-600 hover:bg-emerald-600 text-white shadow-emerald-500/30'
-                  : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-500/30'
+                !meetsMoq
+                  ? 'bg-slate-300 hover:bg-slate-300 text-white cursor-not-allowed shadow-none'
+                  : added
+                    ? 'bg-emerald-600 hover:bg-emerald-600 text-white shadow-emerald-500/30'
+                    : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-500/30'
               )}
             >
               <AnimatePresence mode="wait">
@@ -346,7 +427,13 @@ export default function ProductPage() {
               onClick={handleBuyNow}
               size="lg"
               variant="outline"
-              className="h-14 rounded-xl font-semibold text-base border-2 border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white transition"
+              disabled={!meetsMoq}
+              className={cn(
+                'h-14 rounded-xl font-semibold text-base border-2 transition',
+                meetsMoq
+                  ? 'border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white'
+                  : 'border-slate-200 text-slate-400 cursor-not-allowed hover:bg-transparent',
+              )}
             >
               Buy Now <ArrowRight className="h-4 w-4 ml-2" />
             </Button>

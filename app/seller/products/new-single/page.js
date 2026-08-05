@@ -21,6 +21,7 @@ export default function AddSingleProductPage() {
   const [form, setForm] = useState({
     name: '', category: '', gender: '', mrp: '', sku: '', material: '',
     colors: '', sizes: '', dispatch: 'Within 3 days', description: '',
+    pairsPerCarton: 16,
   })
   const [images, setImages] = useState([]) // [{ url, key, name, size, previewUrl }]
   const [uploading, setUploading] = useState(false)
@@ -71,6 +72,7 @@ export default function AddSingleProductPage() {
         body: JSON.stringify({
           ...form,
           mrp: Number(form.mrp),
+          pairsPerCarton: Number(form.pairsPerCarton) || 16,
           images: images.map((i) => i.url),
         }),
       })
@@ -143,9 +145,17 @@ export default function AddSingleProductPage() {
               </Field>
             </div>
 
-            <Field label="Lead Time / Dispatch">
-              <input value={form.dispatch} onChange={(e) => set('dispatch', e.target.value)} className="tf" placeholder="Within 3 days" />
-            </Field>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="Pairs per Carton" required icon={Package}
+                hint="Retailers can only order in multiples of a carton. Minimum order = 1 carton.">
+                <input value={form.pairsPerCarton}
+                  onChange={(e) => set('pairsPerCarton', e.target.value.replace(/\D/g, '') || '')}
+                  type="number" min="1" step="1" required className="tf" placeholder="16" />
+              </Field>
+              <Field label="Lead Time / Dispatch">
+                <input value={form.dispatch} onChange={(e) => set('dispatch', e.target.value)} className="tf" placeholder="Within 3 days" />
+              </Field>
+            </div>
 
             <Field label="Description">
               <textarea value={form.description} onChange={(e) => set('description', e.target.value)} rows={4}

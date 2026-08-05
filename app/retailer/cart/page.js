@@ -147,9 +147,23 @@ function CartLine({ item, onQty, onRemove }) {
                 </Link>
                 <div className="mt-1 text-xs text-slate-500 flex items-center gap-2 flex-wrap">
                   {item.color && <span>Color: <strong className="text-slate-700">{item.color}</strong></span>}
-                  {item.size && <span>· Size: <strong className="text-slate-700">{item.size}</strong></span>}
+                  {!item.sizeBreakdown && item.size && <span>· Size: <strong className="text-slate-700">{item.size}</strong></span>}
                   {item.leadTime && <span className="text-slate-400">· Lead: {item.leadTime}</span>}
+                  {item.pairsPerCarton && (
+                    <span className="text-slate-400">· 1 carton = {item.pairsPerCarton} pairs</span>
+                  )}
                 </div>
+                {/* Per-size breakdown chips (new carton-based flow). */}
+                {item.sizeBreakdown && Object.keys(item.sizeBreakdown).length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {Object.entries(item.sizeBreakdown).map(([s, n]) => (
+                      <span key={s}
+                        className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                        {s} <span className="opacity-70">×</span> {n}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <button
                 onClick={onRemove}

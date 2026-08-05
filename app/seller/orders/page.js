@@ -305,8 +305,23 @@ function OrderCard({ order, busy, onAccept, onReject, onReady, onDispatch, onDel
                   <div className="font-semibold text-slate-900 text-sm truncate">{it.name}</div>
                   <div className="text-[11px] font-mono text-slate-500">{it.sku}</div>
                   <div className="mt-0.5 text-[11px] text-slate-500">
-                    {it.color && `${it.color} · `}{it.size && `${it.size} · `}Qty {it.quantity}
+                    {it.color && `${it.color} · `}
+                    {!it.sizeBreakdown && it.size && `${it.size} · `}
+                    Qty {it.quantity}
+                    {it.pairsPerCarton ? ` (${(it.quantity / it.pairsPerCarton)}${(it.quantity % it.pairsPerCarton) === 0 ? '' : '~'} carton${it.quantity === it.pairsPerCarton ? '' : 's'})` : ''}
                   </div>
+                  {/* Per-size demand — critical for the manufacturer to know
+                      exactly which sizes to pack. */}
+                  {it.sizeBreakdown && Object.keys(it.sizeBreakdown).length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {Object.entries(it.sizeBreakdown).map(([s, n]) => (
+                        <span key={s}
+                          className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
+                          {s} <span className="opacity-70">×</span> {n}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-[10px] text-slate-400">Base {currency(it.basePrice ?? it.mrp)} × {it.quantity}</div>
