@@ -9404,3 +9404,67 @@ agent_communication:
               persisted products with pairsPerCarton=12, 24, 16 (default)
               respectively and moq matching pairsPerCarton.
 
+
+  - task: "Retailer carton picker + manufacturer size-distribution ratio"
+    implemented: true
+    working: true
+    file: "/app/app/retailer/products/[productId]/page.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: |
+          Product page order flow reworked. Instead of letting the retailer
+          pick per-size quantities freely, the retailer now only chooses
+          the number of CARTONS (default 2, minimum 1). Per-size pair
+          counts are derived from a manufacturer-defined ratio and
+          rendered read-only.
+
+          Changes:
+            /app/lib/products/product-service.js
+              • New product field: sizeDistribution = { "6": 2, "7": 4,
+                "8": 4, "9": 4, "10": 2 } — pairs per size in ONE carton.
+              • normaliseDistribution() accepts an object, JSON string,
+                or "6:2, 7:4, …" CSV. Falls back to evenDistribution
+                when the caller's ratio doesn't sum to pairsPerCarton
+                (or is missing entirely) — legacy rows keep working.
+              • sanitize() now always attaches a valid sizeDistribution
+                to every read, so consumers never have to handle nulls.
+              • createProduct() persists the normalised object.
+
+            /app/lib/products/bulk-parser.js
+              • HEADERS extended with `sizeDistribution`.
+              • Header aliases: sizeDistribution / sizeRatio / sizeMix
+                / ratio / distribution.
+              • templateCsv() sample rows now include ratios like
+                "6:2, 7:4, 8:4, 9:4, 10:2" (matches the pairsPerCarton
+                column in that same row).
+
+            /app/app/seller/products/new-single/page.js
+              • New "Size-wise Pair Distribution (per carton)" field
+                with mono font input and inline hint referencing the
+                pairsPerCarton total.
+
+            /app/app/retailer/products/[productId]/page.js
+              • Removed the free-form per-size grid + Fill-min-carton
+                shortcut.
+              • Added a large "Cartons" stepper (default 2, min 1)
+                showing live total pairs and subtotal.
+              • Added a locked "Size-wise Pair Distribution" table with
+                two rows: "Per carton" (ratio) and "Your order
+                (N × cartons)" (highlighted blue chips).
+              • sizeBreakdown is still what gets pushed into the cart,
+                so downstream cart / order / seller-view rendering keeps
+                working unchanged.
+
+          Visually verified:
+            ✓ Default state — 2 cartons = 32 pairs = ₹23,008,
+              distribution 8/8/8/8 in blue chips.
+            ✓ Increase to 5 cartons — recomputes to 80 pairs = ₹57,520,
+              distribution 20/20/20/20.
+            ✓ Manufacturer's "Per carton" ratio row stays 4/4/4/4=16
+              (auto-generated even split because this legacy product
+              didn't ship a manual ratio — matches the fallback rule).
+

@@ -22,6 +22,7 @@ export default function AddSingleProductPage() {
     name: '', category: '', gender: '', mrp: '', sku: '', material: '',
     colors: '', sizes: '', dispatch: 'Within 3 days', description: '',
     pairsPerCarton: 16,
+    sizeDistribution: '',
   })
   const [images, setImages] = useState([]) // [{ url, key, name, size, previewUrl }]
   const [uploading, setUploading] = useState(false)
@@ -73,6 +74,7 @@ export default function AddSingleProductPage() {
           ...form,
           mrp: Number(form.mrp),
           pairsPerCarton: Number(form.pairsPerCarton) || 16,
+          sizeDistribution: form.sizeDistribution || undefined,
           images: images.map((i) => i.url),
         }),
       })
@@ -156,6 +158,13 @@ export default function AddSingleProductPage() {
                 <input value={form.dispatch} onChange={(e) => set('dispatch', e.target.value)} className="tf" placeholder="Within 3 days" />
               </Field>
             </div>
+
+            <Field label="Size-wise Pair Distribution (per carton)" icon={Ruler}
+              hint={`How many pairs of each size go inside ONE carton. Format: "6:2, 7:4, 8:4, 9:4, 10:2". Total must equal ${form.pairsPerCarton || 16}. Leave blank for an even split.`}>
+              <input value={form.sizeDistribution}
+                onChange={(e) => set('sizeDistribution', e.target.value)}
+                className="tf font-mono" placeholder="6:2, 7:4, 8:4, 9:4, 10:2" />
+            </Field>
 
             <Field label="Description">
               <textarea value={form.description} onChange={(e) => set('description', e.target.value)} rows={4}

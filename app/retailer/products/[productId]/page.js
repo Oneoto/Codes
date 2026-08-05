@@ -76,28 +76,22 @@ export default function ProductPage() {
   // are used while `product` is still null / loading.
   const { addItem } = useCart()
   const [color, setColor] = useState('Default')
-  // Per-size quantity map (pairs). Keys are the sizes we saw on the
-  // product. Values are non-negative integers.
-  const [sizeQty, setSizeQty] = useState({})
+  // Retailer only picks how many CARTONS. Per-size pairs are derived from
+  // the manufacturer-defined `sizeDistribution` × cartons.
+  const [cartons, setCartons] = useState(2)
   const [imgIdx, setImgIdx] = useState(0)
   const [added, setAdded] = useState(false)
 
-  // Carton size — how many pairs make ONE carton for this product.
-  // Manufacturer sets this at upload (default 16). MOQ / minimum-pair
-  // threshold defaults to one carton so retailers always order in
-  // whole-carton units.
+  // Carton size + per-size ratio come straight from the product doc (sanitize()
+  // auto-fills an even ratio for legacy rows that don't have one yet).
   const pairsPerCarton = Math.max(1, Number(product?.pairsPerCarton) || 16)
-  const minPairs       = Math.max(pairsPerCarton, Number(product?.moq) || pairsPerCarton)
+  const distribution   = product?.sizeDistribution || {}
 
-  // Once the product resolves, seed the color and start each size at 0
-  // (only on the first successful load — user selections take precedence
-  // afterwards, so we key on product.id).
+  // Once the product resolves, seed the color and start at 2 cartons.
   useEffect(() => {
     if (!product) return
     if (product.colors?.[0]) setColor(product.colors[0])
-    const seed = {}
-    ;(product.sizes || []).forEach((s) => { seed[s] = 0 })
-    setSizeQty(seed)
+    setCartons(2)
   }, [product?.id])
 
   const gallery = useMemo(() => {
@@ -110,49 +104,34 @@ export default function ProductPage() {
     return PRODUCTS.filter((p) => p.categorySlug === product.categorySlug && p.id !== product.id).slice(0, 4)
   }, [product?.id, product?.categorySlug])
 
-  const totalPairs = useMemo(
-    () => Object.values(sizeQty).reduce((a, b) => a + (Number(b) || 0), 0),
-    [sizeQty],
-  )
-  const cartons          = totalPairs / pairsPerCarton
-  const isWholeCarton    = totalPairs > 0 && totalPairs % pairsPerCarton === 0
-  const meetsMoq         = totalPairs >= minPairs && isWholeCarton
-  const subtotal         = totalPairs * (product?.mrp || 0)
-  const pairsToNextCarton = totalPairs === 0 ? minPairs
-                          : !isWholeCarton    ? pairsPerCarton - (totalPairs % pairsPerCarton)
-                          :                     0
+  // Per-size pair map for the CURRENT carton selection.
+  const sizeBreakdown = useMemo(() => {
+    const out = {}
+    for (const [s, per] of Object.entries(distribution)) {
+      const n = Math.max(0, Math.round(Number(per) || 0)) * Math.max(0, cartons)
+      if (n > 0) out[s] = n
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [distribution, cartons])
+
+  const totalPairs = cartons * pairsPerCarton
+  const subtotal   = totalPairs * (product?.mrp || 0)
+  const meetsMoq   = cartons >= 1
 
   if (!product && !loading) return notFound()
   if (!product) return null
 
-  function bumpSize(s, delta) {
-    setSizeQty((prev) => {
-      const cur  = Math.max(0, Number(prev[s]) || 0)
-      const next = Math.max(0, cur + delta)
-      return { ...prev, [s]: next }
-    })
+  function bumpCartons(delta) {
+    setCartons((n) => Math.max(1, (Number(n) || 0) + delta))
   }
-  function setSizeVal(s, v) {
+  function setCartonsInput(v) {
     const n = Number(String(v).replace(/\D/g, ''))
-    setSizeQty((prev) => ({ ...prev, [s]: Math.max(0, isNaN(n) ? 0 : n) }))
-  }
-  function fillMinCarton() {
-    // Distribute minPairs evenly across sizes as a shortcut.
-    const sizes = product.sizes || []
-    if (sizes.length === 0) return
-    const base = Math.floor(minPairs / sizes.length)
-    let leftover = minPairs - base * sizes.length
-    const next = {}
-    sizes.forEach((s) => { next[s] = base + (leftover > 0 ? 1 : 0); if (leftover > 0) leftover-- })
-    setSizeQty(next)
+    setCartons(Math.max(1, isNaN(n) ? 1 : n))
   }
 
   async function handleAddToCart() {
     if (!meetsMoq) return
-    // Only include sizes with > 0 pairs in the breakdown.
-    const breakdown = Object.fromEntries(
-      Object.entries(sizeQty).filter(([, n]) => Number(n) > 0)
-    )
     addItem({
       sku: product.id,
       slug: product.slug,
@@ -160,14 +139,11 @@ export default function ProductPage() {
       image: product.image,
       mrp: product.mrp,
       color,
-      // Keep a single legacy `size` field pointing at the first non-zero
-      // size, so downstream code that isn't sizeBreakdown-aware still
-      // shows something meaningful in the cart.
-      size: Object.keys(breakdown)[0] || (product.sizes?.[0] || 'Assorted'),
+      size: Object.keys(sizeBreakdown)[0] || (product.sizes?.[0] || 'Assorted'),
       leadTime: product.dispatch,
       quantity: totalPairs,
       pairsPerCarton,
-      sizeBreakdown: breakdown,
+      sizeBreakdown,
     })
     setAdded(true)
     setTimeout(() => setAdded(false), 1400)
@@ -299,88 +275,89 @@ export default function ProductPage() {
             </div>
           </div>
 
-          {/* Size + per-size quantity table
-              --------------------------------
-              Retailer picks how many pairs of each size they want. Total
-              MUST be a whole number of cartons and >= the minimum-order
-              carton (checked in `meetsMoq` above). Live totals in pairs,
-              cartons, and value shown below. */}
+          {/* Order Quantity in cartons + locked per-size distribution
+              -----------------------------------------------------------
+              Retailer picks the number of cartons only (default 2). Per-size
+              pairs are automatically computed from the manufacturer's ratio
+              and rendered as a read-only table below. */}
           <div className="mt-5">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Sizes &amp; Quantity</span>
+              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Order Quantity</span>
               <span className="text-[11px] text-slate-500">
-                1 carton = <b className="text-slate-700">{pairsPerCarton}</b> pairs · Min order <b className="text-slate-700">{minPairs}</b> pairs
+                1 carton = <b className="text-slate-700">{pairsPerCarton}</b> pairs · Minimum <b className="text-slate-700">1</b> carton
               </span>
             </div>
-            <div className="rounded-2xl border-2 border-slate-200 overflow-hidden divide-y divide-slate-100">
-              {(product.sizes || []).map((s) => {
-                const val = Number(sizeQty[s] ?? 0)
-                return (
-                  <div key={s} className="flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50/60">
-                    <span className={cn(
-                      'min-w-[52px] h-9 grid place-items-center rounded-lg text-xs font-semibold border',
-                      val > 0 ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-slate-50 text-slate-700 border-slate-200',
-                    )}>{s}</span>
-                    <span className="text-[11px] text-slate-500 hidden sm:inline">pairs</span>
-                    <div className="ml-auto inline-flex items-stretch rounded-lg border-2 border-slate-200 overflow-hidden bg-white">
-                      <button type="button" onClick={() => bumpSize(s, -1)}
-                        aria-label={`Decrease ${s}`}
-                        className="h-9 w-9 grid place-items-center hover:bg-slate-100 text-slate-700 disabled:opacity-40"
-                        disabled={val <= 0}>
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <input value={val}
-                        onChange={(e) => setSizeVal(s, e.target.value)}
-                        aria-label={`Quantity for ${s}`}
-                        inputMode="numeric"
-                        className="h-9 w-14 text-center font-bold text-slate-900 border-x-2 border-slate-200 outline-none focus:bg-blue-50" />
-                      <button type="button" onClick={() => bumpSize(s, 1)}
-                        aria-label={`Increase ${s}`}
-                        className="h-9 w-9 grid place-items-center hover:bg-slate-100 text-slate-700">
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <span className="text-xs text-slate-500 min-w-[68px] text-right hidden sm:inline">
-                      {val > 0 ? currency(val * product.mrp) : ''}
-                    </span>
-                  </div>
-                )
-              })}
+
+            {/* Carton stepper */}
+            <div className="rounded-2xl border-2 border-slate-200 p-4 flex items-center justify-between gap-3 bg-gradient-to-br from-slate-50 to-white">
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500">Cartons</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  <b className="text-slate-900">{totalPairs}</b> pair{totalPairs === 1 ? '' : 's'} · <b className="text-slate-900">{currency(subtotal)}</b>
+                  <span className="opacity-60"> ({currency(product.mrp)}/pair)</span>
+                </div>
+              </div>
+              <div className="inline-flex items-stretch rounded-xl border-2 border-slate-200 overflow-hidden bg-white shrink-0">
+                <button type="button" onClick={() => bumpCartons(-1)} aria-label="Decrease cartons"
+                  className="h-11 w-11 grid place-items-center hover:bg-slate-50 text-slate-700 disabled:opacity-40"
+                  disabled={cartons <= 1}>
+                  <Minus className="h-4 w-4" />
+                </button>
+                <input value={cartons} onChange={(e) => setCartonsInput(e.target.value)}
+                  inputMode="numeric" aria-label="Cartons"
+                  className="h-11 w-16 text-center font-bold text-slate-900 border-x-2 border-slate-200 outline-none focus:bg-blue-50" />
+                <button type="button" onClick={() => bumpCartons(1)} aria-label="Increase cartons"
+                  className="h-11 w-11 grid place-items-center hover:bg-slate-50 text-slate-700">
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
-            {/* Order summary bar */}
-            <div className={cn(
-              'mt-3 rounded-xl border p-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs',
-              meetsMoq
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : totalPairs === 0
-                  ? 'bg-slate-50 border-slate-200 text-slate-700'
-                  : 'bg-amber-50 border-amber-200 text-amber-900',
-            )}>
-              <div className="inline-flex items-center gap-1.5">
-                <Package className="h-3.5 w-3.5" />
-                <b>{totalPairs}</b> pair{totalPairs === 1 ? '' : 's'}
-                <span className="opacity-60">·</span>
-                <b>{Number.isFinite(cartons) ? (cartons % 1 === 0 ? cartons : cartons.toFixed(2)) : 0}</b> carton{cartons === 1 ? '' : 's'}
+            {/* Locked per-size distribution (read-only). */}
+            <div className="mt-3 rounded-2xl border border-slate-200 overflow-hidden">
+              <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-500 font-bold flex items-center justify-between">
+                <span>Size-wise Pair Distribution</span>
+                <span className="text-[10px] text-slate-400 normal-case tracking-normal">Set by manufacturer · Locked</span>
               </div>
-              <div className="inline-flex items-center gap-1.5">
-                <span className="opacity-70">Subtotal</span>
-                <b className="text-slate-900">{currency(subtotal)}</b>
-                <span className="opacity-60">({currency(product.mrp)}/pair)</span>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-white text-slate-500">
+                    <tr>
+                      <th className="text-left px-4 py-2 font-semibold">Size</th>
+                      {(product.sizes || []).map((s) => (
+                        <th key={s} className="text-center px-3 py-2 font-semibold">{s}</th>
+                      ))}
+                      <th className="text-right px-4 py-2 font-semibold">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="bg-slate-50/60 border-t border-slate-100">
+                      <td className="px-4 py-2 text-slate-500">Per carton</td>
+                      {(product.sizes || []).map((s) => (
+                        <td key={s} className="text-center px-3 py-2 text-slate-700 font-mono">
+                          {Number(distribution[s]) || 0}
+                        </td>
+                      ))}
+                      <td className="text-right px-4 py-2 font-bold text-slate-700">{pairsPerCarton}</td>
+                    </tr>
+                    <tr className="border-t border-slate-100">
+                      <td className="px-4 py-2 text-slate-500">Your order ({cartons} × cartons)</td>
+                      {(product.sizes || []).map((s) => {
+                        const val = Number(sizeBreakdown[s]) || 0
+                        return (
+                          <td key={s} className="text-center px-3 py-2">
+                            <span className={cn(
+                              'inline-flex min-w-[36px] justify-center rounded-md px-2 py-0.5 font-bold',
+                              val > 0 ? 'bg-blue-50 text-blue-800 ring-1 ring-blue-200' : 'text-slate-400',
+                            )}>{val}</span>
+                          </td>
+                        )
+                      })}
+                      <td className="text-right px-4 py-2 font-bold text-blue-800">{totalPairs}</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-              {!meetsMoq && (
-                <div className="ml-auto inline-flex items-center gap-2">
-                  <span>
-                    {totalPairs === 0
-                      ? `Add ${minPairs} pairs to meet the minimum order.`
-                      : `Add ${pairsToNextCarton} more pair${pairsToNextCarton === 1 ? '' : 's'} to complete the next carton.`}
-                  </span>
-                  <button type="button" onClick={fillMinCarton}
-                    className="rounded-md bg-white border border-current px-2 py-0.5 font-semibold hover:bg-amber-100 transition">
-                    Fill min carton
-                  </button>
-                </div>
-              )}
             </div>
           </div>
 
