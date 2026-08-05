@@ -142,6 +142,19 @@ export function useCart() {
     })
   }, [])
 
+  /**
+   * Merge-patch a specific cart line. Used by the cart page's "fix drift"
+   * action to snap quantity + sizeBreakdown + pairsPerCarton to the values
+   * returned by /api/products/verify-cart in one atomic update.
+   */
+  const updateItem = useCallback((id, patch) => {
+    setItems((prev) => {
+      const next = prev.map((p) => (p.id === id ? { ...p, ...patch } : p))
+      writeCart(next)
+      return next
+    })
+  }, [])
+
   const clear = useCallback(() => { setItems([]); writeCart([]) }, [])
 
   const totalCount = items.reduce((s, it) => s + (it.quantity || 0), 0)
@@ -153,6 +166,6 @@ export function useCart() {
     items, totalCount, totalLines,
     subtotal, gst, platformFee, handlingFee, shipping, total,
     hydrated,
-    addItem, updateQuantity, removeItem, clear,
+    addItem, updateQuantity, updateItem, removeItem, clear,
   }
 }

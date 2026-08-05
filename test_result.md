@@ -9545,3 +9545,72 @@ agent_communication:
                  4/4/4/4 chips across sizes 6/7/8/9, Total 16 pairs,
                  1 × 16 carton badge, Sub-order value ₹19,184.
 
+
+  - task: "Cart Reminders — drift detection + one-tap fix"
+    implemented: true
+    working: true
+    file: "/app/app/api/products/verify-cart/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: |
+          Cart page now detects drift between the retailer's stored cart
+          lines and the live catalog, and nudges the retailer with clear
+          badges + a one-tap "Fix" button.
+
+          Backend:
+            NEW POST /api/products/verify-cart  (public, read-only)
+              Body:  { items: [{ sku, mrp?, quantity, pairsPerCarton? }] }
+              For each item, compares the client-supplied mrp against the
+              CURRENT retailerPriceOf(row.mrp) (sanitize applies the same
+              markup on read, so numbers align). Also compares
+              pairsPerCarton and checks status==='published'. Returns:
+                current: { mrp, pairsPerCarton, available }
+                suggested: { quantity, cartons, sizeBreakdown }  ← for Fix
+                issues: [ 'price_changed' | 'carton_changed' |
+                          'moq_mismatch' | 'unavailable' | 'not_found' ]
+              Suggested breakdown is built from the product's own
+              sizeDistribution ratio × cartons, so it's always a valid
+              whole-carton order.
+
+          Cart hook (/app/hooks/use-cart.js):
+            NEW updateItem(id, patch) — merge-patches a specific line so
+            the Fix button can atomically update quantity + pairsPerCarton
+            + sizeBreakdown + mrp.
+
+          UI (/app/app/retailer/cart/page.js):
+            • useEffect after hydrate POSTs the cart to verify-cart with
+              a debounce on items composition + qty + mrp.
+            • Amber top banner: "N items were updated by the seller —
+              review the highlighted rows and tap Fix before checking out"
+              — only shows when there's at least one issue.
+            • Per-line badges: red "Out of stock" / "Product removed",
+              amber "Price updated: ₹X <s>₹Y</s>" and
+              "Below carton minimum", purple "Carton size changed to N".
+            • Card border turns amber (or red for blockers) so the eye
+              catches the row instantly.
+            • Next to the qty stepper: amber "Fix to N cartons · M pairs"
+              CTA. Tap → applies suggested qty + sizeBreakdown + ppc +
+              refreshed mrp in one atomic hook update.
+            • Order summary uses the CURRENT mrp (verify.current.mrp)
+              instead of the stale one so totals stay honest.
+            • Proceed to Checkout is disabled if any line has
+              'unavailable' or 'not_found' (hard blockers).
+
+          Verified via curl:
+            ✓ Case 1 (matches DB): {issues:[]}.
+            ✓ Case 2 (stale mrp:749 + ppc:16, qty:15 for a product now
+              mrp:1199 + ppc:20): {issues:['price_changed','carton_changed',
+              'moq_mismatch'], suggested:{quantity:20, cartons:1,
+              sizeBreakdown:{6:4,7:6,8:6,9:4}}}.
+            ✓ Case 3 (unknown SKU): {found:false, issues:['not_found']}.
+
+          Screenshot verified: seeded a drifted cart line, cart rendered
+          the amber banner, both price+carton badges, the size chips
+          (6×5, 7×3, 8×5, 9×3), and the "Fix to 1 carton · 20 pairs"
+          amber CTA. Order Summary correctly used the CURRENT price
+          (₹1,199 × 16 = ₹19,184).
+
