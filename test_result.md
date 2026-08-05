@@ -9468,3 +9468,80 @@ agent_communication:
               (auto-generated even split because this legacy product
               didn't ship a manual ratio — matches the fallback rule).
 
+
+  - task: "Bulk-set Carton Ratio + Order Packing Slip"
+    implemented: true
+    working: true
+    file: "/app/app/api/products/bulk-ratio/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: |
+          Two orthogonal features to speed up catalog + order ops:
+
+          A) BULK-SET CARTON RATIO
+             ------------------------
+             POST /api/products/bulk-ratio (manufacturer only)
+             Body: { productIds:[...], pairsPerCarton, sizeDistribution? }
+             • Owner-scoped bulkWrite() — silently skips products this
+               manufacturer doesn't own and reports the count back.
+             • normaliseDistribution() runs per-product against THAT
+               product's own sizes[], so keys that don't apply get dropped
+               and missing keys get auto-split — matches retailer-side rule.
+             • Audit-logged as `manufacturer.products.bulk_ratio` with
+               updatedIds + pairsPerCarton + skippedCount.
+
+             UI: /seller/products
+             • Each product row now has a selection checkbox (highlights
+               with a blue ring when selected).
+             • Floating dark bar at bottom center: "N products selected
+               [Set Carton Ratio] [x]" — always in reach as the user
+               scrolls.
+             • Modal with: Pairs-per-carton input, ratio input (mono
+               placeholder "6:2, 7:4, 8:4, 9:4, 10:2"), "Suggest even
+               split" one-tap generator, live sum-vs-target validation,
+               and a scrollable "Applying to" preview listing selected
+               products + their sizes.
+
+             Live smoke-tested via curl:
+               ✓ POST bulk-ratio with 2 productIds, ratio "6:4, 7:6, 8:6, 9:4"
+                 pairsPerCarton=20 → 200 { updated:2, skipped:0 }.
+               ✓ Both DB rows now have pairsPerCarton:20 and
+                 sizeDistribution:{6:4,7:6,8:6,9:4}.
+
+          B) ORDER PACKING SLIP
+             ---------------------
+             GET /api/seller/orders/[id]/packing-slip
+             • Returns a fully-styled, print-ready HTML page.
+             • Auth: sub-order's manufacturer OR any admin / sub-admin
+               (via isAdmin) — enforced with adminGetSellerOrder + owner
+               check.
+             • Layout: PROCUR brand + "Packing Slip" header, sub-order
+               number, parent order number, three info cards
+               (Manufacturer / Ship-To / Order-Placed w/ status + optional
+               logistics), "Pack these pairs" size grid with blue chips
+               per size + total pairs + cartons badge, right-aligned
+               totals (pairs / cartons / sub-order value), signature
+               line at the bottom.
+             • Print controls: floating "Print / Save PDF" and "Close"
+               buttons hidden via @media print, plus support for
+               ?print=1 to auto-open the browser print dialog.
+
+             UI: seller order card gained a "Print Packing Slip" outline
+             button that opens the endpoint in a new tab. Shown once the
+             order has been accepted (accepted / ready_for_dispatch /
+             dispatched / delivered) so warehouses can start prepping
+             even before dispatch.
+
+             Live smoke-tested:
+               ✓ Placed a COD order (16 pairs = 1 carton, breakdown
+                 6:4, 7:4, 8:4, 9:4).
+               ✓ Accepted the sub-order.
+               ✓ GET /packing-slip → HTTP 200, 7.6 KB HTML.
+               ✓ Screenshot verified: SORD number, retailer address,
+                 4/4/4/4 chips across sizes 6/7/8/9, Total 16 pairs,
+                 1 × 16 carton badge, Sub-order value ₹19,184.
+

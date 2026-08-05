@@ -14,7 +14,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   ClipboardList, Inbox, ChevronRight, Search, RefreshCw, Filter, XCircle,
   CheckCircle2, Package, Truck, ThumbsUp, ThumbsDown, PackageCheck, MapPin,
-  Loader2, AlertCircle, Sparkles, ArrowRight, Store, Banknote,
+  Loader2, AlertCircle, Sparkles, ArrowRight, Store, Banknote, Printer,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -404,6 +404,15 @@ function OrderCard({ order, busy, onAccept, onReject, onReady, onDispatch, onDel
 
         {/* Actions */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
+          {/* Packing slip — available from the moment the manufacturer has
+              accepted the order so the warehouse team can start packing
+              even before the courier has been assigned. */}
+          {['accepted', 'ready_for_dispatch', 'dispatched', 'delivered'].includes(order.status) && (
+            <a href={`/api/seller/orders/${order.id}/packing-slip`} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 px-3 h-10 text-xs font-semibold text-slate-700 transition">
+              <Printer className="h-4 w-4" /> Print Packing Slip
+            </a>
+          )}
           {order.status === 'placed' && (
             <>
               <Button disabled={busy} onClick={onAccept} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 h-10">

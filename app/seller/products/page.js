@@ -17,7 +17,7 @@ import Image from 'next/image'
 import {
   Package, PackageCheck, PackageX, PlusCircle, Search, Loader2,
   CheckCircle2, XCircle, Ban, ChevronRight, ImageOff, Layers,
-  Pencil, IndianRupee, Boxes, Hash, Lock,
+  Pencil, IndianRupee, Boxes, Hash, Lock, Ruler, X, Sparkles,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -33,6 +33,18 @@ export default function SellerProductsPage() {
   const [flash, setFlash] = useState(null)         // { type:'success'|'error', text:string }
   const [busy, setBusy] = useState({})             // { [productId]: true }
   const [editing, setEditing] = useState(null)     // product currently open in the edit modal
+  // Batch selection for the "Set Carton Ratio" tool.
+  const [selected, setSelected] = useState(() => new Set())
+  const [showRatio, setShowRatio] = useState(false)
+
+  function toggleSelect(id) {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+  function clearSelection() { setSelected(new Set()) }
 
   async function load() {
     try {
@@ -216,11 +228,46 @@ export default function SellerProductsPage() {
               key={p.id}
               product={p}
               busy={!!busy[p.id]}
+              selected={selected.has(p.id)}
+              onToggleSelect={() => toggleSelect(p.id)}
               onToggle={() => toggleStock(p)}
               onEdit={() => setEditing(p)}
             />
           ))}
         </div>
+      )}
+
+      {/* Floating selection bar — appears when at least one product is checked. */}
+      {selected.size > 0 && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 px-4 py-2.5 flex items-center gap-3 max-w-[92vw]">
+          <span className="text-sm font-semibold whitespace-nowrap">
+            {selected.size} product{selected.size === 1 ? '' : 's'} selected
+          </span>
+          <span className="hidden sm:block h-6 w-px bg-slate-700" />
+          <Button size="sm" onClick={() => setShowRatio(true)}
+            className="rounded-lg bg-blue-500 hover:bg-blue-400 h-8 text-xs font-semibold">
+            <Ruler className="h-3.5 w-3.5 mr-1.5" /> Set Carton Ratio
+          </Button>
+          <button onClick={clearSelection} title="Clear selection"
+            className="h-8 w-8 rounded-lg hover:bg-slate-800 grid place-items-center">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Bulk-ratio modal */}
+      {showRatio && (
+        <BulkRatioModal
+          products={filtered.filter((p) => selected.has(p.id))}
+          onClose={() => setShowRatio(false)}
+          onDone={(res) => {
+            setShowRatio(false)
+            clearSelection()
+            setFlash({ type: 'success', text: `Applied carton ratio to ${res.updated} product${res.updated === 1 ? '' : 's'}${res.skipped ? ` · ${res.skipped} skipped` : ''}.` })
+            setTimeout(() => setFlash(null), 5000)
+            load()
+          }}
+        />
       )}
 
       {/* Edit Product Modal */}
@@ -267,14 +314,23 @@ function Kpi({ label, value, icon: Icon, tone }) {
   )
 }
 
-function ProductRow({ product: p, busy, onToggle, onEdit }) {
+function ProductRow({ product: p, busy, selected, onToggleSelect, onToggle, onEdit }) {
   const outOfStock = p.readyStock === false
   const image = (Array.isArray(p.images) && p.images[0]) || null
 
   return (
-    <Card className={cn('rounded-2xl border-slate-200 overflow-hidden', outOfStock && 'bg-red-50/30 border-red-100')}>
+    <Card className={cn(
+      'rounded-2xl border-slate-200 overflow-hidden transition',
+      outOfStock && 'bg-red-50/30 border-red-100',
+      selected && 'ring-2 ring-blue-500 border-blue-400',
+    )}>
       <CardContent className="p-4">
         <div className="flex items-start gap-4">
+          {/* Selection checkbox */}
+          <label className="pt-1 shrink-0 cursor-pointer">
+            <input type="checkbox" checked={!!selected} onChange={onToggleSelect}
+              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+          </label>
           {/* Thumbnail */}
           <div className="relative h-16 w-16 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
             {image ? (
@@ -507,6 +563,155 @@ function Field({ label, hint, error, children }) {
       ) : hint ? (
         <p className="mt-1 text-[11px] text-slate-500">{hint}</p>
       ) : null}
+    </div>
+  )
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Bulk-Ratio modal — apply the same pairsPerCarton + size distribution
+ * across every currently-selected product.
+ */
+function BulkRatioModal({ products, onClose, onDone }) {
+  const [ppc, setPpc]           = useState(16)
+  const [ratio, setRatio]       = useState('')
+  const [saving, setSaving]     = useState(false)
+  const [error, setError]       = useState('')
+
+  const sizeUnion = useMemo(() => {
+    const set = new Set()
+    for (const p of products) (p.sizes || []).forEach((s) => set.add(String(s)))
+    return Array.from(set)
+  }, [products])
+
+  const parsed = useMemo(() => {
+    const out = {}
+    for (const chunk of (ratio || '').split(/[,;\n]+/)) {
+      const [k, v] = chunk.split(':').map((s) => (s ?? '').trim())
+      if (k && v && !isNaN(Number(v))) out[k] = Number(v)
+    }
+    return out
+  }, [ratio])
+  const parsedSum = Object.values(parsed).reduce((a, b) => a + b, 0)
+
+  function suggest() {
+    if (sizeUnion.length === 0) { setError('None of the selected products have sizes.'); return }
+    const base = Math.floor(ppc / sizeUnion.length)
+    let leftover = ppc - base * sizeUnion.length
+    const parts = sizeUnion.map((s) => {
+      const n = base + (leftover > 0 ? 1 : 0); if (leftover > 0) leftover--
+      return `${s}:${n}`
+    })
+    setRatio(parts.join(', '))
+    setError('')
+  }
+
+  async function submit(e) {
+    e.preventDefault()
+    setError('')
+    if (!(Number.isInteger(ppc) && ppc >= 1)) { setError('Pairs per carton must be a whole number ≥ 1.'); return }
+    setSaving(true)
+    try {
+      const r = await fetch('/api/products/bulk-ratio', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productIds: products.map((p) => p.id),
+          pairsPerCarton: Number(ppc),
+          sizeDistribution: ratio.trim() || null,
+        }),
+      })
+      const d = await r.json()
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Bulk update failed')
+      onDone(d)
+    } catch (e) { setError(e.message) }
+    finally { setSaving(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm grid place-items-center p-4" onClick={onClose}>
+      <form onSubmit={submit} onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-200">
+        <div className="p-6 border-b border-slate-100 flex items-start justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-2 font-bold text-slate-900">
+              <div className="h-9 w-9 rounded-xl bg-blue-100 grid place-items-center"><Ruler className="h-5 w-5 text-blue-700" /></div>
+              Set Carton Ratio
+            </div>
+            <div className="text-xs text-slate-500 mt-1">
+              Apply the same pairs-per-carton + size distribution to <b>{products.length}</b> product{products.length === 1 ? '' : 's'}.
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="h-8 w-8 rounded-full grid place-items-center hover:bg-slate-100 text-slate-500"><X className="h-4 w-4" /></button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <label className="block">
+            <div className="text-xs uppercase tracking-widest font-bold text-slate-600 mb-1.5">Pairs per Carton <span className="text-red-500">*</span></div>
+            <input type="number" min="1" step="1" required value={ppc}
+              onChange={(e) => setPpc(Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1))}
+              className="h-11 w-full px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+          </label>
+
+          <label className="block">
+            <div className="text-xs uppercase tracking-widest font-bold text-slate-600 mb-1.5 flex items-center justify-between">
+              <span>Size-wise Pair Distribution (optional)</span>
+              <button type="button" onClick={suggest}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800 normal-case tracking-normal">
+                <Sparkles className="h-3 w-3" /> Suggest even split
+              </button>
+            </div>
+            <input value={ratio} onChange={(e) => setRatio(e.target.value)}
+              placeholder="e.g. 6:2, 7:4, 8:4, 9:4, 10:2"
+              className="h-11 w-full px-3 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+            <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+              Format: <code className="text-slate-700">size:pairs, size:pairs, …</code> — total should equal {ppc}.
+              Blank = even split. Sizes not present on a given product are ignored automatically.
+            </p>
+            {ratio.trim() && (
+              <div className={cn(
+                'mt-2 rounded-lg border px-3 py-2 text-xs flex items-center gap-2',
+                parsedSum === ppc ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : parsedSum === 0 ? 'border-slate-200 bg-slate-50 text-slate-600'
+                  : 'border-amber-200 bg-amber-50 text-amber-800',
+              )}>
+                {parsedSum === ppc ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
+                <span>Sum = <b>{parsedSum}</b> / {ppc} pairs · {Object.keys(parsed).length} size{Object.keys(parsed).length === 1 ? '' : 's'}</span>
+                {parsedSum !== ppc && parsedSum !== 0 && (
+                  <span className="ml-auto opacity-80">Won&apos;t match — server will fall back to an even split.</span>
+                )}
+              </div>
+            )}
+          </label>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500 mb-1">Applying to</div>
+            <div className="text-xs text-slate-700 max-h-24 overflow-y-auto space-y-0.5">
+              {products.slice(0, 8).map((p) => (
+                <div key={p.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate">{p.name}</span>
+                  <span className="text-[10px] text-slate-500 font-mono shrink-0">{(p.sizes || []).join(', ') || '—'}</span>
+                </div>
+              ))}
+              {products.length > 8 && <div className="text-[11px] text-slate-500 pt-1">+ {products.length - 8} more…</div>}
+            </div>
+          </div>
+
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm px-3 py-2 inline-flex items-center gap-2">
+              <XCircle className="h-4 w-4" /> {error}
+            </div>
+          )}
+        </div>
+
+        <div className="p-4 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50 rounded-b-3xl">
+          <Button type="button" variant="outline" onClick={onClose} className="rounded-xl">Cancel</Button>
+          <Button type="submit" disabled={saving} className="rounded-xl bg-blue-600 hover:bg-blue-700 min-w-[180px]">
+            {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Ruler className="h-4 w-4 mr-2" />}
+            Apply to {products.length} product{products.length === 1 ? '' : 's'}
+          </Button>
+        </div>
+      </form>
     </div>
   )
 }
