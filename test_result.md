@@ -9355,3 +9355,52 @@ agent_communication:
               chips "6 × 5", "7 × 3", "8 × 6", "9 × 2" and subtotal
               matches (16 × ₹719 = ₹11,504; total incl. GST ₹13,633).
 
+
+  - task: "Bulk product upload — pairsPerCarton column"
+    implemented: true
+    working: true
+    file: "/app/lib/products/bulk-parser.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: |
+          Bulk CSV / XLSX upload now supports a `pairsPerCarton` column so
+          manufacturers can onboard large catalogs with per-product carton
+          sizes in one shot.
+
+          Files:
+            /app/lib/products/bulk-parser.js
+              • HEADERS extended: name, sku, category, gender, mrp,
+                material, colors, sizes, pairsPerCarton, images, dispatch,
+                description.
+              • HEADER_MAP accepts aliases: 'pairsPerCarton',
+                'cartonSize', 'cartonQty', 'cartonQuantity',
+                'pairsInACarton', 'pairsInBox', 'perCtn' (case- and
+                punctuation-insensitive normalisation).
+              • validateRow errors on invalid values ('must be a whole
+                number ≥ 1') but allows blank/missing (product-service
+                defaults to 16).
+              • templateCsv() sample rows now include values 16/12/24
+                and a blank-column example.
+
+            /app/app/seller/products/new-bulk/page.js
+              • Step-2 description updated: "Name, SKU, Category, MRP,
+                Colors, Sizes, Pairs per Carton (default 16) + up to 5
+                image URLs".
+              • Preview table gained a "Pairs / Ctn" column showing the
+                explicit value in blue, or "default 16" in italic grey
+                when the row didn't supply one.
+
+          Live end-to-end verified via curl:
+            ✓ GET /api/products/bulk/template returns CSV with the new
+              pairsPerCarton column and sample values.
+            ✓ POST /api/products/bulk/parse with 4 rows (values 12, 24,
+              blank, 0) → 3 valid + 1 row error ("pairsPerCarton must
+              be a whole number ≥ 1").
+            ✓ POST /api/products/bulk with rows having 12/24/blank
+              persisted products with pairsPerCarton=12, 24, 16 (default)
+              respectively and moq matching pairsPerCarton.
+
