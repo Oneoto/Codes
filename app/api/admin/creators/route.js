@@ -1,10 +1,11 @@
 import { json } from '@/lib/api/helpers'
 import { getSessionFromCookies } from '@/lib/auth/session'
+import { isAdmin } from '@/lib/auth/authz'
 import { listCreatorsAdmin } from '@/lib/creators/creator-service'
 
 export async function GET(request) {
   const s = await getSessionFromCookies()
-  if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+  if (!s || !isAdmin(s)) return json({ ok: false, error: 'Admin only.' }, 403)
   const url = new URL(request.url)
   const r = await listCreatorsAdmin({
     status: url.searchParams.get('status') || 'all',

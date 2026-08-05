@@ -24,7 +24,7 @@ export async function POST(request) {
     return json({ ok: false, code: 'LOCKED', error: 'Too many failed attempts. Try again in 15 minutes.' }, 429)
   }
   const user = await verifyCredentials(username, password)
-  if (!user || user.role !== 'admin') {
+  if (!user || (user.role !== 'admin' && user.role !== 'sub_admin')) {
     const r = await recordLoginAttempt(key, false)
     // Audit: failed admin login. We deliberately store the attempted username
     // (not the password) so the feed can flag brute-force patterns.
@@ -38,12 +38,17 @@ export async function POST(request) {
     })
     return json({ ok: false, error: r.locked ? 'Too many failed attempts. Try again in 15 minutes.' : 'Invalid admin credentials.' }, r.locked ? 429 : 401)
   }
+  // Sub-admins can be deactivated by the super admin. Refuse login while
+  // status !== 'active' — matches the general users flow.
+  if (user.role === 'sub_admin' && user.status && user.status !== 'active') {
+    return json({ ok: false, error: 'This sub-admin account has been deactivated. Please contact the Super Admin.' }, 403)
+  }
   await recordLoginAttempt(key, true)
   // Audit: successful admin login.
   logAdmin({
-    actor: { userId: user.id, name: user.name, email: user.email, username: user.username, role: 'admin' },
-    action: 'admin.login.success',
-    summary: `${user.name || user.username || 'Admin'} signed in to the console.`,
+    actor: { userId: user.id, name: user.name, email: user.email, username: user.username, role: user.role },
+    action: user.role === 'sub_admin' ? 'sub_admin.login.success' : 'admin.login.success',
+    summary: `${user.name || user.username || 'Admin'} signed in to the console (${user.role}).`,
     req: request,
   })
   const res = json({ ok: true, user })

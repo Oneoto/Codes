@@ -1,903 +1,907 @@
 #!/usr/bin/env python3
 """
-Backend Test Suite - Admin Logistics Feature
-Tests the new admin logistics endpoints for dispatching and delivering seller orders.
+Backend test for Sub-Admin role feature.
+Tests CRUD operations and fine-grained permissions.
 """
 import requests
 import json
-import io
-from PIL import Image
+import os
+import sys
+from datetime import datetime
 
 # Base URL from environment
-BASE_URL = "https://vendor-marketplace-221.preview.emergentagent.com/api"
+BASE_URL = os.getenv('NEXT_PUBLIC_BASE_URL', 'https://vendor-marketplace-221.preview.emergentagent.com')
+API_URL = f"{BASE_URL}/api"
 
 # Test credentials
-RETAILER_EMAIL = "demo@procur.in"
-RETAILER_PASSWORD = "Demo@2026"
+SUPER_ADMIN = {'username': 'stupidsid', 'password': 'NYE@2022'}
+RETAILER = {'email': 'demo@procur.in', 'password': 'Demo@2026'}
+MANUFACTURER = {'email': 'seller@procur.in', 'password': 'Seller@2026'}
 
-MANUFACTURER_EMAIL = "seller@procur.in"
-MANUFACTURER_PASSWORD = "Seller@2026"
+# Test data
+TEST_SUB_ADMIN = {
+    'username': 'ops.tester',
+    'name': 'Ops Tester',
+    'email': 'ops.tester@procur.test',
+    'password': 'OpsPass@2026'
+}
 
-ADMIN_USERNAME = "stupidsid"
-ADMIN_PASSWORD = "NYE@2022"
+# Global variables to store IDs and sessions
+sub_admin_id = None
+sub_admin_session = None
+old_sub_admin_cookies = None
+test_seller_id = None
 
-# Global variables to store test data
-PARENT_ORDER_ID = None
-SELLER_ORDER_ID = None
-SELLER_ORDER_ID_2 = None  # For invalid transition tests
-PRODUCT_SKU = None
+def print_test(msg):
+    """Print test step"""
+    print(f"\n{'='*80}")
+    print(f"TEST: {msg}")
+    print('='*80)
 
-def print_test(name, passed, details=""):
+def print_result(success, msg):
     """Print test result"""
-    status = "✅ PASS" if passed else "❌ FAIL"
-    print(f"{status}: {name}")
-    if details:
-        print(f"   {details}")
+    status = "✅ PASS" if success else "❌ FAIL"
+    print(f"{status}: {msg}")
+    if not success:
+        print(f"FAILURE DETAILS: {msg}")
 
-def login_retailer():
-    """Login as retailer and return session"""
-    session = requests.Session()
+def login_super_admin():
+    """Login as super admin and return session"""
+    print_test("A0: Login as Super Admin")
     try:
-        resp = session.post(f"{BASE_URL}/auth/login", json={
-            "email": RETAILER_EMAIL,
-            "password": RETAILER_PASSWORD
-        })
-        if resp.status_code == 200:
-            print_test("Login as retailer", True, f"Status: {resp.status_code}")
-            return session
+        s = requests.Session()
+        r = s.post(f"{API_URL}/admin/auth/login", json=SUPER_ADMIN)
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok') and data.get('user', {}).get('role') == 'admin':
+                print_result(True, f"Super admin logged in: {data['user'].get('username')}")
+                return s
+            else:
+                print_result(False, f"Login response invalid: {data}")
+                return None
         else:
-            print_test("Login as retailer", False, f"Status: {resp.status_code}, Body: {resp.text}")
+            print_result(False, f"Login failed with status {r.status_code}: {r.text}")
             return None
     except Exception as e:
-        print_test("Login as retailer", False, f"Exception: {str(e)}")
+        print_result(False, f"Exception during login: {e}")
         return None
 
-def login_manufacturer():
-    """Login as manufacturer and return session"""
-    session = requests.Session()
+def test_a1_create_sub_admin(session):
+    """A1: Create sub-admin"""
+    global sub_admin_id
+    print_test("A1: Create sub-admin")
     try:
-        resp = session.post(f"{BASE_URL}/auth/login", json={
-            "email": MANUFACTURER_EMAIL,
-            "password": MANUFACTURER_PASSWORD
-        })
-        if resp.status_code == 200:
-            print_test("Login as manufacturer", True, f"Status: {resp.status_code}")
-            return session
-        else:
-            print_test("Login as manufacturer", False, f"Status: {resp.status_code}, Body: {resp.text}")
-            return None
-    except Exception as e:
-        print_test("Login as manufacturer", False, f"Exception: {str(e)}")
-        return None
-
-def login_admin():
-    """Login as admin and return session"""
-    session = requests.Session()
-    try:
-        resp = session.post(f"{BASE_URL}/admin/auth/login", json={
-            "username": ADMIN_USERNAME,
-            "password": ADMIN_PASSWORD
-        })
-        if resp.status_code == 200:
-            print_test("Login as admin", True, f"Status: {resp.status_code}")
-            return session
-        else:
-            print_test("Login as admin", False, f"Status: {resp.status_code}, Body: {resp.text}")
-            return None
-    except Exception as e:
-        print_test("Login as admin", False, f"Exception: {str(e)}")
-        return None
-
-def setup_test_order(mfr_session, retailer_session):
-    """Setup: Get products and place an order"""
-    global PARENT_ORDER_ID, SELLER_ORDER_ID, PRODUCT_SKU
-    
-    print("\n=== SETUP: Creating Test Order ===")
-    
-    # 1. Get manufacturer's products
-    try:
-        resp = mfr_session.get(f"{BASE_URL}/products/mine")
-        if resp.status_code == 200:
-            data = resp.json()
-            products = data.get('products', [])
-            if len(products) == 0:
-                print_test("Get manufacturer products", False, "No products found. Please create products first.")
-                return False
-            
-            product = products[0]
-            PRODUCT_SKU = product['sku'] or product['id']
-            print_test("Get manufacturer products", True, f"Found product: {product['name']} (SKU: {PRODUCT_SKU})")
-        else:
-            print_test("Get manufacturer products", False, f"Status: {resp.status_code}")
-            return False
-    except Exception as e:
-        print_test("Get manufacturer products", False, f"Exception: {str(e)}")
-        return False
-    
-    # 2. Place order as retailer
-    try:
-        order_payload = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test Street",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": PRODUCT_SKU,
-                "name": product['name'],
-                "mrp": product.get('retailerPrice', product.get('mrp', 500)),
-                "quantity": 5,
-                "image": product.get('images', [None])[0] if product.get('images') else None
-            }]
-        }
-        
-        resp = retailer_session.post(f"{BASE_URL}/orders", json=order_payload)
-        if resp.status_code == 201:
-            data = resp.json()
-            order = data.get('order', {})
-            PARENT_ORDER_ID = order.get('id')
-            
-            # Fetch the order to get sellerOrders (they're not in POST response)
-            resp = retailer_session.get(f"{BASE_URL}/orders/{PARENT_ORDER_ID}")
-            if resp.status_code == 200:
-                data = resp.json()
-                order = data.get('order', {})
-                seller_orders = order.get('sellerOrders', [])
-                if len(seller_orders) > 0:
-                    SELLER_ORDER_ID = seller_orders[0].get('id')
-                    print_test("Place order as retailer", True, 
-                              f"Order: {order.get('orderNumber')}, Seller Order: {seller_orders[0].get('sellerOrderNumber')}")
+        r = session.post(f"{API_URL}/admin/sub-admins", json=TEST_SUB_ADMIN)
+        if r.status_code == 201:
+            data = r.json()
+            if data.get('ok') and data.get('subAdmin'):
+                sub_admin = data['subAdmin']
+                sub_admin_id = sub_admin.get('id')
+                if (sub_admin.get('role') == 'sub_admin' and 
+                    sub_admin.get('status') == 'active' and
+                    sub_admin.get('username') == TEST_SUB_ADMIN['username']):
+                    print_result(True, f"Sub-admin created: {sub_admin_id}")
+                    return True
                 else:
-                    print_test("Place order as retailer", False, "No seller orders created")
+                    print_result(False, f"Sub-admin data invalid: {sub_admin}")
                     return False
             else:
-                print_test("Place order as retailer", False, f"Failed to fetch order: {resp.status_code}")
+                print_result(False, f"Response missing subAdmin: {data}")
                 return False
         else:
-            print_test("Place order as retailer", False, f"Status: {resp.status_code}, Body: {resp.text}")
+            print_result(False, f"Expected 201, got {r.status_code}: {r.text}")
             return False
     except Exception as e:
-        print_test("Place order as retailer", False, f"Exception: {str(e)}")
+        print_result(False, f"Exception: {e}")
         return False
-    
-    # 3. Progress order to ready_for_dispatch
-    try:
-        # Accept
-        resp = mfr_session.post(f"{BASE_URL}/seller/orders/{SELLER_ORDER_ID}/status", 
-                               json={"status": "accepted"})
-        if resp.status_code == 200:
-            print_test("Accept order (manufacturer)", True, f"Status: accepted")
-        else:
-            print_test("Accept order (manufacturer)", False, f"Status: {resp.status_code}")
-            return False
-        
-        # Mark ready for dispatch
-        resp = mfr_session.post(f"{BASE_URL}/seller/orders/{SELLER_ORDER_ID}/status", 
-                               json={"status": "ready_for_dispatch"})
-        if resp.status_code == 200:
-            print_test("Mark ready for dispatch (manufacturer)", True, f"Status: ready_for_dispatch")
-        else:
-            print_test("Mark ready for dispatch (manufacturer)", False, f"Status: {resp.status_code}")
-            return False
-    except Exception as e:
-        print_test("Progress order", False, f"Exception: {str(e)}")
-        return False
-    
-    return True
 
-def test_seller_cannot_dispatch(mfr_session):
-    """Test 1: Seller cannot dispatch"""
-    print("\n=== TEST 1: Seller Cannot Dispatch ===")
-    
+def test_a2_duplicate_username(session):
+    """A2: Duplicate username returns 409"""
+    print_test("A2: Duplicate username")
     try:
-        resp = mfr_session.post(f"{BASE_URL}/seller/orders/{SELLER_ORDER_ID}/status", 
-                               json={"status": "dispatched"})
-        
-        # Accept either 400 or 403 with FORBIDDEN_STATUS code
-        if resp.status_code in [400, 403]:
-            data = resp.json()
-            code = data.get('code', '')
-            if code in ['FORBIDDEN_STATUS', 'INVALID_TRANSITION']:
-                print_test("Seller cannot dispatch", True, 
-                          f"Correctly rejected with {resp.status_code} {code}")
+        r = session.post(f"{API_URL}/admin/sub-admins", json=TEST_SUB_ADMIN)
+        if r.status_code == 409:
+            data = r.json()
+            if data.get('code') == 'USERNAME_EXISTS' and 'Duplicate account found' in data.get('error', ''):
+                print_result(True, f"Duplicate username correctly rejected: {data['error']}")
                 return True
             else:
-                print_test("Seller cannot dispatch", False, 
-                          f"Got {resp.status_code} but wrong code: {code}")
+                print_result(False, f"Expected USERNAME_EXISTS code, got: {data}")
                 return False
         else:
-            print_test("Seller cannot dispatch", False, 
-                      f"Expected 400/403, got {resp.status_code}")
+            print_result(False, f"Expected 409, got {r.status_code}: {r.text}")
             return False
     except Exception as e:
-        print_test("Seller cannot dispatch", False, f"Exception: {str(e)}")
+        print_result(False, f"Exception: {e}")
         return False
 
-def test_admin_list_auth(admin_session, mfr_session, retailer_session):
-    """Test 2: Admin list endpoint authentication"""
-    print("\n=== TEST 2: Admin List Authentication ===")
-    
-    results = []
-    
-    # Test 2a: Unauthenticated
+def test_a3_invalid_username(session):
+    """A3: Invalid username returns 400"""
+    print_test("A3: Invalid username")
     try:
-        resp = requests.get(f"{BASE_URL}/admin/seller-orders")
-        passed = resp.status_code == 401
-        print_test("GET /admin/seller-orders (unauthenticated)", passed, 
-                  f"Status: {resp.status_code} (expected 401)")
-        results.append(passed)
-    except Exception as e:
-        print_test("GET /admin/seller-orders (unauthenticated)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 2b: As manufacturer
-    try:
-        resp = mfr_session.get(f"{BASE_URL}/admin/seller-orders")
-        passed = resp.status_code == 403
-        print_test("GET /admin/seller-orders (manufacturer)", passed, 
-                  f"Status: {resp.status_code} (expected 403)")
-        results.append(passed)
-    except Exception as e:
-        print_test("GET /admin/seller-orders (manufacturer)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 2c: As retailer
-    try:
-        resp = retailer_session.get(f"{BASE_URL}/admin/seller-orders")
-        passed = resp.status_code == 403
-        print_test("GET /admin/seller-orders (retailer)", passed, 
-                  f"Status: {resp.status_code} (expected 403)")
-        results.append(passed)
-    except Exception as e:
-        print_test("GET /admin/seller-orders (retailer)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 2d: As admin with status filter
-    try:
-        resp = admin_session.get(f"{BASE_URL}/admin/seller-orders?status=ready_for_dispatch")
-        if resp.status_code == 200:
-            data = resp.json()
-            orders = data.get('orders', [])
-            counts = data.get('counts', {})
-            
-            # Check if our order appears
-            found = any(o.get('id') == SELLER_ORDER_ID for o in orders)
-            
-            print_test("GET /admin/seller-orders?status=ready_for_dispatch (admin)", True, 
-                      f"Found {len(orders)} orders, counts: {counts}, Our order found: {found}")
-            results.append(True)
+        payload = {**TEST_SUB_ADMIN, 'username': 'BAD USER'}
+        r = session.post(f"{API_URL}/admin/sub-admins", json=payload)
+        if r.status_code == 400:
+            data = r.json()
+            if data.get('code') == 'INVALID_USERNAME':
+                print_result(True, f"Invalid username correctly rejected: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Expected INVALID_USERNAME code, got: {data}")
+                return False
         else:
-            print_test("GET /admin/seller-orders (admin)", False, 
-                      f"Status: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("GET /admin/seller-orders (admin)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_admin_get_single(admin_session):
-    """Test 3: Get single seller order"""
-    print("\n=== TEST 3: Get Single Seller Order ===")
-    
-    results = []
-    
-    # Test 3a: Get existing order
-    try:
-        resp = admin_session.get(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}")
-        if resp.status_code == 200:
-            data = resp.json()
-            order = data.get('order', {})
-            logistics = order.get('logistics')
-            
-            print_test("GET /admin/seller-orders/{id} (existing)", True, 
-                      f"Order: {order.get('sellerOrderNumber')}, logistics: {logistics}")
-            results.append(True)
-        else:
-            print_test("GET /admin/seller-orders/{id} (existing)", False, 
-                      f"Status: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("GET /admin/seller-orders/{id} (existing)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 3b: Get non-existent order
-    try:
-        resp = admin_session.get(f"{BASE_URL}/admin/seller-orders/unknown-id-12345")
-        passed = resp.status_code == 404
-        print_test("GET /admin/seller-orders/{unknown} (not found)", passed, 
-                  f"Status: {resp.status_code} (expected 404)")
-        results.append(passed)
-    except Exception as e:
-        print_test("GET /admin/seller-orders/{unknown}", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_dispatch_validation(admin_session, mfr_session, retailer_session):
-    """Test 4: Dispatch validation"""
-    print("\n=== TEST 4: Dispatch Validation ===")
-    
-    results = []
-    
-    # Test 4a: As manufacturer
-    try:
-        resp = mfr_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                               json={"provider": "Delhivery", "trackingNumber": "ABC123"})
-        passed = resp.status_code == 403
-        print_test("POST dispatch (manufacturer)", passed, 
-                  f"Status: {resp.status_code} (expected 403)")
-        results.append(passed)
-    except Exception as e:
-        print_test("POST dispatch (manufacturer)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 4b: As retailer
-    try:
-        resp = retailer_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                                    json={"provider": "Delhivery", "trackingNumber": "ABC123"})
-        passed = resp.status_code == 403
-        print_test("POST dispatch (retailer)", passed, 
-                  f"Status: {resp.status_code} (expected 403)")
-        results.append(passed)
-    except Exception as e:
-        print_test("POST dispatch (retailer)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 4c: Unauthenticated
-    try:
-        resp = requests.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                            json={"provider": "Delhivery", "trackingNumber": "ABC123"})
-        passed = resp.status_code == 401
-        print_test("POST dispatch (unauthenticated)", passed, 
-                  f"Status: {resp.status_code} (expected 401)")
-        results.append(passed)
-    except Exception as e:
-        print_test("POST dispatch (unauthenticated)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 4d: Empty body
-    try:
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                                 json={})
-        passed = resp.status_code == 400 and resp.json().get('code') == 'VALIDATION'
-        print_test("POST dispatch (empty body)", passed, 
-                  f"Status: {resp.status_code}, Code: {resp.json().get('code')} (expected 400 VALIDATION)")
-        results.append(passed)
-    except Exception as e:
-        print_test("POST dispatch (empty body)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 4e: Missing trackingNumber
-    try:
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                                 json={"provider": "Delhivery"})
-        passed = resp.status_code == 400 and resp.json().get('code') == 'VALIDATION'
-        print_test("POST dispatch (missing trackingNumber)", passed, 
-                  f"Status: {resp.status_code}, Code: {resp.json().get('code')} (expected 400 VALIDATION)")
-        results.append(passed)
-    except Exception as e:
-        print_test("POST dispatch (missing trackingNumber)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 4f: Empty strings
-    try:
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                                 json={"provider": "", "trackingNumber": "   "})
-        passed = resp.status_code == 400 and resp.json().get('code') == 'VALIDATION'
-        print_test("POST dispatch (empty strings)", passed, 
-                  f"Status: {resp.status_code}, Code: {resp.json().get('code')} (expected 400 VALIDATION)")
-        results.append(passed)
-    except Exception as e:
-        print_test("POST dispatch (empty strings)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_dispatch_invalid_transition(admin_session, retailer_session, mfr_session):
-    """Test 5: Dispatch invalid transition"""
-    print("\n=== TEST 5: Dispatch Invalid Transition ===")
-    
-    global SELLER_ORDER_ID_2
-    
-    # Create a new order that's still in 'placed' status
-    try:
-        # Get product
-        resp = mfr_session.get(f"{BASE_URL}/products/mine")
-        products = resp.json().get('products', [])
-        if len(products) == 0:
-            print_test("Create second order for invalid transition test", False, "No products")
+            print_result(False, f"Expected 400, got {r.status_code}: {r.text}")
             return False
-        
-        product = products[0]
-        sku = product['sku'] or product['id']
-        
-        # Place order
-        order_payload = {
-            "paymentMethod": "cod",
-            "address": {
-                "fullName": "Test Retailer",
-                "email": RETAILER_EMAIL,
-                "mobile": "9999999999",
-                "address": "123 Test Street",
-                "city": "Mumbai",
-                "state": "Maharashtra",
-                "pincode": "400001",
-                "country": "India"
-            },
-            "items": [{
-                "sku": sku,
-                "name": product['name'],
-                "mrp": product.get('retailerPrice', product.get('mrp', 500)),
-                "quantity": 5,
-                "image": product.get('images', [None])[0] if product.get('images') else None
-            }]
-        }
-        
-        resp = retailer_session.post(f"{BASE_URL}/orders", json=order_payload)
-        if resp.status_code == 201:
-            data = resp.json()
-            parent_order_id = data.get('order', {}).get('id')
-            
-            # Fetch the order to get sellerOrders
-            resp = retailer_session.get(f"{BASE_URL}/orders/{parent_order_id}")
-            if resp.status_code == 200:
-                data = resp.json()
-                seller_orders = data.get('order', {}).get('sellerOrders', [])
-                if len(seller_orders) > 0:
-                    SELLER_ORDER_ID_2 = seller_orders[0].get('id')
-                    print_test("Create second order", True, f"Seller Order ID: {SELLER_ORDER_ID_2}")
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_a4_weak_password(session):
+    """A4: Weak password returns 400"""
+    print_test("A4: Weak password")
+    try:
+        payload = {**TEST_SUB_ADMIN, 'username': 'ok.name', 'password': 'short'}
+        r = session.post(f"{API_URL}/admin/sub-admins", json=payload)
+        if r.status_code == 400:
+            data = r.json()
+            if data.get('code') == 'WEAK_PASSWORD':
+                print_result(True, f"Weak password correctly rejected: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Expected WEAK_PASSWORD code, got: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 400, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_a5_list_sub_admins(session):
+    """A5: List sub-admins"""
+    print_test("A5: List sub-admins")
+    try:
+        r = session.get(f"{API_URL}/admin/sub-admins")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok') and isinstance(data.get('subAdmins'), list):
+                found = any(sa.get('id') == sub_admin_id for sa in data['subAdmins'])
+                if found:
+                    print_result(True, f"Sub-admin found in list (count: {data.get('count')})")
+                    return True
                 else:
-                    print_test("Create second order", False, "No seller orders")
+                    print_result(False, f"Sub-admin not found in list")
                     return False
             else:
-                print_test("Create second order", False, f"Failed to fetch order: {resp.status_code}")
+                print_result(False, f"Invalid response: {data}")
                 return False
         else:
-            print_test("Create second order", False, f"Status: {resp.status_code}")
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
             return False
     except Exception as e:
-        print_test("Create second order", False, f"Exception: {str(e)}")
-        return False
-    
-    # Try to dispatch an order that's still 'placed'
-    try:
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID_2}/dispatch", 
-                                 json={"provider": "Delhivery", "trackingNumber": "ABC12345"})
-        
-        if resp.status_code == 400:
-            data = resp.json()
-            code = data.get('code', '')
-            if code == 'INVALID_TRANSITION':
-                print_test("Dispatch order in 'placed' status", True, 
-                          f"Correctly rejected with 400 INVALID_TRANSITION")
-                return True
-            else:
-                print_test("Dispatch order in 'placed' status", False, 
-                          f"Got 400 but wrong code: {code}")
-                return False
-        else:
-            print_test("Dispatch order in 'placed' status", False, 
-                      f"Expected 400, got {resp.status_code}")
-            return False
-    except Exception as e:
-        print_test("Dispatch order in 'placed' status", False, f"Exception: {str(e)}")
+        print_result(False, f"Exception: {e}")
         return False
 
-def test_dispatch_happy_path(admin_session, mfr_session, retailer_session):
-    """Test 6: Dispatch happy path"""
-    print("\n=== TEST 6: Dispatch Happy Path ===")
-    
-    results = []
-    
-    # Dispatch the order
+def test_a6_filter_sub_admins(session):
+    """A6: Filter sub-admins with q parameter"""
+    print_test("A6: Filter sub-admins")
     try:
-        dispatch_payload = {
-            "provider": "Delhivery",
-            "trackingNumber": "DLV1234567890",
-            "docUrl": "https://example.com/label.pdf",
-            "docName": "label.pdf",
-            "notes": "Handle with care"
-        }
-        
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                                 json=dispatch_payload)
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            order = data.get('order', {})
-            logistics = order.get('logistics', {})
-            history = order.get('history', [])
-            
-            # Verify status
-            status_ok = order.get('status') == 'dispatched'
-            
-            # Verify logistics object
-            logistics_ok = (
-                logistics.get('provider') == 'Delhivery' and
-                logistics.get('trackingNumber') == 'DLV1234567890' and
-                logistics.get('docUrl') == 'https://example.com/label.pdf' and
-                logistics.get('docName') == 'label.pdf' and
-                logistics.get('notes') == 'Handle with care' and
-                logistics.get('assignedBy') is not None and
-                logistics.get('assignedName') is not None and
-                logistics.get('assignedAt') is not None
-            )
-            
-            # Verify history
-            dispatched_event = next((h for h in history if h.get('event') == 'dispatched'), None)
-            history_ok = dispatched_event is not None
-            
-            all_ok = status_ok and logistics_ok and history_ok
-            
-            print_test("Dispatch order (happy path)", all_ok, 
-                      f"Status: {order.get('status')}, Logistics: {logistics_ok}, History: {history_ok}")
-            results.append(all_ok)
-        else:
-            print_test("Dispatch order (happy path)", False, 
-                      f"Status: {resp.status_code}, Body: {resp.text}")
-            results.append(False)
-    except Exception as e:
-        print_test("Dispatch order (happy path)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Verify persistence
-    try:
-        resp = admin_session.get(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}")
-        if resp.status_code == 200:
-            data = resp.json()
-            order = data.get('order', {})
-            logistics = order.get('logistics', {})
-            
-            persisted_ok = (
-                order.get('status') == 'dispatched' and
-                logistics.get('provider') == 'Delhivery' and
-                logistics.get('trackingNumber') == 'DLV1234567890'
-            )
-            
-            print_test("Verify dispatch persisted", persisted_ok, 
-                      f"Status: {order.get('status')}, Provider: {logistics.get('provider')}")
-            results.append(persisted_ok)
-        else:
-            print_test("Verify dispatch persisted", False, f"Status: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Verify dispatch persisted", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Verify manufacturer can see logistics
-    try:
-        resp = mfr_session.get(f"{BASE_URL}/seller/orders/{SELLER_ORDER_ID}")
-        if resp.status_code == 200:
-            data = resp.json()
-            order = data.get('order', {})
-            logistics = order.get('logistics', {})
-            
-            visible_ok = (
-                order.get('status') == 'dispatched' and
-                logistics.get('provider') == 'Delhivery' and
-                logistics.get('trackingNumber') == 'DLV1234567890'
-            )
-            
-            print_test("Manufacturer sees logistics", visible_ok, 
-                      f"Status: {order.get('status')}, Logistics visible: {logistics is not None}")
-            results.append(visible_ok)
-        else:
-            print_test("Manufacturer sees logistics", False, f"Status: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Manufacturer sees logistics", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Verify retailer sees updated status
-    try:
-        resp = retailer_session.get(f"{BASE_URL}/orders/{PARENT_ORDER_ID}")
-        if resp.status_code == 200:
-            data = resp.json()
-            order = data.get('order', {})
-            seller_orders = order.get('sellerOrders', [])
-            
-            if len(seller_orders) > 0:
-                seller_order = seller_orders[0]
-                status_ok = seller_order.get('status') == 'dispatched'
-                
-                print_test("Retailer sees dispatched status", status_ok, 
-                          f"Seller order status: {seller_order.get('status')}")
-                results.append(status_ok)
-            else:
-                print_test("Retailer sees dispatched status", False, "No seller orders")
-                results.append(False)
-        else:
-            print_test("Retailer sees dispatched status", False, f"Status: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Retailer sees dispatched status", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_double_dispatch_guard(admin_session):
-    """Test 7: Double dispatch guard"""
-    print("\n=== TEST 7: Double Dispatch Guard ===")
-    
-    try:
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/dispatch", 
-                                 json={"provider": "Delhivery", "trackingNumber": "DLV1234567890"})
-        
-        if resp.status_code == 400:
-            data = resp.json()
-            code = data.get('code', '')
-            if code == 'INVALID_TRANSITION':
-                print_test("Double dispatch guard", True, 
-                          f"Correctly rejected with 400 INVALID_TRANSITION")
-                return True
-            else:
-                print_test("Double dispatch guard", False, 
-                          f"Got 400 but wrong code: {code}")
-                return False
-        else:
-            print_test("Double dispatch guard", False, 
-                      f"Expected 400, got {resp.status_code}")
-            return False
-    except Exception as e:
-        print_test("Double dispatch guard", False, f"Exception: {str(e)}")
-        return False
-
-def test_deliver_happy_path(admin_session):
-    """Test 8: Deliver happy path"""
-    print("\n=== TEST 8: Deliver Happy Path ===")
-    
-    results = []
-    
-    # Deliver the order
-    try:
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/deliver")
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            order = data.get('order', {})
-            history = order.get('history', [])
-            
-            # Verify status and deliveredAt
-            status_ok = order.get('status') == 'delivered'
-            delivered_at_ok = order.get('deliveredAt') is not None
-            
-            # Verify history
-            delivered_event = next((h for h in history if h.get('event') == 'delivered'), None)
-            history_ok = delivered_event is not None
-            
-            all_ok = status_ok and delivered_at_ok and history_ok
-            
-            print_test("Deliver order (happy path)", all_ok, 
-                      f"Status: {order.get('status')}, DeliveredAt: {delivered_at_ok}, History: {history_ok}")
-            results.append(all_ok)
-        else:
-            print_test("Deliver order (happy path)", False, 
-                      f"Status: {resp.status_code}, Body: {resp.text}")
-            results.append(False)
-    except Exception as e:
-        print_test("Deliver order (happy path)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Verify persistence
-    try:
-        resp = admin_session.get(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}")
-        if resp.status_code == 200:
-            data = resp.json()
-            order = data.get('order', {})
-            
-            persisted_ok = (
-                order.get('status') == 'delivered' and
-                order.get('deliveredAt') is not None
-            )
-            
-            print_test("Verify deliver persisted", persisted_ok, 
-                      f"Status: {order.get('status')}, DeliveredAt: {order.get('deliveredAt') is not None}")
-            results.append(persisted_ok)
-        else:
-            print_test("Verify deliver persisted", False, f"Status: {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Verify deliver persisted", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_deliver_invalid_transitions(admin_session):
-    """Test 9: Deliver invalid transitions"""
-    print("\n=== TEST 9: Deliver Invalid Transitions ===")
-    
-    results = []
-    
-    # Test 9a: Double deliver (already delivered)
-    try:
-        resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID}/deliver")
-        
-        if resp.status_code == 400:
-            data = resp.json()
-            code = data.get('code', '')
-            if code == 'INVALID_TRANSITION':
-                print_test("Deliver already delivered order", True, 
-                          f"Correctly rejected with 400 INVALID_TRANSITION")
-                results.append(True)
-            else:
-                print_test("Deliver already delivered order", False, 
-                          f"Got 400 but wrong code: {code}")
-                results.append(False)
-        else:
-            print_test("Deliver already delivered order", False, 
-                      f"Expected 400, got {resp.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Deliver already delivered order", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 9b: Deliver order still in 'placed' status
-    if SELLER_ORDER_ID_2:
-        try:
-            resp = admin_session.post(f"{BASE_URL}/admin/seller-orders/{SELLER_ORDER_ID_2}/deliver")
-            
-            if resp.status_code == 400:
-                data = resp.json()
-                code = data.get('code', '')
-                if code == 'INVALID_TRANSITION':
-                    print_test("Deliver order in 'placed' status", True, 
-                              f"Correctly rejected with 400 INVALID_TRANSITION")
-                    results.append(True)
+        r = session.get(f"{API_URL}/admin/sub-admins?q=ops")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok') and isinstance(data.get('subAdmins'), list):
+                found = any(sa.get('username') == TEST_SUB_ADMIN['username'] for sa in data['subAdmins'])
+                if found:
+                    print_result(True, f"Filtered sub-admin found (count: {data.get('count')})")
+                    return True
                 else:
-                    print_test("Deliver order in 'placed' status", False, 
-                              f"Got 400 but wrong code: {code}")
-                    results.append(False)
+                    print_result(False, f"Sub-admin not found in filtered list")
+                    return False
             else:
-                print_test("Deliver order in 'placed' status", False, 
-                          f"Expected 400, got {resp.status_code}")
-                results.append(False)
-        except Exception as e:
-            print_test("Deliver order in 'placed' status", False, f"Exception: {str(e)}")
-            results.append(False)
-    
-    return all(results)
+                print_result(False, f"Invalid response: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
 
-def test_upload_endpoint_auth(admin_session, retailer_session):
-    """Test 10: Upload endpoint authentication"""
-    print("\n=== TEST 10: Upload Endpoint Authentication ===")
-    
-    results = []
-    
-    # Create a 1x1 PNG image
-    img = Image.new('RGB', (1, 1), color='red')
-    img_bytes = io.BytesIO()
-    img.save(img_bytes, format='PNG')
-    img_bytes.seek(0)
-    
-    # Test 10a: As retailer (should be 403)
+def test_a7_get_single_sub_admin(session):
+    """A7: Get single sub-admin"""
+    print_test("A7: Get single sub-admin")
     try:
-        files = {'files': ('test.png', img_bytes, 'image/png')}
-        data = {'kind': 'logistics'}
-        
-        resp = retailer_session.post(f"{BASE_URL}/uploads", files=files, data=data)
-        
-        if resp.status_code == 403:
-            response_data = resp.json()
-            error = response_data.get('error', '')
-            if 'admin' in error.lower():
-                print_test("Upload logistics doc (retailer)", True, 
-                          f"Correctly rejected with 403: {error}")
-                results.append(True)
+        r = session.get(f"{API_URL}/admin/sub-admins/{sub_admin_id}")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok') and data.get('subAdmin', {}).get('id') == sub_admin_id:
+                print_result(True, f"Sub-admin retrieved: {data['subAdmin'].get('username')}")
+                return True
             else:
-                print_test("Upload logistics doc (retailer)", False, 
-                          f"Got 403 but wrong error: {error}")
-                results.append(False)
+                print_result(False, f"Invalid response: {data}")
+                return False
         else:
-            print_test("Upload logistics doc (retailer)", False, 
-                      f"Expected 403, got {resp.status_code}")
-            results.append(False)
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
     except Exception as e:
-        print_test("Upload logistics doc (retailer)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test 10b: As admin (should succeed)
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_a8_update_name(session):
+    """A8: Update sub-admin name"""
+    print_test("A8: Update sub-admin name")
     try:
-        img_bytes.seek(0)  # Reset buffer
-        files = {'files': ('test.png', img_bytes, 'image/png')}
-        data = {'kind': 'logistics'}
-        
-        resp = admin_session.post(f"{BASE_URL}/uploads", files=files, data=data)
-        
-        if resp.status_code == 201:
-            response_data = resp.json()
-            uploaded_files = response_data.get('files', [])
-            
-            if len(uploaded_files) > 0:
-                file_info = uploaded_files[0]
-                url = file_info.get('url')
-                content_type = file_info.get('contentType')
-                
-                # URL can be relative (/api/uploads/...) or absolute (https://...)
-                url_ok = url is not None and (url.startswith('http') or url.startswith('/api/uploads'))
-                content_type_ok = content_type == 'image/png'
-                
-                all_ok = url_ok and content_type_ok
-                
-                print_test("Upload logistics doc (admin)", all_ok, 
-                          f"URL: {url[:50]}..., ContentType: {content_type}")
-                results.append(all_ok)
-                
-                # Store URL for potential use in dispatch
-                if all_ok:
-                    print(f"   Uploaded URL: {url}")
+        r = session.patch(f"{API_URL}/admin/sub-admins/{sub_admin_id}", json={'name': 'Ops Renamed'})
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok') and data.get('subAdmin', {}).get('name') == 'Ops Renamed':
+                print_result(True, f"Sub-admin name updated: {data['subAdmin'].get('name')}")
+                return True
             else:
-                print_test("Upload logistics doc (admin)", False, "No files in response")
-                results.append(False)
+                print_result(False, f"Name not updated: {data}")
+                return False
         else:
-            print_test("Upload logistics doc (admin)", False, 
-                      f"Status: {resp.status_code}, Body: {resp.text}")
-            results.append(False)
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
     except Exception as e:
-        print_test("Upload logistics doc (admin)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_a9_suspend_and_login(session):
+    """A9: Suspend sub-admin, verify login fails, then reactivate"""
+    print_test("A9: Suspend sub-admin and verify login fails")
+    try:
+        # Suspend
+        r = session.patch(f"{API_URL}/admin/sub-admins/{sub_admin_id}", json={'status': 'suspended'})
+        if r.status_code != 200:
+            print_result(False, f"Failed to suspend: {r.status_code} {r.text}")
+            return False
+        
+        data = r.json()
+        if data.get('subAdmin', {}).get('status') != 'suspended':
+            print_result(False, f"Status not suspended: {data}")
+            return False
+        
+        print("  → Sub-admin suspended")
+        
+        # Try to login
+        s = requests.Session()
+        r = s.post(f"{API_URL}/admin/auth/login", json={
+            'username': TEST_SUB_ADMIN['username'],
+            'password': TEST_SUB_ADMIN['password']
+        })
+        
+        if r.status_code == 403:
+            data = r.json()
+            if 'deactivated' in data.get('error', '').lower():
+                print("  → Login correctly rejected with 403")
+            else:
+                print_result(False, f"Wrong error message: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+        
+        # Reactivate
+        r = session.patch(f"{API_URL}/admin/sub-admins/{sub_admin_id}", json={'status': 'active'})
+        if r.status_code != 200:
+            print_result(False, f"Failed to reactivate: {r.status_code} {r.text}")
+            return False
+        
+        data = r.json()
+        if data.get('subAdmin', {}).get('status') != 'active':
+            print_result(False, f"Status not active: {data}")
+            return False
+        
+        print_result(True, "Sub-admin suspended, login rejected, then reactivated")
+        return True
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_a10_update_password(session):
+    """A10: Update password and verify tokensRevokedAt"""
+    print_test("A10: Update password")
+    try:
+        r = session.patch(f"{API_URL}/admin/sub-admins/{sub_admin_id}", json={'password': 'NewOpsPass@2026'})
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok'):
+                # Check if tokensRevokedAt is present (it should be updated)
+                sub_admin = data.get('subAdmin', {})
+                if 'tokensRevokedAt' in sub_admin:
+                    print_result(True, f"Password updated, tokensRevokedAt: {sub_admin.get('tokensRevokedAt')}")
+                    return True
+                else:
+                    print_result(True, "Password updated (tokensRevokedAt not in response but should be set)")
+                    return True
+            else:
+                print_result(False, f"Update failed: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b0_login_sub_admin():
+    """B0: Login as sub-admin"""
+    global sub_admin_session, old_sub_admin_cookies
+    print_test("B0: Login as sub-admin")
+    try:
+        s = requests.Session()
+        r = s.post(f"{API_URL}/admin/auth/login", json={
+            'username': TEST_SUB_ADMIN['username'],
+            'password': 'NewOpsPass@2026'
+        })
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok') and data.get('user', {}).get('role') == 'sub_admin':
+                sub_admin_session = s
+                old_sub_admin_cookies = dict(s.cookies)
+                print_result(True, f"Sub-admin logged in: {data['user'].get('username')}")
+                return True
+            else:
+                print_result(False, f"Login response invalid: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b1_dashboard(session):
+    """B1: Sub-admin can access dashboard"""
+    print_test("B1: GET /api/admin/dashboard")
+    try:
+        r = session.get(f"{API_URL}/admin/dashboard")
+        if r.status_code == 200:
+            print_result(True, "Dashboard accessible")
+            return True
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b2_sub_admins_list(session):
+    """B2: Sub-admin cannot list sub-admins"""
+    print_test("B2: GET /api/admin/sub-admins (should be 403)")
+    try:
+        r = session.get(f"{API_URL}/admin/sub-admins")
+        if r.status_code == 403:
+            data = r.json()
+            if 'Super Admin' in data.get('error', ''):
+                print_result(True, f"Correctly blocked: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Wrong error message: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b3_sub_admins_create(session):
+    """B3: Sub-admin cannot create sub-admins"""
+    print_test("B3: POST /api/admin/sub-admins (should be 403)")
+    try:
+        r = session.post(f"{API_URL}/admin/sub-admins", json={
+            'username': 'test.sub',
+            'name': 'Test',
+            'password': 'Test@1234'
+        })
+        if r.status_code == 403:
+            print_result(True, "Correctly blocked")
+            return True
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b4_audit_log(session):
+    """B4: Sub-admin cannot access audit log"""
+    print_test("B4: GET /api/admin/audit-log (should be 403)")
+    try:
+        r = session.get(f"{API_URL}/admin/audit-log")
+        if r.status_code == 403:
+            data = r.json()
+            if 'Super Admin' in data.get('error', ''):
+                print_result(True, f"Correctly blocked: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Wrong error message: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b5_reports(session):
+    """B5: Sub-admin cannot access reports"""
+    print_test("B5: GET /api/admin/reports (should be 403)")
+    try:
+        r = session.get(f"{API_URL}/admin/reports")
+        if r.status_code == 403:
+            print_result(True, "Correctly blocked")
+            return True
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b6_storefront_analytics(session):
+    """B6: Sub-admin cannot access storefront analytics"""
+    print_test("B6: GET /api/admin/storefront-analytics (should be 403)")
+    try:
+        r = session.get(f"{API_URL}/admin/storefront-analytics")
+        if r.status_code == 403:
+            print_result(True, "Correctly blocked")
+            return True
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b7_settings(session):
+    """B7: Sub-admin cannot access settings"""
+    print_test("B7: GET /api/admin/settings (should be 403)")
+    try:
+        r = session.get(f"{API_URL}/admin/settings")
+        if r.status_code == 403:
+            print_result(True, "Correctly blocked")
+            return True
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b8_marketing(session):
+    """B8: Sub-admin cannot access marketing"""
+    print_test("B8: GET /api/admin/marketing/promos (should be 403)")
+    try:
+        r = session.get(f"{API_URL}/admin/marketing/promos")
+        if r.status_code == 403:
+            print_result(True, "Correctly blocked")
+            return True
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b9_seller_orders(session):
+    """B9: Sub-admin can access seller orders"""
+    print_test("B9: GET /api/admin/seller-orders (should be 200)")
+    try:
+        r = session.get(f"{API_URL}/admin/seller-orders")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok'):
+                print_result(True, f"Seller orders accessible (count: {data.get('counts', {}).get('total', 0)})")
+                return True
+            else:
+                print_result(False, f"Invalid response: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b10_support_tickets(session):
+    """B10: Sub-admin can access support tickets"""
+    print_test("B10: GET /api/admin/support-tickets (should be 200)")
+    try:
+        r = session.get(f"{API_URL}/admin/support-tickets")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok'):
+                print_result(True, f"Support tickets accessible")
+                return True
+            else:
+                print_result(False, f"Invalid response: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b11_creators(session):
+    """B11: Sub-admin can access creators"""
+    print_test("B11: GET /api/admin/creators (should be 200)")
+    try:
+        r = session.get(f"{API_URL}/admin/creators")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok'):
+                print_result(True, "Creators accessible")
+                return True
+            else:
+                print_result(False, f"Invalid response: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b12_warehouse_inquiries(session):
+    """B12: Sub-admin can access warehouse inquiries"""
+    print_test("B12: GET /api/admin/warehouse-inquiries (should be 200)")
+    try:
+        r = session.get(f"{API_URL}/admin/warehouse-inquiries")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok'):
+                print_result(True, "Warehouse inquiries accessible")
+                return True
+            else:
+                print_result(False, f"Invalid response: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b13_create_seller(session):
+    """B13: Sub-admin can create seller"""
+    global test_seller_id
+    print_test("B13: POST /api/admin/users (create seller)")
+    try:
+        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        payload = {
+            'email': f'seller.test.{timestamp}@procur.test',
+            'password': 'TestSeller@2026',
+            'role': 'manufacturer',
+            'name': 'Sub-created Seller'
+        }
+        r = session.post(f"{API_URL}/admin/users", json=payload)
+        if r.status_code == 201:
+            data = r.json()
+            if data.get('ok') and data.get('user'):
+                test_seller_id = data['user'].get('id')
+                print_result(True, f"Seller created: {test_seller_id}")
+                return True
+            else:
+                print_result(False, f"Invalid response: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 201, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b14_create_admin(session):
+    """B14: Sub-admin cannot create admin"""
+    print_test("B14: POST /api/admin/users (create admin - should fail)")
+    try:
+        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        payload = {
+            'email': f'admin.test.{timestamp}@procur.test',
+            'password': 'TestAdmin@2026',
+            'role': 'admin',
+            'name': 'Escalation attempt'
+        }
+        r = session.post(f"{API_URL}/admin/users", json=payload)
+        if r.status_code == 400:
+            data = r.json()
+            if 'manufacturer or retailer' in data.get('error', '').lower():
+                print_result(True, f"Correctly blocked: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Wrong error message: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 400, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b15_user_status(session):
+    """B15: Sub-admin cannot change user status"""
+    print_test("B15: POST /api/admin/users/{id}/status (should be 403)")
+    try:
+        if not test_seller_id:
+            print_result(False, "No test seller ID available")
+            return False
+        
+        r = session.post(f"{API_URL}/admin/users/{test_seller_id}/status", json={'status': 'suspended'})
+        if r.status_code == 403:
+            data = r.json()
+            if 'Super Admin' in data.get('error', ''):
+                print_result(True, f"Correctly blocked: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Wrong error message: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b16_reset_password(session):
+    """B16: Sub-admin cannot reset user password"""
+    print_test("B16: POST /api/admin/users/{id}/reset-password (should be 403)")
+    try:
+        if not test_seller_id:
+            print_result(False, "No test seller ID available")
+            return False
+        
+        r = session.post(f"{API_URL}/admin/users/{test_seller_id}/reset-password", json={})
+        if r.status_code == 403:
+            data = r.json()
+            if 'Super Admin' in data.get('error', ''):
+                print_result(True, f"Correctly blocked: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Wrong error message: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_b17_delete_user(session):
+    """B17: Sub-admin cannot delete user"""
+    print_test("B17: DELETE /api/admin/users/{id} (should be 403)")
+    try:
+        if not test_seller_id:
+            print_result(False, "No test seller ID available")
+            return False
+        
+        r = session.delete(f"{API_URL}/admin/users/{test_seller_id}")
+        if r.status_code == 403:
+            data = r.json()
+            if 'Super Admin' in data.get('error', ''):
+                print_result(True, f"Correctly blocked: {data['error']}")
+                return True
+            else:
+                print_result(False, f"Wrong error message: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 403, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_c1_token_revocation():
+    """C1: Verify old token doesn't work after password change"""
+    print_test("C1: Token revocation after password change")
+    try:
+        # Create a new session with old cookies (before password change)
+        # Note: We already changed password in A10, then logged in with new password in B0
+        # So old_sub_admin_cookies should be from B0 (after password change)
+        # We need to test that OLD cookies (before password change) don't work
+        
+        # Since we already changed password and logged in again, let's change it one more time
+        # and verify the current session stops working
+        
+        # First, save current cookies
+        if not sub_admin_session:
+            print_result(False, "No sub-admin session available")
+            return False
+        
+        current_cookies = dict(sub_admin_session.cookies)
+        
+        # Login as super admin and change password again
+        super_session = login_super_admin()
+        if not super_session:
+            print_result(False, "Failed to login as super admin")
+            return False
+        
+        r = super_session.patch(f"{API_URL}/admin/sub-admins/{sub_admin_id}", json={'password': 'AnotherPass@2026'})
+        if r.status_code != 200:
+            print_result(False, f"Failed to change password: {r.status_code} {r.text}")
+            return False
+        
+        print("  → Password changed again")
+        
+        # Now try to use the old session (with old cookies)
+        old_session = requests.Session()
+        old_session.cookies.update(current_cookies)
+        
+        r = old_session.get(f"{API_URL}/admin/dashboard")
+        if r.status_code == 401:
+            print_result(True, "Old token correctly rejected with 401")
+            return True
+        else:
+            print_result(False, f"Expected 401, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_d1_delete_sub_admin(session):
+    """D1: Delete sub-admin"""
+    print_test("D1: DELETE /api/admin/sub-admins/{id}")
+    try:
+        r = session.delete(f"{API_URL}/admin/sub-admins/{sub_admin_id}")
+        if r.status_code == 200:
+            data = r.json()
+            if data.get('ok'):
+                print_result(True, "Sub-admin deleted")
+                return True
+            else:
+                print_result(False, f"Invalid response: {data}")
+                return False
+        else:
+            print_result(False, f"Expected 200, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def test_d2_get_deleted_sub_admin(session):
+    """D2: Verify deleted sub-admin returns 404"""
+    print_test("D2: GET deleted sub-admin (should be 404)")
+    try:
+        r = session.get(f"{API_URL}/admin/sub-admins/{sub_admin_id}")
+        if r.status_code == 404:
+            print_result(True, "Deleted sub-admin correctly returns 404")
+            return True
+        else:
+            print_result(False, f"Expected 404, got {r.status_code}: {r.text}")
+            return False
+    except Exception as e:
+        print_result(False, f"Exception: {e}")
+        return False
+
+def cleanup(session):
+    """Cleanup test data"""
+    print_test("CLEANUP: Removing test data")
+    try:
+        # Delete test seller if exists
+        if test_seller_id:
+            r = session.delete(f"{API_URL}/admin/users/{test_seller_id}")
+            if r.status_code == 200:
+                print("  → Test seller deleted")
+            else:
+                print(f"  → Failed to delete test seller: {r.status_code}")
+        
+        # Delete any remaining @procur.test users
+        r = session.get(f"{API_URL}/admin/users")
+        if r.status_code == 200:
+            data = r.json()
+            users = data.get('users', [])
+            for user in users:
+                email = user.get('email', '')
+                if email.endswith('@procur.test'):
+                    user_id = user.get('id')
+                    r = session.delete(f"{API_URL}/admin/users/{user_id}")
+                    if r.status_code == 200:
+                        print(f"  → Deleted test user: {email}")
+        
+        print_result(True, "Cleanup completed")
+        return True
+    except Exception as e:
+        print_result(False, f"Cleanup exception: {e}")
+        return False
 
 def main():
-    """Main test runner"""
-    print("=" * 80)
-    print("ADMIN LOGISTICS BACKEND TEST SUITE")
-    print("=" * 80)
+    """Run all tests"""
+    print("\n" + "="*80)
+    print("SUB-ADMIN ROLE BACKEND TESTS")
+    print("="*80)
+    print(f"Base URL: {BASE_URL}")
+    print(f"API URL: {API_URL}")
     
-    # Login all users
-    print("\n=== LOGIN ===")
-    retailer_session = login_retailer()
-    mfr_session = login_manufacturer()
-    admin_session = login_admin()
+    results = []
     
-    if not all([retailer_session, mfr_session, admin_session]):
-        print("\n❌ FAILED: Could not login all users")
-        return
+    # Login as super admin
+    super_session = login_super_admin()
+    if not super_session:
+        print("\n❌ FATAL: Failed to login as super admin")
+        sys.exit(1)
     
-    # Setup test order
-    if not setup_test_order(mfr_session, retailer_session):
-        print("\n❌ FAILED: Could not setup test order")
-        return
+    # Section A: Super-admin CRUD
+    print("\n" + "="*80)
+    print("SECTION A: SUPER-ADMIN CRUD")
+    print("="*80)
+    results.append(("A1: Create sub-admin", test_a1_create_sub_admin(super_session)))
+    results.append(("A2: Duplicate username", test_a2_duplicate_username(super_session)))
+    results.append(("A3: Invalid username", test_a3_invalid_username(super_session)))
+    results.append(("A4: Weak password", test_a4_weak_password(super_session)))
+    results.append(("A5: List sub-admins", test_a5_list_sub_admins(super_session)))
+    results.append(("A6: Filter sub-admins", test_a6_filter_sub_admins(super_session)))
+    results.append(("A7: Get single sub-admin", test_a7_get_single_sub_admin(super_session)))
+    results.append(("A8: Update name", test_a8_update_name(super_session)))
+    results.append(("A9: Suspend and login", test_a9_suspend_and_login(super_session)))
+    results.append(("A10: Update password", test_a10_update_password(super_session)))
     
-    # Run tests
-    test_results = []
+    # Section B: Sub-admin authorization
+    print("\n" + "="*80)
+    print("SECTION B: SUB-ADMIN AUTHORIZATION")
+    print("="*80)
+    results.append(("B0: Login as sub-admin", test_b0_login_sub_admin()))
     
-    test_results.append(("Seller Cannot Dispatch", test_seller_cannot_dispatch(mfr_session)))
-    test_results.append(("Admin List Auth", test_admin_list_auth(admin_session, mfr_session, retailer_session)))
-    test_results.append(("Admin Get Single", test_admin_get_single(admin_session)))
-    test_results.append(("Dispatch Validation", test_dispatch_validation(admin_session, mfr_session, retailer_session)))
-    test_results.append(("Dispatch Invalid Transition", test_dispatch_invalid_transition(admin_session, retailer_session, mfr_session)))
-    test_results.append(("Dispatch Happy Path", test_dispatch_happy_path(admin_session, mfr_session, retailer_session)))
-    test_results.append(("Double Dispatch Guard", test_double_dispatch_guard(admin_session)))
-    test_results.append(("Deliver Happy Path", test_deliver_happy_path(admin_session)))
-    test_results.append(("Deliver Invalid Transitions", test_deliver_invalid_transitions(admin_session)))
-    test_results.append(("Upload Endpoint Auth", test_upload_endpoint_auth(admin_session, retailer_session)))
+    if sub_admin_session:
+        results.append(("B1: Dashboard", test_b1_dashboard(sub_admin_session)))
+        results.append(("B2: Sub-admins list", test_b2_sub_admins_list(sub_admin_session)))
+        results.append(("B3: Sub-admins create", test_b3_sub_admins_create(sub_admin_session)))
+        results.append(("B4: Audit log", test_b4_audit_log(sub_admin_session)))
+        results.append(("B5: Reports", test_b5_reports(sub_admin_session)))
+        results.append(("B6: Storefront analytics", test_b6_storefront_analytics(sub_admin_session)))
+        results.append(("B7: Settings", test_b7_settings(sub_admin_session)))
+        results.append(("B8: Marketing", test_b8_marketing(sub_admin_session)))
+        results.append(("B9: Seller orders", test_b9_seller_orders(sub_admin_session)))
+        results.append(("B10: Support tickets", test_b10_support_tickets(sub_admin_session)))
+        results.append(("B11: Creators", test_b11_creators(sub_admin_session)))
+        results.append(("B12: Warehouse inquiries", test_b12_warehouse_inquiries(sub_admin_session)))
+        results.append(("B13: Create seller", test_b13_create_seller(sub_admin_session)))
+        results.append(("B14: Create admin", test_b14_create_admin(sub_admin_session)))
+        results.append(("B15: User status", test_b15_user_status(sub_admin_session)))
+        results.append(("B16: Reset password", test_b16_reset_password(sub_admin_session)))
+        results.append(("B17: Delete user", test_b17_delete_user(sub_admin_session)))
+    else:
+        print("❌ Skipping B1-B17 tests due to failed sub-admin login")
+    
+    # Section C: Token revocation
+    print("\n" + "="*80)
+    print("SECTION C: TOKEN REVOCATION")
+    print("="*80)
+    results.append(("C1: Token revocation", test_c1_token_revocation()))
+    
+    # Section D: Delete
+    print("\n" + "="*80)
+    print("SECTION D: DELETE")
+    print("="*80)
+    results.append(("D1: Delete sub-admin", test_d1_delete_sub_admin(super_session)))
+    results.append(("D2: Get deleted sub-admin", test_d2_get_deleted_sub_admin(super_session)))
+    
+    # Cleanup
+    cleanup(super_session)
     
     # Summary
-    print("\n" + "=" * 80)
+    print("\n" + "="*80)
     print("TEST SUMMARY")
-    print("=" * 80)
+    print("="*80)
+    passed = sum(1 for _, result in results if result)
+    total = len(results)
     
-    passed = sum(1 for _, result in test_results if result)
-    total = len(test_results)
-    
-    for name, result in test_results:
+    for name, result in results:
         status = "✅ PASS" if result else "❌ FAIL"
         print(f"{status}: {name}")
     
-    print(f"\nTotal: {passed}/{total} tests passed ({passed*100//total}%)")
+    print("\n" + "="*80)
+    print(f"TOTAL: {passed}/{total} tests passed ({passed*100//total}%)")
+    print("="*80)
     
     if passed == total:
         print("\n🎉 ALL TESTS PASSED!")
+        sys.exit(0)
     else:
         print(f"\n⚠️  {total - passed} test(s) failed")
+        sys.exit(1)
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

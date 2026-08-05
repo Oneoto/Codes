@@ -6,7 +6,7 @@ import MobileSidebar from './MobileSidebar'
 import TopNavbar from './TopNavbar'
 import { usePersistedState } from '@/hooks/use-persisted-state'
 import { useAuthUser } from '@/hooks/use-auth-user'
-import { RETAILER_NAV, SELLER_NAV, ADMIN_NAV } from '@/lib/dashboard/nav'
+import { RETAILER_NAV, SELLER_NAV, ADMIN_NAV, adminNavFor } from '@/lib/dashboard/nav'
 
 const NAV_BY_ROLE = {
   retailer: { nav: RETAILER_NAV, label: 'Retailer',     showCart: true  },
@@ -20,6 +20,10 @@ export default function DashboardLayout({ children, role = 'retailer' }) {
   const { user } = useAuthUser()
   const business = { name: user?.businessName || user?.name || 'Your Business' }
   const cfg = NAV_BY_ROLE[role] || NAV_BY_ROLE.retailer
+  // For the admin console, further filter based on whether the signed-in
+  // user is a sub-admin — they only see the pages they're allowed to open.
+  const nav       = role === 'admin' ? adminNavFor(user?.role) : cfg.nav
+  const roleLabel = role === 'admin' && user?.role === 'sub_admin' ? 'Sub-Admin' : cfg.label
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -27,8 +31,8 @@ export default function DashboardLayout({ children, role = 'retailer' }) {
         collapsed={collapsed}
         onToggle={() => setCollapsed((c) => !c)}
         business={business}
-        nav={cfg.nav}
-        roleLabel={cfg.label}
+        nav={nav}
+        roleLabel={roleLabel}
       />
       <MobileSidebar open={mobileOpen} onClose={() => setMobileOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0">

@@ -269,7 +269,9 @@ export async function GET(request, { params }) {
     if (path.startsWith('admin/')) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
-      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+      const { checkAdminPathAccess } = await import('@/lib/auth/authz')
+      const guard = checkAdminPathAccess(s, path, 'GET')
+      if (!guard.ok) return json({ ok: false, error: guard.error }, s ? 403 : 401)
 
       if (path === 'admin/dashboard') {
         const { getDashboardStats } = await import('@/lib/admin/admin-service')
@@ -424,8 +426,9 @@ export async function POST(request, { params }) {
       const kind = kindRaw === 'document' ? 'document'
                  : kindRaw === 'logistics' ? 'logistics'
                  : 'image'
-      // Only admins can upload logistics docs (shipping labels are sensitive).
-      if (kind === 'logistics' && s.role !== 'admin') {
+      // Only admins (including sub-admins) can upload logistics docs
+      // (shipping labels are sensitive).
+      if (kind === 'logistics' && s.role !== 'admin' && s.role !== 'sub_admin') {
         return json({ ok: false, error: 'Only admins can upload logistics documents.' }, 403)
       }
       const defaultPrefix =
@@ -904,7 +907,9 @@ export async function POST(request, { params }) {
     if (path.startsWith('admin/')) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
-      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+      const { checkAdminPathAccess } = await import('@/lib/auth/authz')
+      const guard = checkAdminPathAccess(s, path, 'POST')
+      if (!guard.ok) return json({ ok: false, error: guard.error }, s ? 403 : 401)
       const { logAdmin } = await import('@/lib/audit/audit-service')
 
       if (path.startsWith('admin/users/') && path.endsWith('/status')) {
@@ -1044,7 +1049,9 @@ export async function DELETE(request, { params }) {
     if (path.startsWith('admin/')) {
       const { getSessionFromCookies } = await import('@/lib/auth/session')
       const s = await getSessionFromCookies()
-      if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+      const { checkAdminPathAccess } = await import('@/lib/auth/authz')
+      const guard = checkAdminPathAccess(s, path, 'DELETE')
+      if (!guard.ok) return json({ ok: false, error: guard.error }, s ? 403 : 401)
       const { logAdmin } = await import('@/lib/audit/audit-service')
 
       if (path.startsWith('admin/marketing/promos/')) {

@@ -7,6 +7,7 @@
  */
 import { NextResponse } from 'next/server'
 import { getSessionFromCookies } from '@/lib/auth/session'
+import { isAdmin } from '@/lib/auth/authz'
 import { addReply } from '@/lib/support/support-service'
 import { logAdmin } from '@/lib/audit/audit-service'
 
@@ -16,7 +17,7 @@ function json(payload, status = 200) {
 
 export async function POST(request, { params }) {
   const s = await getSessionFromCookies()
-  if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+  if (!s || !isAdmin(s)) return json({ ok: false, error: 'Admin only.' }, 403)
   const p = await params
   let body = {}
   try { body = await request.json() } catch {}

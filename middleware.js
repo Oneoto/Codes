@@ -24,9 +24,24 @@ async function readSession(request) {
 function dashboardFor(role) {
   if (role === 'manufacturer') return '/seller/dashboard'
   if (role === 'retailer') return '/buyer/explore'
-  if (role === 'admin') return '/admin/dashboard'
+  if (role === 'admin' || role === 'sub_admin') return '/admin/dashboard'
   return '/'
 }
+
+// Sub-admin-blocked pages under /admin/*. Sub-admin gets bounced to
+// /admin/dashboard if they try to open one of these — matches the API-side
+// guard in /lib/auth/authz.js.
+const SUB_ADMIN_BLOCK = [
+  '/admin/settings',
+  '/admin/audit-log',
+  '/admin/reports',
+  '/admin/marketing',
+  '/admin/storefront-analytics',
+  '/admin/reset-demo-data',
+  '/admin/status',
+  '/admin/sub-admins',
+  '/admin/payouts',
+]
 
 export async function middleware(request) {
   const { pathname, search } = request.nextUrl
@@ -61,8 +76,17 @@ export async function middleware(request) {
     if (isBuyer && session.role !== 'retailer' && session.role !== 'admin') {
       const url = request.nextUrl.clone(); url.pathname = dashboardFor(session.role); return NextResponse.redirect(url)
     }
-    if (isAdmin && session.role !== 'admin') {
+    if (isAdmin && session.role !== 'admin' && session.role !== 'sub_admin') {
       const url = request.nextUrl.clone(); url.pathname = dashboardFor(session.role); return NextResponse.redirect(url)
+    }
+    // Sub-admins can't open super-admin-only pages — bounce to their
+    // dashboard with a query flag so the UI can show a toast.
+    if (isAdmin && session.role === 'sub_admin' &&
+        SUB_ADMIN_BLOCK.some((p) => pathname === p || pathname.startsWith(p + '/'))) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/admin/dashboard'
+      url.searchParams.set('denied', '1')
+      return NextResponse.redirect(url)
     }
   }
 

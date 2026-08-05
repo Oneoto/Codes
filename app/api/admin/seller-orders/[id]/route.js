@@ -5,6 +5,7 @@
  */
 import { NextResponse } from 'next/server'
 import { getSessionFromCookies } from '@/lib/auth/session'
+import { isAdmin } from '@/lib/auth/authz'
 import { adminGetSellerOrder } from '@/lib/orders/seller-orders-service'
 
 function json(data, status = 200) {
@@ -14,7 +15,7 @@ function json(data, status = 200) {
 export async function GET(request, { params }) {
   const s = await getSessionFromCookies()
   if (!s) return json({ ok: false, error: 'Not authenticated.' }, 401)
-  if (s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+  if (!isAdmin(s)) return json({ ok: false, error: 'Admin only.' }, 403)
 
   const { id } = await params
   const order = await adminGetSellerOrder(id)

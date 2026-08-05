@@ -8,6 +8,7 @@
  */
 import { NextResponse } from 'next/server'
 import { getSessionFromCookies } from '@/lib/auth/session'
+import { isAdmin } from '@/lib/auth/authz'
 import { listPublicStorefronts } from '@/lib/store/slug-service'
 
 function json(payload, status = 200) {
@@ -19,7 +20,7 @@ function json(payload, status = 200) {
 
 export async function GET(request) {
   const s = await getSessionFromCookies()
-  if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+  if (!s || !isAdmin(s)) return json({ ok: false, error: 'Admin only.' }, 403)
 
   const url = new URL(request.url)
   const q = url.searchParams.get('q') || ''

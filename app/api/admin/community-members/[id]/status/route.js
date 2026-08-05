@@ -1,11 +1,12 @@
 import { json, readJson } from '@/lib/api/helpers'
 import { getSessionFromCookies } from '@/lib/auth/session'
+import { isAdmin } from '@/lib/auth/authz'
 import { updateCommunityMemberStatusAdmin } from '@/lib/community/community-service'
 import { logAdmin } from '@/lib/audit/audit-service'
 
 export async function POST(request, { params }) {
   const s = await getSessionFromCookies()
-  if (!s || s.role !== 'admin') return json({ ok: false, error: 'Admin only.' }, 403)
+  if (!s || !isAdmin(s)) return json({ ok: false, error: 'Admin only.' }, 403)
   const p = await params
   const body = await readJson(request)
   const r = await updateCommunityMemberStatusAdmin({
