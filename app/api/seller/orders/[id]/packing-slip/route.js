@@ -165,19 +165,14 @@ export async function GET(request, { params }) {
         <div class="sub">${esc(order.manufacturerCode || '')}</div>
       </div>
       <div class="b">
-        <h4>Ship to</h4>
-        <div class="v">${esc(a.fullName || order.retailerName || '—')}</div>
-        <div class="sub">
-          ${esc(a.address || '')}${a.city ? '<br>' + esc(a.city) : ''}${a.state ? ', ' + esc(a.state) : ''}
-          ${a.pincode ? ' — ' + esc(a.pincode) : ''}
-          ${a.mobile ? '<br>📞 ' + esc(a.mobile) : ''}
-        </div>
-      </div>
-      <div class="b">
         <h4>Order Placed</h4>
         <div class="v">${esc(new Date(order.createdAt || order.updatedAt).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }))}</div>
         <div class="sub">Status: <b>${esc((order.status || '').replace(/_/g, ' '))}</b></div>
         ${order.logistics?.provider ? `<div class="sub" style="margin-top:4px;">Courier: ${esc(order.logistics.provider)}${order.logistics.trackingNumber ? ` · <span class="mono">${esc(order.logistics.trackingNumber)}</span>` : ''}</div>` : ''}
+      </div>
+      <div class="b">
+        <h4>Order Notes</h4>
+        ${a.notes ? `<div class="sub" style="color:var(--ink);white-space:pre-wrap;">${esc(a.notes)}</div>` : `<div class="sub" style="font-style:italic;">No special instructions from the retailer.</div>`}
       </div>
     </div>
 

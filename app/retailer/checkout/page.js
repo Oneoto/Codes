@@ -365,9 +365,15 @@ export default function CheckoutPage() {
                       </TextField>
                     </div>
 
-                    <TextField label="Order Notes (optional)" className="mt-4">
+                    <TextField label="Order Notes for the Seller (optional)" icon={Info} className="mt-4">
                       <textarea value={addr.notes} onChange={(e) => set('notes', e.target.value)}
-                        rows={2} placeholder="Delivery instructions, colour split, etc." className="tf min-h-[64px]" />
+                        rows={3} maxLength={800}
+                        placeholder="e.g. Please pack size 8 and 9 in separate cartons · Handle with care · Deliver between 10 AM and 6 PM only."
+                        className="tf min-h-[84px]" />
+                      <div className="mt-1 text-[11px] text-slate-500 flex items-center justify-between">
+                        <span>These notes reach the seller&apos;s packing slip so the warehouse team follows your instructions.</span>
+                        <span className={cn('font-mono', addr.notes.length > 700 && 'text-amber-700 font-semibold')}>{addr.notes.length}/800</span>
+                      </div>
                     </TextField>
 
                     <style dangerouslySetInnerHTML={{ __html: `
