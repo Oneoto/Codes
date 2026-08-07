@@ -16,7 +16,10 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={inter.variable}>
-      <body className={`${inter.className} antialiased bg-white text-slate-900`}>
+      <body
+        className={`${inter.className} antialiased bg-white text-slate-900`}
+        suppressHydrationWarning
+      >
         {children}
       </body>
     </html>

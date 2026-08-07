@@ -945,6 +945,55 @@ export async function POST(request, { params }) {
           meta: { ids: (body?.ids || []).slice(0, 50), action: body?.action }, req: request })
         return json(r, r.ok ? 200 : 400)
       }
+      // One-shot backfill that normalises the visibility fields on existing
+      // products so /categories/* and Super Admin panel agree. Safe to run
+      // repeatedly — it only touches rows that are still on the legacy shape
+      // (missing `published`, or `status` different from `published`).
+      if (path === 'admin/products/backfill-visibility') {
+        const { getDb } = await import('@/lib/db/mongo')
+        const db = await getDb()
+        const now = new Date()
+        // 1. Any row where `published` is missing but `status: 'published'`
+        //    → set `published: true`.
+        const r1 = await db.collection('products').updateMany(
+          { published: { $exists: false }, status: 'published' },
+          { $set: { published: true, updatedAt: now } }
+        )
+        // 2. Any row still missing `status` → derive from `published`.
+        const r2a = await db.collection('products').updateMany(
+          { status: { $exists: false }, published: { $ne: false } },
+          { $set: { status: 'published', updatedAt: now } }
+        )
+        const r2b = await db.collection('products').updateMany(
+          { status: { $exists: false }, published: false },
+          { $set: { status: 'archived', updatedAt: now } }
+        )
+        // 3. Rows explicitly marked `published: false` but still status
+        //    'published' → archive so the category filter hides them.
+        const r3 = await db.collection('products').updateMany(
+          { published: false, status: 'published' },
+          { $set: { status: 'archived', updatedAt: now } }
+        )
+        // 4. Rows where outOfStock: true but readyStock unset → mark
+        //    readyStock: false so retailer filters match.
+        const r4 = await db.collection('products').updateMany(
+          { outOfStock: true, readyStock: { $exists: false } },
+          { $set: { readyStock: false, updatedAt: now } }
+        )
+        logAdmin({ actor: s, action: 'admin.product.backfill_visibility', entity: 'product',
+          summary: `Backfilled visibility fields on products.`,
+          meta: { publishSet: r1.modifiedCount, statusFromPublished: r2a.modifiedCount + r2b.modifiedCount, archivedFromUnpublished: r3.modifiedCount, readyStockSynced: r4.modifiedCount }, req: request })
+        return json({
+          ok: true,
+          summary: {
+            addedPublishedFlag:       r1.modifiedCount,
+            derivedStatusPublished:   r2a.modifiedCount,
+            derivedStatusArchived:    r2b.modifiedCount,
+            archivedFromUnpublished:  r3.modifiedCount,
+            readyStockSynced:         r4.modifiedCount,
+          },
+        })
+      }
       if (path.startsWith('admin/products/') && path.endsWith('/publish')) {
         const id = path.slice('admin/products/'.length, -('/publish'.length))
         const { setProductStatus } = await import('@/lib/admin/admin-service')

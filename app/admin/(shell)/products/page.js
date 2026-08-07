@@ -86,6 +86,38 @@ export default function AdminProducts() {
     } finally { setBulkBusy('') }
   }
 
+  // One-shot maintenance action: aligns the legacy `status`, `published`,
+  // `readyStock` and `outOfStock` fields on ALL existing products so the
+  // public /categories/[slug] page shows exactly the same set that the admin
+  // panel marks as "Live". Safe to run repeatedly.
+  const [syncing, setSyncing] = useState(false)
+  async function syncVisibility() {
+    if (syncing) return
+    if (!confirm('Sync visibility fields on all products?\n\nThis normalises legacy products so the public /categories page always shows what admin marks as Live. Safe to run multiple times.')) return
+    setSyncing(true)
+    try {
+      const res = await fetch('/api/admin/products/backfill-visibility', {
+        method: 'POST', credentials: 'include',
+      })
+      const d = await res.json()
+      if (!d.ok) { setFlash({ type: 'error', msg: d.error || 'Sync failed.' }); return }
+      const s = d.summary || {}
+      const total =
+        (s.addedPublishedFlag || 0) +
+        (s.derivedStatusPublished || 0) +
+        (s.derivedStatusArchived || 0) +
+        (s.archivedFromUnpublished || 0) +
+        (s.readyStockSynced || 0)
+      setFlash({
+        type: 'success',
+        msg: total === 0
+          ? 'All products are already in sync — no changes needed.'
+          : `Normalised ${total} product row(s). +published: ${s.addedPublishedFlag || 0}, status→published: ${s.derivedStatusPublished || 0}, status→archived: ${(s.derivedStatusArchived || 0) + (s.archivedFromUnpublished || 0)}, stock synced: ${s.readyStockSynced || 0}.`,
+      })
+      await load()
+    } finally { setSyncing(false) }
+  }
+
   async function deleteSingle(id) {
     setBusy(id)
     try {
@@ -131,11 +163,19 @@ export default function AdminProducts() {
 
       <Flash flash={flash} onClose={() => setFlash({ type: '', msg: '' })} />
 
-      <form onSubmit={(e) => e.preventDefault()} className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, SKU, or manufacturer…"
-          className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
-      </form>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <form onSubmit={(e) => e.preventDefault()} className="relative max-w-md w-full">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, SKU, or manufacturer…"
+            className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+        </form>
+        <Button variant="outline" onClick={syncVisibility} disabled={syncing}
+          className="rounded-xl h-10 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+          title="Aligns status / published / stock fields on all products so the public /categories page shows exactly what admin marks as Live.">
+          {syncing ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1.5" />}
+          Sync visibility fields
+        </Button>
+      </div>
 
       {/* Bulk action bar */}
       <AnimatePresence>
