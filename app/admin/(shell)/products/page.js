@@ -14,7 +14,7 @@ import {
   Package, Search, RefreshCw, Eye, EyeOff, Loader2, Trash2, Edit3, X,
   CheckSquare, Square, CheckCircle2, AlertCircle, AlertTriangle, PackageX,
   IndianRupee, Boxes, Save, ChevronDown, Link2, Copy, Check,
-  Download, FileSpreadsheet, FileText,
+  Download, FileSpreadsheet, FileText, Clock, Send, Mail, Zap,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -150,7 +150,8 @@ export default function AdminProducts() {
     }
   }
 
-  // Export the catalogue to CSV (Excel + Google Sheets) or XLSX (Excel).
+  // Scheduled export state — dashboard modal.
+  const [scheduleOpen, setScheduleOpen] = useState(false)
   // When products are selected → export only those. Otherwise → export all
   // rows matching the current search query.
   const [exporting, setExporting] = useState('')
@@ -223,6 +224,14 @@ export default function AdminProducts() {
           <p className="mt-1 text-sm text-slate-500">Edit prices, stock, publish state, or delete products across the platform.</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setScheduleOpen(true)}
+            className="rounded-xl h-10 border-blue-200 text-blue-700 hover:bg-blue-50"
+            title="Configure daily auto-email of the product catalogue"
+          >
+            <Clock className="h-4 w-4 mr-1.5" /> Schedule
+          </Button>
           <div className="relative">
             <Button
               onClick={() => setExportOpen((v) => !v)}
@@ -417,6 +426,9 @@ export default function AdminProducts() {
         onConfirmSingle={(id) => deleteSingle(id)}
         onConfirmBulk={async () => { await runBulk('delete'); setConfirmDelete(null) }}
       />
+
+      <ScheduleExportModal open={scheduleOpen} onClose={() => setScheduleOpen(false)}
+        onFlash={(msg, type = 'success') => setFlash({ type, msg })} />
     </div>
   )
 }
@@ -615,3 +627,231 @@ function ModalShell({ open, onClose, title, subtitle, children, large }) {
     </AnimatePresence>
   )
 }
+
+/* ---------------- Scheduled Export Modal ---------------- */
+
+function ScheduleExportModal({ open, onClose, onFlash }) {
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [copied, setCopied] = useState('')
+  const [settings, setSettings] = useState(null)
+  const [cron, setCron] = useState({})
+  const [recipients, setRecipients] = useState('')
+  const [format, setFormat] = useState('csv')
+  const [enabled, setEnabled] = useState(true)
+  const [scheduleLabel, setScheduleLabel] = useState('Daily at 8:00 PM IST')
+  const [subjectPrefix, setSubjectPrefix] = useState('Procur — Daily Product Catalogue')
+
+  useEffect(() => {
+    if (!open) return
+    setLoading(true)
+    fetch('/api/admin/products/scheduled-export', { credentials: 'include' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.ok) {
+          const s = d.settings || {}
+          setSettings(s)
+          setCron(d.cron || {})
+          setRecipients((s.recipients || []).join(', '))
+          setFormat(s.format || 'csv')
+          setEnabled(s.enabled !== false)
+          setScheduleLabel(s.scheduleLabel || 'Daily at 8:00 PM IST')
+          setSubjectPrefix(s.subjectPrefix || 'Procur — Daily Product Catalogue')
+        }
+      })
+      .finally(() => setLoading(false))
+  }, [open])
+
+  async function copy(text, label) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(label)
+      setTimeout(() => setCopied(''), 1600)
+    } catch {
+      window.prompt('Copy this value:', text)
+    }
+  }
+
+  async function save() {
+    if (saving) return
+    setSaving(true)
+    try {
+      const res = await fetch('/api/admin/products/scheduled-export', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipients, format, enabled, scheduleLabel, subjectPrefix }),
+      })
+      const d = await res.json()
+      if (!d.ok) { onFlash(d.error || 'Save failed.', 'error'); return }
+      setSettings(d.settings)
+      onFlash('Schedule settings saved.')
+    } finally { setSaving(false) }
+  }
+
+  async function sendNow() {
+    if (sending) return
+    if (!confirm(`Send the product catalogue now to: ${recipients}?`)) return
+    setSending(true)
+    try {
+      const res = await fetch('/api/admin/products/scheduled-export/send-now', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+      const d = await res.json()
+      if (!d.ok) { onFlash(d.error || 'Send failed.', 'error'); return }
+      onFlash(`Sent to ${(d.recipients || []).join(', ')} — ${d.count} product(s). Message ID: ${d.messageId?.slice(0, 12) || 'n/a'}…`)
+      // Refresh settings to pick up new lastRun timestamp.
+      const r2 = await fetch('/api/admin/products/scheduled-export', { credentials: 'include' })
+      const d2 = await r2.json()
+      if (d2.ok) setSettings(d2.settings)
+    } finally { setSending(false) }
+  }
+
+  const lastRun = settings?.lastRun
+  const cronUrl = cron?.url || ''
+
+  return (
+    <ModalShell open={open} onClose={onClose} large
+      title={<span className="inline-flex items-center gap-2"><Clock className="h-5 w-5 text-blue-600" /> Scheduled Product Export</span>}
+      subtitle="Auto-email the full product catalogue every day to your team.">
+      {loading ? (
+        <div className="py-12 grid place-items-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
+      ) : (
+        <div className="space-y-5">
+          {/* Status card */}
+          <div className={cn('rounded-2xl border p-4', enabled ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200')}>
+            <div className="flex items-start gap-3">
+              <div className={cn('h-10 w-10 rounded-xl grid place-items-center shrink-0', enabled ? 'bg-emerald-600 text-white' : 'bg-slate-400 text-white')}>
+                <Zap className="h-5 w-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-bold text-slate-900">
+                  {enabled ? 'Auto-email is active' : 'Auto-email is paused'}
+                </div>
+                <div className="text-xs text-slate-600 mt-0.5">
+                  {enabled
+                    ? `A CSV/XLSX of the entire catalogue is emailed on the cron schedule below.`
+                    : `The cron endpoint will refuse to send until you re-enable this.`}
+                </div>
+                {lastRun && (
+                  <div className={cn('mt-2 text-[11px] inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-semibold',
+                    lastRun.ok ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800')}>
+                    {lastRun.ok ? <Check className="h-3 w-3" /> : <AlertCircle className="h-3 w-3" />}
+                    Last run: {new Date(lastRun.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} · {lastRun.ok ? `${lastRun.rowCount} rows sent` : `Error — ${lastRun.error}`}
+                  </div>
+                )}
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
+                <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                <span className="text-xs text-slate-700 font-semibold">Enabled</span>
+              </label>
+            </div>
+          </div>
+
+          {/* Recipients + format + schedule */}
+          <div>
+            <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500 inline-flex items-center gap-1">
+              <Mail className="h-3 w-3" /> Recipients (one or more, comma-separated)
+            </label>
+            <textarea value={recipients} onChange={(e) => setRecipients(e.target.value)}
+              rows={2} placeholder="e.g. d@procur.in, ops@procur.in"
+              className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+            <div className="mt-1 text-[11px] text-slate-500">Max 10 addresses. Each will get the same email with the file attached.</div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">Format</label>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                {['csv', 'xlsx'].map((f) => (
+                  <button key={f} type="button" onClick={() => setFormat(f)}
+                    className={cn('rounded-xl h-11 text-sm font-semibold border-2 inline-flex items-center justify-center gap-2 transition',
+                      format === f ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-700 hover:border-slate-400')}>
+                    {f === 'csv' ? <FileText className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4" />}
+                    .{f}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">Schedule label (display only)</label>
+              <input value={scheduleLabel} onChange={(e) => setScheduleLabel(e.target.value)}
+                placeholder="Daily at 8:00 PM IST"
+                className="mt-1 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[11px] uppercase tracking-widest font-bold text-slate-500">Email subject prefix</label>
+            <input value={subjectPrefix} onChange={(e) => setSubjectPrefix(e.target.value)}
+              className="mt-1 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+          </div>
+
+          {/* Cron setup instructions */}
+          <div className="rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-4">
+            <div className="text-sm font-bold text-slate-900 inline-flex items-center gap-2">
+              <Clock className="h-4 w-4 text-blue-600" /> External cron setup (one-time)
+            </div>
+            <ol className="mt-2 space-y-2 text-xs text-slate-700 list-decimal pl-5">
+              <li>Sign up (free) at <a href="https://cron-job.org" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">cron-job.org</a> or <a href="https://easycron.com" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">easycron.com</a>.</li>
+              <li>Create a new job with URL <b>+ Bearer secret</b> shown below. Method: <b>GET</b> (or POST — both work).</li>
+              <li>Set schedule to <b>0 20 * * *</b> (daily at 8:00 PM). Timezone: <b>Asia/Kolkata</b>.</li>
+              <li>Save. That's it — the cron will hit this server every day and email the CSV.</li>
+            </ol>
+
+            <div className="mt-3 space-y-2">
+              <FieldCopy label="URL" value={cronUrl} onCopy={() => copy(cronUrl, 'url')} copied={copied === 'url'} />
+              <FieldCopy label="HTTP header (recommended)"
+                value={`Authorization: Bearer ${cron?.secretPreview ? '••••••••' + cron.secretPreview.slice(-6) : '<CRON_SECRET from server .env>'}`}
+                onCopy={() => copy('Authorization: Bearer <PASTE CRON_SECRET HERE>', 'auth')}
+                copied={copied === 'auth'}
+                mono />
+              <div className="text-[11px] text-slate-500">
+                {cron?.secretConfigured
+                  ? <>Secret is configured on the server (preview: <code className="font-mono">{cron.secretPreview}</code>). Paste the FULL value from your server's <code>.env → CRON_SECRET</code> into cron-job.org's header field.</>
+                  : <span className="text-red-700 font-semibold">⚠ CRON_SECRET is not set. Add it to your server <code>.env</code> and redeploy.</span>}
+              </div>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={onClose} className="rounded-xl">Close</Button>
+            <Button type="button" onClick={sendNow} disabled={sending}
+              className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white">
+              {sending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
+              Send test now
+            </Button>
+            <Button type="button" onClick={save} disabled={saving}
+              className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white">
+              {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
+              Save settings
+            </Button>
+          </div>
+        </div>
+      )}
+    </ModalShell>
+  )
+}
+
+function FieldCopy({ label, value, onCopy, copied, mono }) {
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-widest font-bold text-slate-500 mb-1">{label}</div>
+      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-2">
+        <div className={cn('flex-1 min-w-0 truncate text-xs text-slate-800', mono && 'font-mono')}>
+          {value || <span className="text-slate-400">—</span>}
+        </div>
+        <button onClick={onCopy}
+          className={cn('shrink-0 inline-flex items-center gap-1 rounded-lg px-2 h-8 text-xs font-semibold',
+            copied ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200')}>
+          {copied ? <><Check className="h-3.5 w-3.5" /> Copied</> : <><Copy className="h-3.5 w-3.5" /> Copy</>}
+        </button>
+      </div>
+    </div>
+  )
+}
+

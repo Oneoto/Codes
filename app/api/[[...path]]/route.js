@@ -302,6 +302,33 @@ export async function GET(request, { params }) {
       //   • q         optional search filter (same as the products list)
       //   • category  optional category filter
       //   • ids       optional comma-separated product IDs (overrides q + category)
+      // ---- Scheduled product export (admin console reads) ----------------
+      if (path === 'admin/products/scheduled-export') {
+        const { getScheduledExportSettings } = await import('@/lib/admin/scheduled-export-service')
+        const settings = await getScheduledExportSettings()
+        // Also return the cron trigger URL + a HIDDEN secret hint so the
+        // Super Admin can plug it into cron-job.org without ssh-ing into the
+        // server. We never send back the raw secret — only whether it's set.
+        const origin =
+          request.headers.get('origin')
+          || (request.headers.get('host') ? `https://${request.headers.get('host')}` : '')
+          || (process.env.NEXT_PUBLIC_BASE_URL || '')
+        return json({
+          ok: true,
+          settings,
+          cron: {
+            url:            origin ? `${origin}/api/cron/products-export` : '/api/cron/products-export',
+            secretConfigured: !!process.env.CRON_SECRET,
+            // Only reveal a short prefix so the admin can visually verify the
+            // secret matches what they've pasted into cron-job.org, without
+            // exposing the full token in the browser's DevTools/logs.
+            secretPreview:  process.env.CRON_SECRET
+              ? `${process.env.CRON_SECRET.slice(0, 6)}\u2026${process.env.CRON_SECRET.slice(-4)}`
+              : null,
+            recommendedSchedule: '0 20 * * * (daily 8:00 PM IST)',
+          },
+        })
+      }
       if (path === 'admin/products/export') {
         const url = new URL(request.url)
         const format = String(url.searchParams.get('format') || 'csv').toLowerCase()
@@ -309,48 +336,12 @@ export async function GET(request, { params }) {
         const q      = url.searchParams.get('q') || ''
         const category = url.searchParams.get('category') || ''
 
-        const { listAllProductsAdmin } = await import('@/lib/admin/admin-service')
-        let products = await listAllProductsAdmin({ q, category, limit: 20000 })
-        if (ids.length > 0) {
-          const set = new Set(ids)
-          products = products.filter((p) => set.has(p.id))
-        }
-        // Build the row shape shared by CSV + XLSX. Adding the public share URL
-        // makes the exported sheet super useful — the admin can hand it to a
-        // sales team and every row already has a WhatsApp-shareable link.
         const origin =
           request.headers.get('origin')
           || (request.headers.get('host') ? `https://${request.headers.get('host')}` : '')
           || (process.env.NEXT_PUBLIC_BASE_URL || '')
-        const rows = products.map((p) => ({
-          SKU:               p.sku || '',
-          Name:              p.name || '',
-          Category:          p.category || '',
-          CategorySlug:      p.categorySlug || '',
-          Gender:            p.gender || '',
-          Material:          p.material || '',
-          BasePrice:         Number(p.basePrice ?? p.mrp ?? 0),
-          RetailerPrice:     Number(p.retailerPrice ?? 0),
-          PayoutPrice:       Number(p.payoutPrice ?? 0),
-          Stock:             p.stock == null ? '' : Number(p.stock),
-          OutOfStock:        p.outOfStock ? 'Yes' : 'No',
-          Published:         p.published !== false ? 'Yes' : 'No',
-          Status:            p.status || '',
-          Manufacturer:      p.manufacturer?.name || '',
-          ManufacturerCity:  p.manufacturer?.location || '',
-          Colors:            Array.isArray(p.colors) ? p.colors.join(', ') : (p.colors || ''),
-          Sizes:             Array.isArray(p.sizes)  ? p.sizes.join(', ')  : (p.sizes  || ''),
-          PairsPerCarton:    Number(p.pairsPerCarton || 16),
-          MOQ:               Number(p.moq || 0),
-          SizeDistribution:  p.sizeDistribution ? Object.entries(p.sizeDistribution).map(([s, n]) => `${s}:${n}`).join(', ') : '',
-          Images:            Array.isArray(p.images) ? p.images.join(' | ') : '',
-          Description:       p.description || '',
-          Slug:              p.slug || '',
-          ShareURL:          origin ? `${origin}/p/${p.slug || p.id}` : `/p/${p.slug || p.id}`,
-          CreatedAt:         p.createdAt || '',
-          UpdatedAt:         p.updatedAt || '',
-        }))
-
+        const { buildProductExportRows, rowsToCsv, rowsToXlsxBuffer } = await import('@/lib/admin/product-export')
+        const rows = await buildProductExportRows({ q, category, ids, origin })
         const stamp = new Date().toISOString().slice(0, 10)
         const filename = `procur-products-${stamp}.${format === 'xlsx' ? 'xlsx' : 'csv'}`
 
@@ -360,25 +351,7 @@ export async function GET(request, { params }) {
           meta: { format, filters: { q, category, ids: ids.slice(0, 20) }, count: rows.length }, req: request })
 
         if (format === 'xlsx') {
-          const ExcelJS = (await import('exceljs')).default
-          const wb = new ExcelJS.Workbook()
-          wb.creator = 'Procur Super Admin'
-          wb.created = new Date()
-          const ws = wb.addWorksheet('Products')
-          const headers = rows[0] ? Object.keys(rows[0]) : [
-            'SKU', 'Name', 'Category', 'CategorySlug', 'Gender', 'Material',
-            'BasePrice', 'RetailerPrice', 'PayoutPrice', 'Stock', 'OutOfStock',
-            'Published', 'Status', 'Manufacturer', 'ManufacturerCity',
-            'Colors', 'Sizes', 'PairsPerCarton', 'MOQ', 'SizeDistribution',
-            'Images', 'Description', 'Slug', 'ShareURL', 'CreatedAt', 'UpdatedAt',
-          ]
-          ws.columns = headers.map((h) => ({ header: h, key: h, width: h === 'Description' ? 40 : (h === 'ShareURL' || h === 'Images' ? 50 : 18) }))
-          ws.getRow(1).font = { bold: true }
-          ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } }
-          ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }
-          for (const r of rows) ws.addRow(r)
-          ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } }
-          const buf = await wb.xlsx.writeBuffer()
+          const buf = await rowsToXlsxBuffer(rows)
           return new Response(buf, {
             status: 200,
             headers: {
@@ -388,19 +361,7 @@ export async function GET(request, { params }) {
             },
           })
         }
-
-        // Default: CSV — universally compatible with Excel & Google Sheets.
-        // BOM prefix ensures Excel opens UTF-8 (Rupee/Hindi text) correctly.
-        const headers = rows[0] ? Object.keys(rows[0]) : ['SKU', 'Name', 'Category', 'BasePrice', 'RetailerPrice', 'Manufacturer', 'ShareURL']
-        const esc = (v) => {
-          if (v == null) return ''
-          const s = String(v)
-          if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
-          return s
-        }
-        const lines = ['\uFEFF' + headers.join(',')]
-        for (const r of rows) lines.push(headers.map((h) => esc(r[h])).join(','))
-        return new Response(lines.join('\n'), {
+        return new Response(rowsToCsv(rows), {
           status: 200,
           headers: {
             'Content-Type': 'text/csv; charset=utf-8',
@@ -1060,6 +1021,36 @@ export async function POST(request, { params }) {
           summary: `Bulk ${body?.action} on ${(body?.ids || []).length} product(s).`,
           meta: { ids: (body?.ids || []).slice(0, 50), action: body?.action }, req: request })
         return json(r, r.ok ? 200 : 400)
+      }
+      // Update scheduled-export settings (recipients, format, on/off, label).
+      if (path === 'admin/products/scheduled-export') {
+        const { updateScheduledExportSettings } = await import('@/lib/admin/scheduled-export-service')
+        const r = await updateScheduledExportSettings(body || {})
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.product.scheduled_export.update', entity: 'settings',
+          summary: `Updated scheduled export config.`,
+          after: {
+            enabled: r.settings?.enabled, format: r.settings?.format,
+            recipients: r.settings?.recipients, scheduleLabel: r.settings?.scheduleLabel,
+          }, req: request })
+        return json(r, r.ok ? 200 : 400)
+      }
+      // Manual "Send test now" trigger — runs the exact same flow the cron
+      // endpoint uses but is admin-authenticated.
+      if (path === 'admin/products/scheduled-export/send-now') {
+        const { sendScheduledProductExport } = await import('@/lib/admin/scheduled-export-service')
+        const origin =
+          request.headers.get('origin')
+          || (request.headers.get('host') ? `https://${request.headers.get('host')}` : '')
+          || (process.env.NEXT_PUBLIC_BASE_URL || '')
+        const overrideTo = Array.isArray(body?.recipients) && body.recipients.length > 0
+          ? body.recipients : undefined
+        const r = await sendScheduledProductExport({ origin, reason: 'manual', overrideTo })
+        logAdmin({ actor: s, action: 'admin.product.scheduled_export.send_now', entity: 'export',
+          summary: r.ok
+            ? `Sent product catalogue email (${r.count} rows) to ${(overrideTo || r.recipients || []).join(', ')}.`
+            : `Manual scheduled-export send failed: ${r.error || 'unknown'}.`,
+          meta: { count: r.count, messageId: r.messageId, overrideTo: overrideTo || null }, req: request })
+        return json(r, r.ok ? 200 : 500)
       }
       // One-shot backfill that normalises the visibility fields on existing
       // products so /categories/* and Super Admin panel agree. Safe to run
