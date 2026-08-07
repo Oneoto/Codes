@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import Footer from '@/components/nav/Footer'
 
 const currency = (n) => '₹' + Number(n || 0).toLocaleString('en-IN')
 
@@ -362,15 +363,8 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
         </div>
       </div>
 
-      <footer className="mt-10 py-8 border-t border-slate-200 bg-white">
-        <div className="max-w-6xl mx-auto px-4 flex items-center justify-between flex-wrap gap-3 text-xs text-slate-500">
-          <span>© {new Date().getFullYear()} Procur. All rights reserved.</span>
-          <div className="flex items-center gap-4">
-            <Link href="/store" className="hover:text-slate-900">Sellers</Link>
-            <Link href="/categories" className="hover:text-slate-900">Categories</Link>
-            <Link href="/support" className="hover:text-slate-900">Support</Link>
-          </div>
-        </div>
+      <footer className="mt-10">
+        <Footer />
       </footer>
     </div>
   )
