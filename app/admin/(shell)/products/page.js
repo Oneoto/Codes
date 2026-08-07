@@ -13,7 +13,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Package, Search, RefreshCw, Eye, EyeOff, Loader2, Trash2, Edit3, X,
   CheckSquare, Square, CheckCircle2, AlertCircle, AlertTriangle, PackageX,
-  IndianRupee, Boxes, Save, ChevronDown,
+  IndianRupee, Boxes, Save, ChevronDown, Link2, Copy, Check,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -131,6 +131,22 @@ export default function AdminProducts() {
       setRows((prev) => prev.filter((x) => x.id !== id))
       setFlash({ type: 'success', msg: 'Product deleted.' })
     } finally { setBusy(''); setConfirmDelete(null) }
+  }
+
+  // Copy the public share link (`/p/{slug}`) for a product to the clipboard.
+  const [copiedId, setCopiedId] = useState('')
+  async function copyShareLink(p) {
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const url = `${origin}/p/${p.slug || p.id}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedId(p.id)
+      setFlash({ type: 'success', msg: `Share link copied — ${url}` })
+      setTimeout(() => setCopiedId(''), 2000)
+    } catch {
+      // Some browsers block clipboard in insecure contexts — prompt fallback.
+      window.prompt('Copy this share link:', url)
+    }
   }
 
   const filtered = useMemo(() => {
@@ -264,6 +280,11 @@ export default function AdminProducts() {
                   </td>
                   <td className="py-3 pr-4 text-right">
                     <div className="inline-flex items-center gap-1">
+                      <Button variant="outline" size="sm" onClick={() => copyShareLink(p)}
+                        className={cn('rounded-lg h-8 text-xs', copiedId === p.id ? 'text-emerald-700 border-emerald-200 bg-emerald-50' : 'text-blue-700 border-blue-200 hover:bg-blue-50')}
+                        title="Copy public share link">
+                        {copiedId === p.id ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                      </Button>
                       <Button variant="outline" size="sm" onClick={() => setEditing(p)} className="rounded-lg h-8 text-xs" title="Edit">
                         <Edit3 className="h-3.5 w-3.5" />
                       </Button>

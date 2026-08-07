@@ -389,9 +389,10 @@ function PublicProductCard({ product, canSeePrice }) {
   const moq = p.moq ?? 5
   const rating = p.rating ?? '4.5'
   const sellerName = p.sellerName || 'Manufacturer'
-  const sellerLink = p.sellerSlug
-    ? (canSeePrice ? `/store/${p.sellerSlug}` : `/login?next=${encodeURIComponent(`/store/${p.sellerSlug}`)}`)
-    : (canSeePrice ? '/retailer/explore' : '/login')
+  // Card links to the public product page (`/p/{slug}`) so it's shareable and
+  // works for both anonymous visitors AND signed-in retailers. Signed-in
+  // retailers see the full price + "Order in cartons" CTA on that page.
+  const productLink = `/p/${p.slug || p.id}`
 
   const priceBlock = canSeePrice ? (
     <div className="text-lg font-bold text-slate-900">₹{price.toLocaleString('en-IN')}</div>
@@ -402,7 +403,7 @@ function PublicProductCard({ product, canSeePrice }) {
   )
 
   return (
-    <Link href={sellerLink} className="group block">
+    <Link href={productLink} className="group block">
       <div className="rounded-2xl border border-slate-200 bg-white hover:shadow-xl hover:-translate-y-0.5 transition-all overflow-hidden">
         <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
           {img ? (
@@ -435,7 +436,7 @@ function PublicProductCard({ product, canSeePrice }) {
             <Star className="h-3 w-3 fill-amber-500 stroke-amber-500" /> {rating}
           </div>
           <div className="mt-3 h-9 rounded-xl bg-slate-900 group-hover:bg-blue-600 transition-colors text-white text-xs font-semibold inline-flex items-center justify-center w-full">
-            {canSeePrice ? 'View & Order' : 'Sign in to Order'} <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+            {canSeePrice ? 'View & Order' : 'View details'} <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
           </div>
         </div>
       </div>

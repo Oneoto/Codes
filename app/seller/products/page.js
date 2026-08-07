@@ -18,6 +18,7 @@ import {
   Package, PackageCheck, PackageX, PlusCircle, Search, Loader2,
   CheckCircle2, XCircle, Ban, ChevronRight, ImageOff, Layers,
   Pencil, IndianRupee, Boxes, Hash, Lock, Ruler, X, Sparkles,
+  Link2, Check,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -315,6 +316,18 @@ function Kpi({ label, value, icon: Icon, tone }) {
 }
 
 function ProductRow({ product: p, busy, selected, onToggleSelect, onToggle, onEdit }) {
+  const [copied, setCopied] = useState(false)
+  async function copyShareLink() {
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const url = `${origin}/p/${p.slug || p.id}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1600)
+    } catch {
+      window.prompt('Copy this share link:', url)
+    }
+  }
   const outOfStock = p.readyStock === false
   const image = (Array.isArray(p.images) && p.images[0]) || null
 
@@ -371,6 +384,19 @@ function ProductRow({ product: p, busy, selected, onToggleSelect, onToggle, onEd
 
           {/* Actions */}
           <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center gap-2">
+            <Button
+              onClick={copyShareLink}
+              variant="outline"
+              className={cn(
+                'rounded-xl h-10',
+                copied
+                  ? 'border-emerald-200 text-emerald-700 bg-emerald-50 hover:bg-emerald-50'
+                  : 'border-blue-200 text-blue-700 hover:bg-blue-50',
+              )}
+              title="Copy public share link"
+            >
+              {copied ? <><Check className="h-4 w-4 mr-2" /> Link copied</> : <><Link2 className="h-4 w-4 mr-2" /> Share link</>}
+            </Button>
             <Button
               onClick={onEdit}
               disabled={busy}
