@@ -107,12 +107,16 @@ export default function AdminProducts() {
         (s.derivedStatusPublished || 0) +
         (s.derivedStatusArchived || 0) +
         (s.archivedFromUnpublished || 0) +
-        (s.readyStockSynced || 0)
+        (s.readyStockSynced || 0) +
+        (s.categorySlugFixed || 0)
+      const perSlugStr = s.perSlug && Object.keys(s.perSlug).length
+        ? ' → ' + Object.entries(s.perSlug).map(([k, v]) => `${k}: ${v}`).join(', ')
+        : ''
       setFlash({
         type: 'success',
         msg: total === 0
           ? 'All products are already in sync — no changes needed.'
-          : `Normalised ${total} product row(s). +published: ${s.addedPublishedFlag || 0}, status→published: ${s.derivedStatusPublished || 0}, status→archived: ${(s.derivedStatusArchived || 0) + (s.archivedFromUnpublished || 0)}, stock synced: ${s.readyStockSynced || 0}.`,
+          : `Normalised ${total} product row(s). +published: ${s.addedPublishedFlag || 0}, status→published: ${s.derivedStatusPublished || 0}, status→archived: ${(s.derivedStatusArchived || 0) + (s.archivedFromUnpublished || 0)}, stock synced: ${s.readyStockSynced || 0}, category slugs fixed: ${s.categorySlugFixed || 0}${perSlugStr}.`,
       })
       await load()
     } finally { setSyncing(false) }

@@ -951,6 +951,7 @@ export async function POST(request, { params }) {
       // (missing `published`, or `status` different from `published`).
       if (path === 'admin/products/backfill-visibility') {
         const { getDb } = await import('@/lib/db/mongo')
+        const { slugForRawCategory, CATEGORIES } = await import('@/lib/data/categories')
         const db = await getDb()
         const now = new Date()
         // 1. Any row where `published` is missing but `status: 'published'`
@@ -980,9 +981,36 @@ export async function POST(request, { params }) {
           { outOfStock: true, readyStock: { $exists: false } },
           { $set: { readyStock: false, updatedAt: now } }
         )
+        // 5. Normalise `categorySlug` on rows whose raw `category` maps to a
+        //    canonical category (via alias or exact name) but whose stored
+        //    categorySlug doesn't match. This fixes products uploaded with
+        //    "Casual", "Sneakers", "Formal", etc. so they show up on
+        //    /categories/casual-shoes, /categories/formal-shoes, ...
+        const canonicalSlugs = new Set(CATEGORIES.map((c) => c.slug))
+        const candidates = await db.collection('products').find(
+          {
+            $or: [
+              { categorySlug: { $exists: false } },
+              { categorySlug: { $nin: [...canonicalSlugs] } },
+            ],
+          },
+          { projection: { _id: 0, id: 1, category: 1, categorySlug: 1 } }
+        ).limit(20000).toArray()
+        let categoryFixed = 0
+        const perSlug = {}
+        for (const p of candidates) {
+          const canonical = slugForRawCategory(p.category)
+          if (!canonical || canonical === p.categorySlug) continue
+          await db.collection('products').updateOne(
+            { id: p.id },
+            { $set: { categorySlug: canonical, updatedAt: now } }
+          )
+          categoryFixed += 1
+          perSlug[canonical] = (perSlug[canonical] || 0) + 1
+        }
         logAdmin({ actor: s, action: 'admin.product.backfill_visibility', entity: 'product',
-          summary: `Backfilled visibility fields on products.`,
-          meta: { publishSet: r1.modifiedCount, statusFromPublished: r2a.modifiedCount + r2b.modifiedCount, archivedFromUnpublished: r3.modifiedCount, readyStockSynced: r4.modifiedCount }, req: request })
+          summary: `Backfilled visibility & category fields on products.`,
+          meta: { publishSet: r1.modifiedCount, statusFromPublished: r2a.modifiedCount + r2b.modifiedCount, archivedFromUnpublished: r3.modifiedCount, readyStockSynced: r4.modifiedCount, categorySlugFixed: categoryFixed, perSlug }, req: request })
         return json({
           ok: true,
           summary: {
@@ -991,6 +1019,8 @@ export async function POST(request, { params }) {
             derivedStatusArchived:    r2b.modifiedCount,
             archivedFromUnpublished:  r3.modifiedCount,
             readyStockSynced:         r4.modifiedCount,
+            categorySlugFixed:        categoryFixed,
+            perSlug,
           },
         })
       }
