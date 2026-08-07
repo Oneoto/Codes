@@ -14,6 +14,7 @@ import {
   Package, Search, RefreshCw, Eye, EyeOff, Loader2, Trash2, Edit3, X,
   CheckSquare, Square, CheckCircle2, AlertCircle, AlertTriangle, PackageX,
   IndianRupee, Boxes, Save, ChevronDown, Link2, Copy, Check,
+  Download, FileSpreadsheet, FileText,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -149,6 +150,49 @@ export default function AdminProducts() {
     }
   }
 
+  // Export the catalogue to CSV (Excel + Google Sheets) or XLSX (Excel).
+  // When products are selected → export only those. Otherwise → export all
+  // rows matching the current search query.
+  const [exporting, setExporting] = useState('')
+  const [exportOpen, setExportOpen] = useState(false)
+  async function exportProducts(format) {
+    if (exporting) return
+    setExporting(format)
+    setExportOpen(false)
+    try {
+      const url = new URL('/api/admin/products/export', window.location.origin)
+      url.searchParams.set('format', format)
+      if (q) url.searchParams.set('q', q)
+      if (selection.size > 0) {
+        url.searchParams.set('ids', Array.from(selection).join(','))
+      }
+      const res = await fetch(url.toString(), { credentials: 'include' })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        setFlash({ type: 'error', msg: err.error || `Export failed (${res.status}).` })
+        return
+      }
+      const blob = await res.blob()
+      const contentDisposition = res.headers.get('content-disposition') || ''
+      const match = /filename="([^"]+)"/.exec(contentDisposition)
+      const filename = match?.[1] || `procur-products-${new Date().toISOString().slice(0, 10)}.${format}`
+      const link = document.createElement('a')
+      const dlUrl = URL.createObjectURL(blob)
+      link.href = dlUrl
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(dlUrl)
+      const scope = selection.size > 0 ? `${selection.size} selected` : (q ? `search "${q}"` : 'all')
+      setFlash({ type: 'success', msg: `Downloaded ${filename} (${scope}).` })
+    } catch (e) {
+      setFlash({ type: 'error', msg: e?.message || 'Export failed.' })
+    } finally {
+      setExporting('')
+    }
+  }
+
   const filtered = useMemo(() => {
     if (!q) return rows
     const query = q.toLowerCase()
@@ -178,7 +222,55 @@ export default function AdminProducts() {
           </h1>
           <p className="mt-1 text-sm text-slate-500">Edit prices, stock, publish state, or delete products across the platform.</p>
         </div>
-        <Button variant="outline" onClick={load} className="rounded-xl h-10"><RefreshCw className={cn('h-4 w-4 mr-1.5', loading && 'animate-spin')} /> Refresh</Button>
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Button
+              onClick={() => setExportOpen((v) => !v)}
+              disabled={!!exporting}
+              className="rounded-xl h-10 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+              title="Export products to Excel / Google Sheets"
+            >
+              {exporting
+                ? <><Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Exporting…</>
+                : <><Download className="h-4 w-4 mr-1.5" /> Export {selection.size > 0 ? `(${selection.size})` : 'all'}<ChevronDown className="h-3.5 w-3.5 ml-1 opacity-80" /></>
+              }
+            </Button>
+            {exportOpen && !exporting && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setExportOpen(false)} />
+                <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden z-20">
+                  <div className="px-4 py-2 text-[10px] uppercase tracking-widest font-bold text-slate-500 bg-slate-50 border-b border-slate-100">
+                    Choose format
+                  </div>
+                  <button onClick={() => exportProducts('csv')}
+                    className="w-full text-left px-4 py-3 hover:bg-slate-50 border-b border-slate-100 inline-flex items-start gap-3">
+                    <FileText className="h-5 w-5 mt-0.5 text-emerald-600 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold text-slate-900">CSV (.csv)</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Opens in Excel, Google Sheets, Numbers. Best for import back into Procur bulk upload.</div>
+                    </div>
+                  </button>
+                  <button onClick={() => exportProducts('xlsx')}
+                    className="w-full text-left px-4 py-3 hover:bg-slate-50 inline-flex items-start gap-3">
+                    <FileSpreadsheet className="h-5 w-5 mt-0.5 text-blue-600 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold text-slate-900">Excel (.xlsx)</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Formatted headers with auto-filter. Excel-native format.</div>
+                    </div>
+                  </button>
+                  <div className="px-4 py-2 text-[10px] text-slate-500 bg-slate-50 border-t border-slate-100">
+                    {selection.size > 0
+                      ? `Exporting ${selection.size} selected product(s).`
+                      : q
+                        ? `Exporting rows matching "${q}".`
+                        : 'Exporting the whole catalogue.'}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          <Button variant="outline" onClick={load} className="rounded-xl h-10"><RefreshCw className={cn('h-4 w-4 mr-1.5', loading && 'animate-spin')} /> Refresh</Button>
+        </div>
       </div>
 
       <Flash flash={flash} onClose={() => setFlash({ type: '', msg: '' })} />

@@ -293,6 +293,122 @@ export async function GET(request, { params }) {
         const { listAllProductsAdmin } = await import('@/lib/admin/admin-service')
         return json({ ok: true, products: await listAllProductsAdmin({ q: url.searchParams.get('q'), category: url.searchParams.get('category') }) })
       }
+      // Export the whole product catalogue (or a filtered/selected subset) as
+      // a downloadable spreadsheet. Anyone in the Super Admin panel can open
+      // this URL — auth is enforced by `checkAdminPathAccess` above.
+      //
+      // Query params:
+      //   • format    csv (default, Excel & Google Sheets friendly) or xlsx
+      //   • q         optional search filter (same as the products list)
+      //   • category  optional category filter
+      //   • ids       optional comma-separated product IDs (overrides q + category)
+      if (path === 'admin/products/export') {
+        const url = new URL(request.url)
+        const format = String(url.searchParams.get('format') || 'csv').toLowerCase()
+        const ids    = (url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean)
+        const q      = url.searchParams.get('q') || ''
+        const category = url.searchParams.get('category') || ''
+
+        const { listAllProductsAdmin } = await import('@/lib/admin/admin-service')
+        let products = await listAllProductsAdmin({ q, category, limit: 20000 })
+        if (ids.length > 0) {
+          const set = new Set(ids)
+          products = products.filter((p) => set.has(p.id))
+        }
+        // Build the row shape shared by CSV + XLSX. Adding the public share URL
+        // makes the exported sheet super useful — the admin can hand it to a
+        // sales team and every row already has a WhatsApp-shareable link.
+        const origin =
+          request.headers.get('origin')
+          || (request.headers.get('host') ? `https://${request.headers.get('host')}` : '')
+          || (process.env.NEXT_PUBLIC_BASE_URL || '')
+        const rows = products.map((p) => ({
+          SKU:               p.sku || '',
+          Name:              p.name || '',
+          Category:          p.category || '',
+          CategorySlug:      p.categorySlug || '',
+          Gender:            p.gender || '',
+          Material:          p.material || '',
+          BasePrice:         Number(p.basePrice ?? p.mrp ?? 0),
+          RetailerPrice:     Number(p.retailerPrice ?? 0),
+          PayoutPrice:       Number(p.payoutPrice ?? 0),
+          Stock:             p.stock == null ? '' : Number(p.stock),
+          OutOfStock:        p.outOfStock ? 'Yes' : 'No',
+          Published:         p.published !== false ? 'Yes' : 'No',
+          Status:            p.status || '',
+          Manufacturer:      p.manufacturer?.name || '',
+          ManufacturerCity:  p.manufacturer?.location || '',
+          Colors:            Array.isArray(p.colors) ? p.colors.join(', ') : (p.colors || ''),
+          Sizes:             Array.isArray(p.sizes)  ? p.sizes.join(', ')  : (p.sizes  || ''),
+          PairsPerCarton:    Number(p.pairsPerCarton || 16),
+          MOQ:               Number(p.moq || 0),
+          SizeDistribution:  p.sizeDistribution ? Object.entries(p.sizeDistribution).map(([s, n]) => `${s}:${n}`).join(', ') : '',
+          Images:            Array.isArray(p.images) ? p.images.join(' | ') : '',
+          Description:       p.description || '',
+          Slug:              p.slug || '',
+          ShareURL:          origin ? `${origin}/p/${p.slug || p.id}` : `/p/${p.slug || p.id}`,
+          CreatedAt:         p.createdAt || '',
+          UpdatedAt:         p.updatedAt || '',
+        }))
+
+        const stamp = new Date().toISOString().slice(0, 10)
+        const filename = `procur-products-${stamp}.${format === 'xlsx' ? 'xlsx' : 'csv'}`
+
+        const { logAdmin } = await import('@/lib/audit/audit-service')
+        logAdmin({ actor: s, action: 'admin.product.export', entity: 'product',
+          summary: `Exported ${rows.length} product row(s) as ${format.toUpperCase()}.`,
+          meta: { format, filters: { q, category, ids: ids.slice(0, 20) }, count: rows.length }, req: request })
+
+        if (format === 'xlsx') {
+          const ExcelJS = (await import('exceljs')).default
+          const wb = new ExcelJS.Workbook()
+          wb.creator = 'Procur Super Admin'
+          wb.created = new Date()
+          const ws = wb.addWorksheet('Products')
+          const headers = rows[0] ? Object.keys(rows[0]) : [
+            'SKU', 'Name', 'Category', 'CategorySlug', 'Gender', 'Material',
+            'BasePrice', 'RetailerPrice', 'PayoutPrice', 'Stock', 'OutOfStock',
+            'Published', 'Status', 'Manufacturer', 'ManufacturerCity',
+            'Colors', 'Sizes', 'PairsPerCarton', 'MOQ', 'SizeDistribution',
+            'Images', 'Description', 'Slug', 'ShareURL', 'CreatedAt', 'UpdatedAt',
+          ]
+          ws.columns = headers.map((h) => ({ header: h, key: h, width: h === 'Description' ? 40 : (h === 'ShareURL' || h === 'Images' ? 50 : 18) }))
+          ws.getRow(1).font = { bold: true }
+          ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } }
+          ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }
+          for (const r of rows) ws.addRow(r)
+          ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } }
+          const buf = await wb.xlsx.writeBuffer()
+          return new Response(buf, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'Content-Disposition': `attachment; filename="${filename}"`,
+              'Cache-Control': 'no-store',
+            },
+          })
+        }
+
+        // Default: CSV — universally compatible with Excel & Google Sheets.
+        // BOM prefix ensures Excel opens UTF-8 (Rupee/Hindi text) correctly.
+        const headers = rows[0] ? Object.keys(rows[0]) : ['SKU', 'Name', 'Category', 'BasePrice', 'RetailerPrice', 'Manufacturer', 'ShareURL']
+        const esc = (v) => {
+          if (v == null) return ''
+          const s = String(v)
+          if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
+          return s
+        }
+        const lines = ['\uFEFF' + headers.join(',')]
+        for (const r of rows) lines.push(headers.map((h) => esc(r[h])).join(','))
+        return new Response(lines.join('\n'), {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
       if (path === 'admin/orders') {
         const url = new URL(request.url)
         const { listAllOrdersAdmin } = await import('@/lib/admin/admin-service')
