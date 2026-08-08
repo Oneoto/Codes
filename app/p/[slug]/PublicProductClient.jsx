@@ -61,16 +61,16 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
     : '#'
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-50 overflow-x-hidden">
       {/* Compact top nav for anonymous visitors so the link feels like a real
           shareable page — not the retailer app shell. */}
       <header className="sticky top-0 z-30 backdrop-blur bg-white/85 border-b border-slate-200">
-        <div className="max-w-6xl mx-auto flex items-center justify-between px-4 py-3">
-          <Link href="/" className="inline-flex items-center gap-2 font-bold text-slate-900">
+        <div className="max-w-6xl mx-auto flex items-center justify-between px-4 py-3 gap-2">
+          <Link href="/" className="inline-flex items-center gap-2 font-bold text-slate-900 shrink-0">
             <span className="h-7 w-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 grid place-items-center text-white text-xs">P</span>
             <span className="tracking-tight">Procur</span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Button asChild variant="outline" size="sm" className="rounded-xl hidden sm:inline-flex">
               <Link href="/categories">Browse</Link>
             </Button>
@@ -111,7 +111,7 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
 
         <div className="grid lg:grid-cols-2 gap-6 lg:gap-10">
           {/* Gallery */}
-          <div>
+          <div className="min-w-0">
             <div className="relative aspect-square rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-sm">
               <Image
                 key={imgIdx}
@@ -154,9 +154,9 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
           </div>
 
           {/* Info */}
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-mono font-bold text-slate-500 tracking-wider">SKU · {product.sku || product.id?.slice(0, 8)}</span>
+              <span className="text-[11px] font-mono font-bold text-slate-500 tracking-wider break-all">SKU · {product.sku || product.id?.slice(0, 8)}</span>
               {product.category && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
                   {product.category}
@@ -168,7 +168,7 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
                 </span>
               )}
             </div>
-            <h1 className="mt-2 text-2xl md:text-3xl font-bold tracking-tight text-slate-900">{product.name}</h1>
+            <h1 className="mt-2 text-2xl md:text-3xl font-bold tracking-tight text-slate-900 break-words">{product.name}</h1>
 
             {/* Seller row */}
             {product.sellerName && (
@@ -197,7 +197,7 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
                   <span className="text-sm text-slate-500">per pair · wholesale</span>
                 </div>
               ) : (
-                <div className="rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-5 flex items-center gap-4">
+                <div className="rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-4 sm:p-5 flex items-center gap-3 sm:gap-4 flex-wrap sm:flex-nowrap">
                   <div className="h-11 w-11 rounded-xl bg-white grid place-items-center shrink-0 border border-blue-100">
                     <Lock className="h-5 w-5 text-blue-600" />
                   </div>
@@ -205,7 +205,7 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
                     <div className="text-sm font-bold text-slate-900">Sign in to see wholesale price</div>
                     <div className="text-xs text-slate-600 mt-0.5">B2B pricing is visible only to verified retailers on Procur.</div>
                   </div>
-                  <Button asChild size="sm" className="rounded-xl bg-blue-600 hover:bg-blue-700 shrink-0">
+                  <Button asChild size="sm" className="rounded-xl bg-blue-600 hover:bg-blue-700 shrink-0 w-full sm:w-auto">
                     <Link href={`/login?next=${encodeURIComponent(`/p/${product.slug || product.id}`)}`}>
                       Sign in
                     </Link>
@@ -275,14 +275,14 @@ export default function PublicProductClient({ product, canSeePrice, isRetailer }
             </div>
 
             {/* Share row — always visible copy + WhatsApp */}
-            <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-2">
-              <div className="flex-1 min-w-0 text-xs text-slate-600 truncate font-mono">{shareUrl || 'Loading link…'}</div>
+            <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <div className="w-full sm:flex-1 sm:min-w-0 text-xs text-slate-600 truncate font-mono order-1 sm:order-none">{shareUrl || 'Loading link…'}</div>
               <button onClick={copyLink}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 h-9 text-xs font-semibold text-slate-700">
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 h-9 text-xs font-semibold text-slate-700 shrink-0">
                 {copied ? <><Check className="h-3.5 w-3.5 text-emerald-600" /> Copied</> : <><Copy className="h-3.5 w-3.5" /> Copy link</>}
               </button>
               <a href={whatsappHref} target="_blank" rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white px-3 h-9 text-xs font-semibold">
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white px-3 h-9 text-xs font-semibold shrink-0">
                 <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
               </a>
             </div>
