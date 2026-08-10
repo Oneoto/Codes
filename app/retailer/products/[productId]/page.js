@@ -96,8 +96,13 @@ export default function ProductPage() {
 
   const gallery = useMemo(() => {
     if (!product) return []
-    return [product.image, product.image, product.image, product.image]
-  }, [product?.image])
+    // Use the manufacturer-uploaded images. Fall back to the single-image
+    // hero (or a placeholder) only if the product has no images at all.
+    const imgs = Array.isArray(product.images) && product.images.length > 0
+      ? product.images
+      : (product.image ? [product.image] : ['/procur-logo.png'])
+    return imgs.filter(Boolean).slice(0, 8)
+  }, [product?.image, product?.images])
 
   const similar = useMemo(() => {
     if (!product) return []
@@ -156,7 +161,7 @@ export default function ProductPage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8">
+    <div className="max-w-7xl mx-auto space-y-8 overflow-x-hidden">
       {/* Breadcrumb */}
       <div className="text-xs text-slate-500 flex items-center gap-1 flex-wrap">
         <Link href="/retailer/dashboard" className="hover:text-slate-900">Dashboard</Link>
@@ -173,7 +178,7 @@ export default function ProductPage() {
       {/* ─────────────── Top: Gallery + Info ─────────────── */}
       <div className="grid lg:grid-cols-2 gap-6 lg:gap-10">
         {/* Gallery */}
-        <div>
+        <div className="min-w-0">
           <div className="relative aspect-square rounded-2xl overflow-hidden bg-slate-50 border border-slate-100">
             <Image
               key={imgIdx}
@@ -211,33 +216,43 @@ export default function ProductPage() {
         </div>
 
         {/* Info */}
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-mono font-bold text-slate-500 tracking-wider">SKU: {product.id}</span>
+            <span className="text-xs font-mono font-bold text-slate-500 tracking-wider break-all">
+              SKU: {product.sku || product.slug || (product.id || '').slice(0, 8)}
+            </span>
             {product.verified && (
               <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
                 <ShieldCheck className="h-3 w-3" /> Verified
               </span>
             )}
           </div>
-          <h1 className="mt-2 text-2xl md:text-3xl font-bold tracking-tight text-slate-900">{product.name}</h1>
+          <h1 className="mt-2 text-2xl md:text-3xl font-bold tracking-tight text-slate-900 break-words">{product.name}</h1>
 
-          <div className="mt-3 flex items-center gap-4 flex-wrap text-sm">
-            <span className="inline-flex items-center gap-1">
-              <span className="flex items-center gap-0.5">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star key={i} className={cn('h-4 w-4', i < Math.round(Number(product.rating)) ? 'fill-amber-400 text-amber-400' : 'text-slate-200')} />
-                ))}
-              </span>
-              <span className="font-semibold text-slate-900">{product.rating}</span>
-              <span className="text-slate-500">({product.reviews} reviews)</span>
-            </span>
-            <span className="text-slate-300">·</span>
-            <span className="inline-flex items-center gap-1 text-slate-600">
-              <TrendingUp className="h-4 w-4 text-emerald-600" />
-              <span className="font-semibold text-slate-900">{Number(product.sold || 0).toLocaleString('en-IN')}+ pairs</span> sold
-            </span>
-          </div>
+          {(Number(product.reviews) > 0 || Number(product.sold) > 0) && (
+            <div className="mt-3 flex items-center gap-4 flex-wrap text-sm">
+              {Number(product.reviews) > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="flex items-center gap-0.5">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Star key={i} className={cn('h-4 w-4', i < Math.round(Number(product.rating)) ? 'fill-amber-400 text-amber-400' : 'text-slate-200')} />
+                    ))}
+                  </span>
+                  <span className="font-semibold text-slate-900">{product.rating}</span>
+                  <span className="text-slate-500">({product.reviews} reviews)</span>
+                </span>
+              )}
+              {Number(product.reviews) > 0 && Number(product.sold) > 0 && (
+                <span className="text-slate-300">·</span>
+              )}
+              {Number(product.sold) > 0 && (
+                <span className="inline-flex items-center gap-1 text-slate-600">
+                  <TrendingUp className="h-4 w-4 text-emerald-600" />
+                  <span className="font-semibold text-slate-900">{Number(product.sold).toLocaleString('en-IN')}+ pairs</span> sold
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Price */}
           <div className="mt-6 flex items-baseline gap-3 flex-wrap">
@@ -247,7 +262,8 @@ export default function ProductPage() {
 
           {/* Chips: MOQ, Lead time */}
           <div className="mt-5 grid grid-cols-2 gap-3">
-            <InfoChip icon={Package} label="MOQ (Minimum Order)" value={`${FIXED_MOQ} pairs`} tone="blue" />
+            <InfoChip icon={Package} label="MOQ (Minimum Order)"
+              value={`${pairsPerCarton} pair${pairsPerCarton !== 1 ? 's' : ''} · 1 carton`} tone="blue" />
             <InfoChip icon={Truck}   label="Lead Time"           value={product.dispatch} tone="violet" />
           </div>
 
