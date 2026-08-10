@@ -15,10 +15,15 @@ import Footer from '@/components/nav/Footer'
 const MAX_IMAGES = 5
 const MAX_IMAGE_SIZE = 8 * 1024 * 1024
 
-export default function SubmitRequirementClient() {
+export default function SubmitRequirementClient({ prefill = null, identity = null }) {
   const [values, setValues] = useState({
-    retailerName: '', uploadedByName: '', phone: '', email: '', gstin: '',
-    productWanted: '', targetMrp: '',
+    retailerName:   prefill?.retailerName   || '',
+    uploadedByName: prefill?.uploadedByName || '',
+    phone:          prefill?.phone          || '',
+    email:          prefill?.email          || '',
+    gstin:          prefill?.gstin          || '',
+    productWanted:  '',
+    targetMrp:      '',
   })
   const [files, setFiles] = useState([])
   const [errors, setErrors] = useState({})
@@ -109,6 +114,22 @@ export default function SubmitRequirementClient() {
               Retailer? Send us the product you’re looking to source, your target price and a reference photo.
               Our team will hunt down verified manufacturers and get back to you within 24 hours.
             </p>
+
+            {identity && (
+              <div className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-white/15 backdrop-blur border border-white/25 px-3 py-2 text-xs max-w-full">
+                <div className="h-6 w-6 rounded-lg bg-white/25 grid place-items-center shrink-0 text-white font-bold">
+                  {(identity.name || 'U')[0].toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">
+                    Signed in as {identity.name}
+                    {identity.verified && <span className="ml-1.5 inline-flex items-center gap-0.5 text-emerald-200"><ShieldCheck className="h-3 w-3" /> Verified</span>}
+                  </div>
+                  <div className="text-[10px] text-white/70 truncate">Form pre-filled from your profile — edit anything before submitting.</div>
+                </div>
+              </div>
+            )}
+
             <div className="mt-5 grid grid-cols-3 gap-3 max-w-xl">
               <Stat icon={Clock}       label="24 hr response" />
               <Stat icon={ShieldCheck} label="Verified sellers" />

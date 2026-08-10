@@ -932,6 +932,61 @@ function FinalCTA() {
   )
 }
 
+/* ------------------------------ SUBMIT REQUIREMENT CTA ------------------------------ */
+/*  Compact strip prompting retailers with a niche need to submit a sourcing request.
+ *  Placed between the retailer benefits and the DashboardPreview so it catches
+ *  attention right after we've explained what retailers gain on the platform. */
+function SubmitRequirementCTA() {
+  return (
+    <section className="py-12 md:py-16">
+      <div className="container">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.6 }}
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 p-6 md:p-10 shadow-xl"
+        >
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.35),transparent_55%)]" />
+          <div className="absolute -right-6 -bottom-6 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+
+          <div className="relative flex flex-col md:flex-row items-start md:items-center gap-6">
+            <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl bg-white/20 backdrop-blur border border-white/30 grid place-items-center shrink-0">
+              <Package className="h-7 w-7 md:h-8 md:w-8 text-white" />
+            </div>
+            <div className="flex-1 min-w-0 text-white">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest">
+                <Sparkles className="h-3 w-3" /> For Retailers
+              </div>
+              <h3 className="mt-2 text-xl md:text-3xl font-bold tracking-tight">
+                Have a specific product in mind?
+              </h3>
+              <p className="mt-1 text-white/85 text-sm md:text-base max-w-xl">
+                Can’t find the exact SKU or shade you need? Send us a photo and target price — our
+                sourcing team will find verified manufacturers within 24 hours.
+              </p>
+            </div>
+            <div className="w-full md:w-auto shrink-0">
+              <Button
+                asChild
+                size="lg"
+                className="group w-full md:w-auto h-12 md:h-14 px-6 md:px-8 rounded-xl bg-white text-slate-900 hover:bg-slate-100 font-semibold text-sm md:text-base shadow-lg shadow-black/10"
+              >
+                <Link href="/submit-requirement">
+                  Submit requirement
+                  <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+
+
 /* ------------------------------ FOOTER ------------------------------ */
 /*  Home page now uses the shared <Footer /> component imported from
  *  @/components/nav/Footer so marketing + landing pages stay in sync.
@@ -980,6 +1035,7 @@ function App() {
         cta="Start Buying"
         icon={Store}
       />
+      <SubmitRequirementCTA />
       <DashboardPreview />
       <Testimonials />
       <FAQ />
