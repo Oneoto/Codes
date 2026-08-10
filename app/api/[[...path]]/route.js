@@ -293,6 +293,18 @@ export async function GET(request, { params }) {
         const { listAllProductsAdmin } = await import('@/lib/admin/admin-service')
         return json({ ok: true, products: await listAllProductsAdmin({ q: url.searchParams.get('q'), category: url.searchParams.get('category') }) })
       }
+      // ---- Retailer-submitted requirements (leads) ----
+      if (path === 'admin/requirements') {
+        const url = new URL(request.url)
+        const { listRequirements } = await import('@/lib/requirements/requirements-service')
+        return json({
+          ok: true,
+          requirements: await listRequirements({
+            q: url.searchParams.get('q') || '',
+            status: url.searchParams.get('status') || 'all',
+          }),
+        })
+      }
       // Export the whole product catalogue (or a filtered/selected subset) as
       // a downloadable spreadsheet. Anyone in the Super Admin panel can open
       // this URL — auth is enforced by `checkAdminPathAccess` above.
@@ -531,6 +543,70 @@ export async function POST(request, { params }) {
         }
       }
       return json({ ok: true, files: uploaded }, 201)
+    }
+
+    /* -------------------- Public: submit a retailer requirement -------------------- */
+    // POST /api/submit-requirement
+    // Accepts multipart/form-data with fields:
+    //   retailerName, uploadedByName, phone, email (optional), gstin (optional),
+    //   productWanted, targetMrp (number), images (0..5 files, ≤ 8MB each)
+    // No auth required — this is a public lead-capture form.
+    if (path === 'submit-requirement') {
+      const form = await request.formData().catch(() => null)
+      if (!form) return json({ ok: false, error: 'Invalid form submission.' }, 400)
+
+      // Best-effort spam guard — a hidden honeypot field browsers won't fill.
+      if (String(form.get('website') || '').trim() !== '') {
+        return json({ ok: true, requirement: null, skipped: true })
+      }
+
+      const input = {
+        retailerName:   form.get('retailerName'),
+        uploadedByName: form.get('uploadedByName'),
+        phone:          form.get('phone'),
+        email:          form.get('email'),
+        gstin:          form.get('gstin'),
+        productWanted:  form.get('productWanted'),
+        targetMrp:      form.get('targetMrp'),
+      }
+
+      // Optional images — reuse the same R2 upload path products use so
+      // storage layout stays consistent.
+      const files = form.getAll('images').filter((f) => f && typeof f === 'object' && 'arrayBuffer' in f)
+      const imageUrls = []
+      if (files.length > 0) {
+        if (files.length > 5) return json({ ok: false, error: 'Max 5 images per submission.' }, 400)
+        const { uploadBuffer } = await import('@/lib/storage/r2')
+        const MAX = 8 * 1024 * 1024
+        for (const f of files) {
+          if (!f?.name) continue
+          if (f.size > MAX) return json({ ok: false, error: `${f.name}: file too large (max 8 MB).` }, 400)
+          try {
+            const buf = Buffer.from(await f.arrayBuffer())
+            const res = await uploadBuffer({ buffer: buf, contentType: f.type, filename: f.name, prefix: 'requirements', kind: 'image' })
+            imageUrls.push(res.url)
+          } catch (err) {
+            if (err?.code === 'UNSAFE_CONTENT') {
+              return json({ ok: false, error: `${f.name}: ${err.message}` }, 400)
+            }
+            return json({ ok: false, error: `Image upload failed: ${err?.message || 'unknown error'}` }, 500)
+          }
+        }
+      }
+
+      const origin =
+        request.headers.get('origin')
+        || (request.headers.get('host') ? `https://${request.headers.get('host')}` : '')
+        || (process.env.NEXT_PUBLIC_BASE_URL || '')
+      const ip =
+        request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+        || request.headers.get('x-real-ip')
+        || null
+      const userAgent = request.headers.get('user-agent') || null
+
+      const { createRequirement } = await import('@/lib/requirements/requirements-service')
+      const r = await createRequirement(input, { imageUrls, origin, ip, userAgent })
+      return json(r, r.ok ? 201 : 400)
     }
 
     /* -------------------- Bulk file parse (multipart CSV/XLSX) -------------------- */
@@ -1020,6 +1096,16 @@ export async function POST(request, { params }) {
         if (r?.ok) logAdmin({ actor: s, action: 'admin.product.bulk', entity: 'product',
           summary: `Bulk ${body?.action} on ${(body?.ids || []).length} product(s).`,
           meta: { ids: (body?.ids || []).slice(0, 50), action: body?.action }, req: request })
+        return json(r, r.ok ? 200 : 400)
+      }
+      // Update the status/notes of a requirement (new -> in_review -> quoted/closed/spam).
+      if (path.startsWith('admin/requirements/') && path.endsWith('/status')) {
+        const id = path.slice('admin/requirements/'.length, -('/status'.length))
+        const { setRequirementStatus } = await import('@/lib/requirements/requirements-service')
+        const r = await setRequirementStatus(id, String(body?.status || ''), String(body?.adminNote || ''))
+        if (r?.ok) logAdmin({ actor: s, action: 'admin.requirement.status_change', entity: 'requirement', entityId: id,
+          summary: `Requirement ${id.slice(0, 8)} → ${body?.status}.`,
+          after: { status: body?.status, adminNote: body?.adminNote || null }, req: request })
         return json(r, r.ok ? 200 : 400)
       }
       // Update scheduled-export settings (recipients, format, on/off, label).
