@@ -159,12 +159,68 @@ export default function CheckoutPage() {
     setPromoInput('')
   }
 
+  // Loads Razorpay's Checkout script once. No-op after first call.
+  function loadRazorpayScript() {
+    return new Promise((resolve, reject) => {
+      if (typeof window === 'undefined') return reject(new Error('no window'))
+      if (window.Razorpay) return resolve()
+      const s = document.createElement('script')
+      s.src = 'https://checkout.razorpay.com/v1/checkout.js'
+      s.onload = () => resolve()
+      s.onerror = () => reject(new Error('Failed to load Razorpay Checkout.'))
+      document.body.appendChild(s)
+    })
+  }
+
+  // Opens Razorpay Checkout for an already-created marketplace order. On
+  // successful verification the retailer is routed to the success page. On
+  // dismiss/failure the order stays in "created" state so they can retry.
+  async function payWithRazorpay(orderData) {
+    try {
+      await loadRazorpayScript()
+      const res = await fetch('/api/razorpay/create-order', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: orderData.id }),
+      })
+      const d = await res.json()
+      if (!d.ok) { setFlash(d.error || 'Could not initialise payment.'); setSubmitting(false); return }
+      const rzp = new window.Razorpay({
+        key:      d.keyId,
+        amount:   d.amount,
+        currency: d.currency,
+        name:     d.name,
+        description: d.description,
+        order_id: d.orderId,
+        prefill:  d.prefill,
+        notes:    d.notes,
+        theme:    { color: '#2563eb' },
+        modal:    { ondismiss: () => setSubmitting(false) },
+        handler: async (response) => {
+          const vr = await fetch('/api/razorpay/verify', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId: orderData.id, ...response }),
+          })
+          const vd = await vr.json()
+          if (!vd.ok) { setFlash(vd.error || 'Payment verification failed. Please contact support.'); setSubmitting(false); return }
+          clear()
+          router.replace(`/retailer/checkout/success?order=${encodeURIComponent(orderData.orderNumber || orderData.id)}`)
+        },
+      })
+      rzp.on('payment.failed', (resp) => {
+        setFlash(resp?.error?.description || 'Payment failed. Please try again.')
+        setSubmitting(false)
+      })
+      rzp.open()
+    } catch (err) {
+      setFlash(err?.message || 'Could not open Razorpay Checkout.')
+      setSubmitting(false)
+    }
+  }
+
   async function placeOrder() {
     setFlash('')
-    if (method !== 'cod') {
-      setFlash('Online payment coming soon — please pick Cash on Delivery.')
-      return
-    }
     if (!validate()) {
       setFlash('Please fill all required fields.')
       return
@@ -177,7 +233,7 @@ export default function CheckoutPage() {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          paymentMethod: 'cod',
+          paymentMethod: method === 'online' ? 'razorpay' : 'cod',
           items: items.map((it) => ({
             sku: it.sku, name: it.name, slug: it.slug, image: it.image,
             mrp: it.mrp, quantity: it.quantity, color: it.color, size: it.size,
@@ -217,7 +273,15 @@ export default function CheckoutPage() {
           setFlash(data.error || 'Something went wrong. Please try again.')
         }
       } else {
-        // Success — clear cart and go to order confirmation
+        // Success — order created. Branch by payment method:
+        //   • COD: clear cart and go to order confirmation (existing flow)
+        //   • Online (Razorpay): open Checkout modal; on paid, redirect to
+        //     the /checkout/success page. Do NOT clear cart yet in case
+        //     they dismiss the modal — payWithRazorpay handles cleanup.
+        if (method === 'online') {
+          await payWithRazorpay(data.order)
+          return
+        }
         clear()
         router.replace(`/retailer/orders/${data.order.id}?just_placed=1`)
       }
@@ -289,16 +353,18 @@ export default function CheckoutPage() {
                   icon={Wallet}
                   title="Online Payment"
                   subtitle="UPI · Cards · Netbanking"
-                  badge="Coming soon"
-                  badgeTone="slate"
+                  badge="Razorpay"
+                  badgeTone="blue"
                 />
               </div>
             </CardContent>
           </Card>
 
-          {/* COD delivery details */}
+          {/* Delivery details \u2014 shown for BOTH COD and online (Razorpay).
+              We need the shipping address regardless of payment method so
+              the seller can dispatch to the retailer. */}
           <AnimatePresence mode="wait">
-            {method === 'cod' ? (
+            {(method === 'cod' || method === 'online') ? (
               <motion.div key="cod" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
                 <Card className="rounded-2xl border-slate-200">
                   <CardContent className="p-6 md:p-7">
@@ -534,18 +600,20 @@ export default function CheckoutPage() {
               <Button
                 onClick={placeOrder}
                 size="lg"
-                disabled={submitting || method !== 'cod'}
+                disabled={submitting}
                 className={cn(
                   'w-full mt-4 h-12 rounded-xl font-semibold shadow-lg text-white transition',
                   method === 'cod'
                     ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/25'
-                    : 'bg-slate-400 shadow-none cursor-not-allowed'
+                    : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/25'
                 )}
               >
                 {submitting ? (
-                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Placing order…</>
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> {method === 'online' ? 'Opening payment\u2026' : 'Placing order\u2026'}</>
+                ) : method === 'online' ? (
+                  <>Pay {currency(payable)} <ArrowRight className="h-4 w-4 ml-2" /></>
                 ) : (
-                  <>Place Order · {currency(payable)} <ArrowRight className="h-4 w-4 ml-2" /></>
+                  <>Place Order \u00b7 {currency(payable)} <ArrowRight className="h-4 w-4 ml-2" /></>
                 )}
               </Button>
 
