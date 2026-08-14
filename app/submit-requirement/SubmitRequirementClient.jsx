@@ -92,9 +92,8 @@ export default function SubmitRequirementClient({ prefill = null, identity = nul
     <div className="min-h-screen bg-slate-50 overflow-x-hidden">
       <header className="sticky top-0 z-30 backdrop-blur bg-white/85 border-b border-slate-200">
         <div className="max-w-4xl mx-auto flex items-center justify-between px-4 py-3 gap-2">
-          <Link href="/" className="inline-flex items-center gap-2 font-bold text-slate-900 shrink-0">
-            <span className="h-7 w-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 grid place-items-center text-white text-xs">P</span>
-            <span className="tracking-tight">Procur</span>
+          <Link href="/" className="inline-flex items-center gap-2 shrink-0">
+            <img src="/procur-logo.png" alt="Procur" className="h-8 w-auto" />
           </Link>
           <Button asChild variant="outline" size="sm" className="rounded-xl shrink-0">
             <Link href="/"><ArrowLeft className="h-3.5 w-3.5 mr-1" /> Back</Link>
