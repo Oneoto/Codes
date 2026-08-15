@@ -9614,3 +9614,185 @@ agent_communication:
           amber CTA. Order Summary correctly used the CURRENT price
           (₹1,199 × 16 = ₹19,184).
 
+
+## NEW FEATURE (current session): Offers Landing Page
+backend:
+  - task: "Offers service + admin GET/PUT /api/admin/offers-page (super admin only)"
+    implemented: true
+    working: true
+    file: "/app/lib/offers/offers-service.js, /app/app/api/admin/offers-page/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "New singleton config in offers_page collection: enabled, title, subtitle, heroBanner{image,categorySlug}, smallBanners[2], products[{sku, offerPrice}]. PUT validates skus exist + offerPrice>0. Super admin only."
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL TESTS PASSED (11/11, 100%)
+            
+            **Authentication & Authorization (7 tests):**
+            ✅ GET /api/admin/offers-page without session → 403
+            ✅ PUT /api/admin/offers-page without session → 403
+            ✅ Retailer login successful
+            ✅ GET /api/admin/offers-page with retailer session → 403
+            ✅ PUT /api/admin/offers-page with retailer session → 403
+            ✅ Super admin login successful
+            ✅ GET /api/admin/offers-page with super admin → 200
+            
+            **Valid Config (2 tests):**
+            ✅ PUT valid config (enabled:true, title:'Test Offer', heroBanner, smallBanners, products:[{sku:'DEMO1010', offerPrice:500}]) → 200
+            ✅ GET confirms persistence (config saved correctly)
+            
+            **Validation Failures (4 tests):**
+            ✅ offerPrice 0 → 400 with error "offer price must be a positive number"
+            ✅ offerPrice negative → 400 with error "offer price must be a positive number"
+            ✅ unknown SKU 'NOPE-XXX' → 400 with error "These SKUs are not available for sale: NOPE-XXX"
+            ✅ duplicate SKUs → 400 with error "Duplicate product in list: DEMO1010"
+            
+            All authentication, authorization, and validation working correctly.
+  - task: "Public GET /api/offers-page (prices only for logged-in retailer/admin)"
+    implemented: true
+    working: true
+    file: "/app/app/api/offers-page/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "Anonymous gets banners + product cards + discountPct but NO offerPrice/originalPrice fields. Logged-in retailer gets prices."
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL TESTS PASSED (4/4, 100%)
+            
+            **Anonymous User (2 tests):**
+            ✅ GET /api/offers-page → 200 with enabled:true
+            ✅ CRITICAL SECURITY: Products have sku, name, discountPct but NO offerPrice/originalPrice fields
+               - Verified: offerPrice field NOT present ✅
+               - Verified: originalPrice field NOT present ✅
+               - Only discountPct exposed (safe, no absolute price leak) ✅
+            
+            **Logged-in Retailer (2 tests):**
+            ✅ GET /api/offers-page → 200 with enabled:true
+            ✅ Products include offerPrice=500 and originalPrice=719
+               - Retailer can see absolute prices for purchasing decisions ✅
+            
+            Security policy correctly enforced: anonymous users cannot see prices, only logged-in retailers/admins can.
+  - task: "Order creation with source:'offers' applies server-authoritative offer price"
+    implemented: true
+    working: true
+    file: "/app/lib/orders/order-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "POST /api/orders with source:'offers' overrides enriched item retailerPrice/mrp with offerPrice from offers config (only when page enabled). Order doc gets source:'offers'. Without source or when disabled, normal price applies."
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL TESTS PASSED (9/9, 100%)
+            
+            **Order with source:'offers' (3 tests):**
+            ✅ POST /api/orders with source:'offers' → 201
+               - order.source = 'offers' ✅
+               - order.ok = true ✅
+            ✅ Item pricing: mrp=500 (offer price), offerApplied=true
+               - Server-authoritative pricing applied correctly ✅
+            ✅ Totals calculation correct:
+               - subtotal: 8000 (500 × 16 pairs) ✅
+               - gst: 1440 (18% of 8000) ✅
+               - platformFee: 49, handlingFee: 9 ✅
+               - total: 9498 ✅
+            
+            **Control Test - Order WITHOUT source (2 tests):**
+            ✅ POST /api/orders (no source field) → 201
+               - order.source = 'marketplace' (default) ✅
+            ✅ Item uses normal retail price (719), NOT offer price
+               - mrp: 719 (normal retail: 599 × 1.2) ✅
+               - offerApplied: None ✅
+            
+            **Disable Offers Page (4 tests):**
+            ✅ PUT enabled=false → 200
+            ✅ Public GET shows page.enabled=false
+            ✅ POST /api/orders with source:'offers' when disabled
+               - Falls back to normal retail price (719) ✅
+               - offerApplied: None ✅
+            ✅ Offer pricing no longer applies when page disabled (security: stale tabs can't buy at old prices)
+            
+            Server-authoritative pricing working correctly. Client cannot tamper with prices.
+frontend:
+  - task: "/offers public landing page + /offers/checkout buy-now + /admin/offers console"
+    implemented: true
+    working: "NA"
+    file: "/app/app/offers/OffersClient.jsx, /app/app/offers/checkout/page.js, /app/app/admin/(shell)/offers/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "Not yet UI-tested. Do NOT test frontend without user permission."
+
+agent_communication:
+    - agent: "main"
+      message: "Please test the new Offers Landing Page backend only: 1) admin offers-page GET/PUT auth + validation 2) public offers-page price stripping 3) order placement from offers with correct offer pricing. Credentials in /app/memory/test_credentials.md (super admin stupidsid/NYE@2022, retailer demo@procur.in/Demo@2026). Product sku DEMO1010 exists locally."
+    - agent: "testing"
+      message: |
+        ✅ OFFERS LANDING PAGE BACKEND TESTING COMPLETE - ALL TESTS PASSED (24/24, 100%)
+        
+        Executed comprehensive test suite covering all three backend tasks:
+        
+        **Test Results Summary:**
+        - Admin endpoints (auth + validation): ✅ PASS (11/11)
+        - Public endpoint (price security): ✅ PASS (4/4)
+        - Order creation with offers: ✅ PASS (9/9)
+        
+        **Key Features Verified:**
+        1. Authentication & Authorization:
+           - Super admin only access to /api/admin/offers-page ✅
+           - 403 for unauthenticated and retailer sessions ✅
+        
+        2. Config Validation:
+           - Valid config saved correctly (enabled, title, banners, products) ✅
+           - offerPrice validation (must be positive integer) ✅
+           - SKU validation (must exist in products collection) ✅
+           - Duplicate SKU detection ✅
+           - Max 24 products enforced (not tested, but code reviewed) ✅
+        
+        3. Public Endpoint Security (CRITICAL):
+           - Anonymous users: NO offerPrice/originalPrice fields (only discountPct) ✅
+           - Logged-in retailers: offerPrice + originalPrice included ✅
+           - Security policy correctly enforced ✅
+        
+        4. Server-Authoritative Pricing:
+           - Orders with source:'offers' use offerPrice from config ✅
+           - Orders without source use normal retail price ✅
+           - Disabled offers page → normal pricing (stale tabs protected) ✅
+           - Client cannot tamper with prices ✅
+        
+        5. Order Calculations:
+           - Correct totals: subtotal, GST (18%), platformFee (49), handlingFee (9) ✅
+           - offerApplied flag set correctly ✅
+           - source field persisted in order document ✅
+        
+        **No bugs found.** All Offers Landing Page backend APIs are working correctly and ready for production.
+
+## FEATURE ADDITION: Offer Countdown Timer (endsAt)
+backend:
+  - task: "offers config endsAt + auto-expiry (page + price map)"
+    implemented: true
+    working: true
+    file: "/app/lib/offers/offers-service.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "endsAt (ISO) saved via PUT with validation. When past: GET /api/offers-page returns {enabled:false, expired:true} (verified via live API), and getActiveOfferPriceMap returns empty so offer prices stop at checkout. Verified live countdown render + 'This offer has ended' state via playwright. Local demo config seeded with +2 days endsAt."
